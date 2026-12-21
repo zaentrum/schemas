@@ -185,6 +185,13 @@ def caption_read(duration_s, captions=True, counted=False):
             "span": {"start": 0.0, "end": duration_s}, "gop": 2.0}
 
 
+def packet_scan(duration_s, codec):
+    """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature, as
+    a deletion asks for it (the plan's scan)."""
+    return {"form": 1, "codec": codec, "complete": True, "packets": int(duration_s * 24),
+            "span": {"start": 0.0, "end": duration_s}, "captions": False}
+
+
 def picture_read(duration_s, captions=True, counted=False):
     """A record's picture's keys of its caption read (caption_read): captionWindows, captionSpan, captionGop."""
     read = caption_read(duration_s, captions, counted)
@@ -477,11 +484,13 @@ def movie():
     # The original is gone. What the package failed to carry stays computable from the records
     # beside it; what a person agreed to lose is only ever here.
     # Its record keeps no read of its closed captions; the catalog's read that allowed the deletion, window
-    # by window, is the event's: every window decoded frames, and none shows captions.
+    # by window, is the event's: every window decoded frames, and none shows captions; and a scan of every packet of
+    # it, asked for because its deletion was considered, found no caption signature.
     event(mdir, DELETED, "original-deleted", sourceId=s1, versionId=v1, packageId=p1,
           reason="space on the archive volume",
           accepted=["surround", "maxAudioChannels", "subtitleLanguages:en", "subtitleTracks"],
-          captionsRead={**caption_read(734.0, captions=False, counted=True), "at": "2026-09-20T08:00:00Z"})
+          captionsRead={**caption_read(734.0, captions=False, counted=True),
+                        "scan": packet_scan(734.0, src1["streams"][0]["codec"]), "at": "2026-09-20T08:00:00Z"})
 
     # --- version two: the director's cut, in two files, both kept next to the package, each under the
     # name the library gives a part. What the names they arrived under and their folder claimed is in labels.

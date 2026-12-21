@@ -188,6 +188,28 @@ def later(r):
     rename_event(deletion(r), "20261118T081500Z-f2c3e669-original-deleted")
 
 
+def after_scan_rule(r):
+    """The movie's deletion as one made since windows alone no longer say none, on 24 December 2026."""
+    edit(deletion(r), lambda d: d.update(at="2026-12-24T08:15:00Z"))
+    rename_event(deletion(r), "20261224T081500Z-f2c3e669-original-deleted")
+
+
+def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
+    """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, none with a caption
+    signature; more, what it says otherwise, a key whose value is None left out."""
+    scan = {"form": 1, "codec": codec, "complete": True, "packets": round(length * 24),
+            "span": {"start": 0.0, "end": length}, "captions": False, **more}
+    return {k: v for k, v in scan.items() if v is not None}
+
+
+def knows_none(path, scan=None, signature=False):
+    """A source record whose picture was read by the plan's windows and by a scan (clean_scan where none is given), so
+    that its essence knows it has no captions."""
+    knows_captions(path)
+    edit(path, lambda d: picture(d).update(captionSignature=signature, captionScan=scan or clean_scan(
+        d["container"]["durationMs"] / 1000)))
+
+
 def probe_film(d):
     """The film of a kept probe: its first video stream the attached_pic disposition does not mark (the
     example's probes hold no cover)."""
@@ -1093,6 +1115,64 @@ CASES = [
          frames=0, end=d["captionsRead"]["windows"][2]["start"], interlacedFrames=0, repeatFrames=0))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion after the rule whose read is the plan's, clean", True, lambda r: later(r), "OK", []),
+    # windows alone say none no longer: a scan of every packet does, beside them
+    ("a deletion whose read has windows and a scan that tell none", True, after_scan_rule, "OK", [],
+     "captions between two windows"),
+    ("a deletion whose read is of windows alone", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].pop("scan"))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose read is the whole picture decoded, without a scan", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: (d["captionsRead"].pop("scan"), d["captionsRead"].update(windows=[
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17616, "captions": False, "whole": True, "packets": 17616,
+          "leading": 0}])))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose read is of windows alone, made while they were enough: a note", True,
+     lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].pop("scan"))),
+     "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
+    ("a deletion whose scan was cut short", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(complete=False)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan read half the picture's packets", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(packets=8808)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan ended before its picture", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(700.0)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan is of another form", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=2)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan read another codec than its picture's", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(codec="hevc")))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan found captions no window shows", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(
+         complete=False, captions=True, packets=None, span=None))), "the read it carries shows closed captions", []),
+    ("a complete scan that says no packets", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(packets=None))),
+     "'packets' is a required property", []),
+    ("a scan that is no scan", False, lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan="clean")),
+     "'clean' is not of type 'object'", []),
+    ("a deletion of an original whose record's scan tells none, no read", True,
+     lambda r: (after_scan_rule(r), [knows_none(p) for p in gone_sources(r)],
+                edit(deletion(r), lambda d: d.pop("captionsRead"))), "OK", []),
+    ("a deletion of an original whose record knows none by its windows alone, no read", False,
+     lambda r: (after_scan_rule(r), [knows_captions(p) for p in gone_sources(r)],
+                edit(deletion(r), lambda d: d.pop("captionsRead"))),
+     "deletes an original the gate keeps (closedCaptions: its essence says it knows its closed captions, which its "
+     "record's streams don't bear out", []),
+    ("a source record that knows none by its windows and its scan", True, lambda r: knows_none(movie_source(r)), "OK", [],
+     "by its caption windows alone"),
+    ("a source record that knows none by its windows alone, of record logic before 12: valid, a note", True,
+     lambda r: knows_captions(movie_source(r)), "by its caption windows alone", []),
+    ("a source record that knows none by its windows and a scan cut short", True,
+     lambda r: (knows_none(movie_source(r), clean_scan(complete=False)), edit(movie_source(r), lambda d: (
+         picture(d).pop("captionSignature"), d["essence"].pop("closedCaptionsKnown")))), "OK", []),
+    ("a source record whose captionSignature is not what its scan says", False,
+     lambda r: (knows_none(movie_source(r), clean_scan(complete=False)), edit(movie_source(r), lambda d: d["essence"].pop(
+         "closedCaptionsKnown"))), "the picture's captionSignature is False, where the scan of its packets says None", []),
+    ("a source record whose scan read another codec than its picture's", False,
+     lambda r: knows_none(movie_source(r), clean_scan(codec="hevc")),
+     "the scan of the picture's packets read them as hevc, where the picture is h264", []),
     ("a deletion after the rule whose read is five windows without the start, made before the plan", False,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(
          windows=d["captionsRead"]["windows"][1:] + [dict(d["captionsRead"]["windows"][1], at=0.2, start=146.8,
@@ -1395,9 +1475,11 @@ CASES = [
     ("a source essence that knows closed captions its picture's windows do not tell", False,
      lambda r: edit(movie_source(r), lambda d: d["essence"].update(closedCaptionsKnown=True)),
      "the essence knows the closed captions exactly when", []),
-    ("a picture whose caption windows tell its captions, its essence not knowing them", False,
-     lambda r: edit(movie_source(r), lambda d: picture(d).update(**picture_read())),
+    ("a picture whose caption windows and scan tell its captions, its essence not knowing them", False,
+     lambda r: (knows_none(movie_source(r)), edit(movie_source(r), lambda d: d["essence"].pop("closedCaptionsKnown"))),
      "the essence knows the closed captions exactly when", []),
+    ("a picture whose caption windows alone show none, its essence not knowing its captions", True,
+     lambda r: edit(movie_source(r), lambda d: picture(d).update(**picture_read())), "OK", []),
     ("a picture with a window that could not be read, its essence not knowing its captions", True,
      lambda r: edit(movie_source(r), lambda d: picture(d).update(captionWindows=windows(failed=(0.5,)))), "OK", []),
     ("a caption window that decoded nothing and says it shows captions", False,

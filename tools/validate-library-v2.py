@@ -85,15 +85,18 @@ with the bytes beside them, never about a document being up to date.
                with (the shared gate block) — and never closedCaptions or interlaced; one dated
                2026-11-16 or later deletes no original the gate keeps (closed captions carried or not
                known, in fields, off the closed lists, a record or probe that can't be read), and one
-               before is a note of what was lost; the read a deletion carries (captionsRead) tells
+               before is a note of what was lost, as is one before 2026-12-23 that caption windows
+               alone allowed; the read a deletion carries (captionsRead) tells
                none — by the plan, the six windows at their places, on frames of their own, each of
-               half its packets and 24 frames, or the whole picture, over its record's span —, reports a
+               half its packets and 24 frames, or the whole picture, over its record's span, and a
+               scan of every packet that found no caption signature —, reports a
                span that is its record's within a frame step and 0.5 s, counted no interlaced frame and
                is dated no later than the deletion - every such event, whatever became of its version,
                its source's every read in the item counted; a
                package-superseded event names a successor that exists in another version folder
   captions     a source's essence knows its closed captions exactly when the shared rule says so
-               (captions_known), carries them when a stream, the signature or a window says so, and is
+               (captions_known; one that says none by its windows alone, from before record logic 12,
+               is a note), carries them when a stream, the signature, a scan or a window says so, and is
                in fields where a window counted interlaced frames; a caption window counts no more
                frames than it decoded; a source's kept probe is a probe that gives no key twice, its
                offList what the closed lists say of it, its picture the probe's film (film_of), of its
@@ -209,9 +212,11 @@ INT64 = (-(1 << 63), (1 << 63) - 1)
 # of a gop of 0 within the tolerance alone). A read whose span is not the plan's within the tolerance
 # (caption_tolerance: a frame step and 0.5 s) tells nothing. Where two places lie closer than a window reaches (plan_short), the picture is read
 # whole (a window that says so, whole, and counts its packets), and tells none only where every packet of it
-# was decoded (windows_tell_none).
+# was decoded (windows_tell_none). Windows are samples: they never tell none alone. None is told only where a scan
+# of every packet of the picture (the plan's scan: captionScan of a record, scan of a deletion's captionsRead),
+# asked for when a deletion is considered, tells none beside them (read_tells_none); a read without one is not known.
 CAPTION_PLAN_JSON = r'''{
-  "schema": "zaentrum.library.caption-windows/1",
+  "schema": "zaentrum.library.caption-windows/2",
   "note": "The plan every reader of an original's closed captions reads its windows by, and the data it checks itself against: not configuration. tools/libv2_records.py carries these bytes in its code and its tests hold them to this file; every other reader vendors this file, pinned by its sha256, and a copy that differs fails its build. No installation edits it, and nothing reads it from a path a setting could change.",
   "start": true,
   "at": [0.1, 0.3, 0.5, 0.7, 0.9],
@@ -226,13 +231,25 @@ CAPTION_PLAN_JSON = r'''{
   "shortReach": {"packets": 48, "gop": true, "s": 0.5, "words": "packets x frameStep + gop + 0.5"},
   "wholeLeadingMax": 16,
   "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 600, "timeoutS": 180},
+  "scan": {
+    "form": 1,
+    "codecs": {"h264": "t35", "hevc": "t35", "av1": "t35", "mpeg1video": "userData", "mpeg2video": "userData"},
+    "signatures": {"t35": ["b500314741393403"], "userData": ["000001b24741393403", "000001b2434301f8", "000001b20301", "000001b20381"]},
+    "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
+    "words": {
+      "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures (hex) of its codec's kind (codecs), across the packets' borders too: t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as H.264, HEVC and AV1 carry it, prefix or suffix; userData, A53, DVD and SCTE-20 captions in an MPEG-1 or MPEG-2 picture's user data. A picture of a codec that is not in codecs is not scanned, and is not known",
+      "record": "{form, codec, complete, packets, span, captions}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end",
+      "none": "a scan tells none only where its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
+      "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"
+    }
+  },
   "words": {
     "picture": "the stored probe's film: its one video stream that is no cover by the closed lists' rule, a cover being all of these - marked as an attachment (the attached_pic disposition as the number 1 or true, or both a filename and a mimetype tag, never one alone), of a cover's codec (mjpeg, png, bmp; its mimetype, where it has one, image/*, and never in the codec's stead), of at most one frame by every count it is given (nb_frames, a tag that starts NUMBER_OF_FRAMES), each in digits alone - a count that is there but can't be read is no cover's - and of no length of its own (no tag that starts DURATION) -, wherever a cover lies; any other video stream may be the picture: where none is, or two could each be it, there is no plan",
     "end": "the stored probe's picture start_time + duration; the format's start_time where the picture gives none; where it gives no duration, the record's container.durationMs, and the format's duration only where the record gives none",
     "frameStep": "one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly the text 0/0, each a ratio num/den of digits alone (no space, sign or point): what the gate can know without reading; an avg_frame_rate that is missing or no such ratio gives no plan, with no fallback to r_frame_rate, and so does a stated rate below minRate frames a second (0/1 among them); without a plan the read is not known; no reader measures a frame step of its own, which the gate could not check",
     "wholeComplete": "packets - leading <= frames <= packets: leading the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax; a decoder that outputs the leading pictures too is complete as well; a read that gives no leading is not complete; every picture it decoded has a time; and its packets at frameStep cover the plan's span within endTolerance (packets x frameStep >= end - start - endTolerance)"
   },
-  "rule": "The picture is the stored probe's film by the closed lists' cover rule (picture); where two streams could each be it there is no plan. The plan's span is what the gate knows without reading: from the stored probe's picture start_time (the format's where the picture gives none) to that plus its duration (where the picture gives none, the record's container.durationMs, and the format's duration only where the record gives none); frameStep is one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly 0/0 (frameStep); where avg_frame_rate is missing or no ratio, or the probe states a rate below minRate frames a second, there is no plan, and the read is not known. A number that is NaN or Infinity is no number stated. A read places six windows on it: the start, at the start itself, never capped by the tail; then each of at, at start + at x (end - start), at most tailS short of the end and never before the start - never half the span or any other share of it. A reader measures the end of the picture's last video packet, and the first frame of its start: a read whose measured span does not lie with both its start and its end within endTolerance of the plan's start and end fails, and tells nothing; it reports its span beside the file's length (duration), and a validator holds the span a read reports to its record's plan within endTolerance. gop is the longest run between two keyframes among the picture's first gopPackets packets, at frameStep, and 0 where they list fewer than two keyframes; a read reports it, and one whose gop is above gopPackets x frameStep is not known. Each window decodes packets packets from the keyframe its seek lands on, and counts only where it decoded at least packetsShare of them and at least minFrames frames, and its first frame lies at its place by placeSlack. The six tell none only where all six are such windows, one at each place, none shows captions, and their spans, in the order of their places, are disjoint and rise: a file whose gop is 0 never tells none of windows that overlap or don't start at their own places. Where two of the places lie closer than shortReach (packets x frameStep + gop + 0.5 s), as on a span too short for six disjoint windows at most tailS short of its end, the read is the whole picture, every packet decoded: one window at 0, whole: true, with its frames, its packets and its leading pictures (leading) counted. It stands for the six, and tells none only where it is complete by wholeComplete - it decoded every packet but the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax, or those too -, none shows captions, and its first frame and its end lie within endTolerance of the plan's start and end. A record tells the two apart by their shape: six windows, or one whole window alone; a picture whose places lie closer than shortReach tells none by a whole read alone, and a whole read of a picture long enough for six windows is accepted too: it is the stronger proof. Every read, a window's, the keyframe listings, the end's and the short picture's whole read alike, runs under the same bounds, on every side: threads decoding threads, addressSpaceMiB of address space, cpuS of CPU time and timeoutS seconds of wall time for each read; a bound that is hit means not known, never none. The read of every packet of an HEVC picture for a caption signature, which is deferred, is not bound by these: it gets a bound of its own once its form is fixed. Neither a whole read nor windows say none of a picture whose packets carry captions its decoder does not export (HEVC's suffix SEI) unless every packet of it was read for a caption signature and none carries one. Any other read is not known."
+  "rule": "The picture is the stored probe's film by the closed lists' cover rule (picture); where two streams could each be it there is no plan. The plan's span is what the gate knows without reading: from the stored probe's picture start_time (the format's where the picture gives none) to that plus its duration (where the picture gives none, the record's container.durationMs, and the format's duration only where the record gives none); frameStep is one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly 0/0 (frameStep); where avg_frame_rate is missing or no ratio, or the probe states a rate below minRate frames a second, there is no plan, and the read is not known. A number that is NaN or Infinity is no number stated. A read places six windows on it: the start, at the start itself, never capped by the tail; then each of at, at start + at x (end - start), at most tailS short of the end and never before the start - never half the span or any other share of it. A reader measures the end of the picture's last video packet, and the first frame of its start: a read whose measured span does not lie with both its start and its end within endTolerance of the plan's start and end fails, and tells nothing; it reports its span beside the file's length (duration), and a validator holds the span a read reports to its record's plan within endTolerance. gop is the longest run between two keyframes among the picture's first gopPackets packets, at frameStep, and 0 where they list fewer than two keyframes; a read reports it, and one whose gop is above gopPackets x frameStep is not known. Each window decodes packets packets from the keyframe its seek lands on, and counts only where it decoded at least packetsShare of them and at least minFrames frames, and its first frame lies at its place by placeSlack. The six tell none only where all six are such windows, one at each place, none shows captions, and their spans, in the order of their places, are disjoint and rise: a file whose gop is 0 never tells none of windows that overlap or don't start at their own places. Where two of the places lie closer than shortReach (packets x frameStep + gop + 0.5 s), as on a span too short for six disjoint windows at most tailS short of its end, the read is the whole picture, every packet decoded: one window at 0, whole: true, with its frames, its packets and its leading pictures (leading) counted. It stands for the six, and tells none only where it is complete by wholeComplete - it decoded every packet but the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax, or those too -, none shows captions, and its first frame and its end lie within endTolerance of the plan's start and end. A record tells the two apart by their shape: six windows, or one whole window alone; a picture whose places lie closer than shortReach tells none by a whole read alone, and a whole read of a picture long enough for six windows is accepted too: it is the stronger proof. Every read, a window's, the keyframe listings, the end's and the short picture's whole read alike, runs under the same bounds, on every side: threads decoding threads, addressSpaceMiB of address space, cpuS of CPU time and timeoutS seconds of wall time for each read; a bound that is hit means not known, never none. The scan of every packet (scan) is not bound by these: it has bounds of its own. Windows are samples, and any decoded read shows only what its decoder exports: captions that lie only between two windows, before the first keyframe, after the last window or in an SEI the decoder does not export are not seen. So windows, or a whole read, that show captions are enough to say them, and never say none alone: none is told, of any codec, only where the read tells none as above and a scan of every packet of the picture tells none too (scan, none). Any other read is not known, and the original is kept."
 }
 '''
 CAPTION_PLAN = json.loads(CAPTION_PLAN_JSON)
@@ -242,6 +259,7 @@ CAPTION_TAIL_S = float(CAPTION_PLAN["tailS"])
 CAPTION_GOP_PACKETS = CAPTION_PLAN["gopPackets"]
 CAPTION_MIN_FRAMES = max(CAPTION_PLAN["minFrames"], -(-CAPTION_PACKETS * CAPTION_PLAN["packetsShare"] // 1))
 CAPTION_BOUNDS = CAPTION_PLAN["bounds"]
+CAPTION_SCAN = CAPTION_PLAN["scan"]
 # The closed lists of how closed captions and fields are carried, kept the same as the analyzer's, by its
 # names: the containers (CONTAINERS, ffprobe's format_name); the codecs of the film's picture (VIDEO_CODECS),
 # of them those whose packets carry A53 the decoder does not export (SCANNED_CODECS: HEVC's suffix SEI); one
@@ -397,8 +415,8 @@ def frame_step_of(stream):
 
 
 def plan_of(probe, duration_ms=None):
-    """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step},
-    start its picture's start_time (the format's where the picture gives none), end that plus its duration -
+    """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step,
+    codec}, codec its picture's codec_name (what a scan of its packets is held to: scan_tells_none), start its picture's start_time (the format's where the picture gives none), end that plus its duration -
     where the picture gives none, the record's container.durationMs (duration_ms), and the format's duration
     only where the record gives none -, step its frame step (frame_step_of); its picture the probe's film
     (film_of). None where the probe is no probe, has no film or more than one, or gives no start, length or
@@ -420,7 +438,7 @@ def plan_of(probe, duration_ms=None):
     step = frame_step_of(picture)
     if start is None or length is None or length <= 0 or step is None:
         return None
-    return {"start": start, "end": start + length, "step": step}
+    return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name")}
 
 
 def film_of(probe):
@@ -481,15 +499,17 @@ def whole_complete(w):
 
 
 def caption_read_of(picture):
-    """A record's picture's caption read, as windows_tell_none reads one: its windows (captionWindows), the span
-    the read measured (captionSpan) and the gop it found (captionGop)."""
+    """A record's picture's caption read, as read_tells_none reads one: its windows (captionWindows), the span
+    the read measured (captionSpan), the gop it found (captionGop) and the scan of its packets (captionScan)."""
     picture = picture if isinstance(picture, dict) else {}
-    return {"windows": picture.get("captionWindows"), "span": picture.get("captionSpan"), "gop": picture.get("captionGop")}
+    return {"windows": picture.get("captionWindows"), "span": picture.get("captionSpan"), "gop": picture.get("captionGop"),
+            "scan": picture.get("captionScan")}
 
 
 def windows_tell_none(read, plan):
-    """Whether a read (a record's picture's, caption_read_of, or a deletion's captionsRead: {windows, span, gop})
-    tells that its picture carries no closed captions, by the plan (CAPTION_PLAN) over the plan's span the gate
+    """Whether the windows of a read (a record's picture's, caption_read_of, or a deletion's captionsRead: {windows,
+    span, gop}) show no closed captions, all of them read - what a read needs to tell none, and not enough alone:
+    windows are samples (read_tells_none) -, by the plan (CAPTION_PLAN) over the plan's span the gate
     knows (plan_of): every entry of its windows is a window and none shows captions; the span it measured is the
     plan's within the tolerance at either end (caption_tolerance); its gop a number from 0 (0 where it gives
     none) to the run CAPTION_GOP_PACKETS packets take at the frame step; and its windows are the plan's six - one at each of CAPTION_WINDOWS, each of at least
@@ -534,6 +554,58 @@ def windows_tell_none(read, plan):
     return all(b["start"] >= a["end"] and b["start"] > a["start"] for a, b in zip(ws, ws[1:]))
 
 
+def scan_of(scan):
+    """A scan of every packet of a picture (the plan's scan: a record's captionScan, or scan of a deletion's
+    captionsRead) where it can be read as one, else None: an object whose form is a whole number from 1, codec a
+    text, complete and captions booleans and, where it is complete, packets a whole number from 0 and span
+    {start, end}, numbers, end not before start."""
+    if not isinstance(scan, dict) or not gate_count(scan.get("form")) or not isinstance(scan.get("codec"), str) \
+            or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool):
+        return None
+    if scan["complete"]:
+        span = scan.get("span") if isinstance(scan.get("span"), dict) else {}
+        start, end = gate_number(span.get("start")), gate_number(span.get("end"))
+        if gate_count(scan.get("packets")) is None or start is None or end is None or end < start:
+            return None
+    return scan
+
+
+def scan_shows(scan):
+    """Whether a scan (as given, whatever else of it can be read) says a packet carries a caption signature: enough
+    on its own, however far it came."""
+    return isinstance(scan, dict) and scan.get("captions") is True
+
+
+def scan_tells_none(scan, plan):
+    """Whether a scan tells that no packet of its picture carries a caption signature, by the plan (its scan, none)
+    over the plan's span the gate knows (plan_of): it can be read as one (scan_of), is of the plan's form, was read
+    as the codec the stored probe gives its picture, one whose signature the plan knows (codecs), to its end
+    (complete), found none, and its own counts bear the end out: packets enough at the frame step to cover the
+    plan's span, and a span that is the plan's, within the tolerance at either end (caption_tolerance). No scan, one
+    cut short, of another form or of a codec the plan knows no signature of is not known."""
+    scan = scan_of(scan)
+    if plan is None or scan is None or scan["complete"] is not True or scan["captions"] is not False \
+            or scan["form"] != CAPTION_SCAN["form"] or scan["codec"] not in CAPTION_SCAN["codecs"] \
+            or scan["codec"] != plan["codec"]:
+        return False
+    tol = caption_tolerance(plan)
+    return (scan["packets"] * plan["step"] >= plan["end"] - plan["start"] - tol
+            and abs(scan["span"]["start"] - plan["start"]) <= tol and abs(scan["span"]["end"] - plan["end"]) <= tol)
+
+
+def read_shows(read):
+    """Whether a read (a record's picture's, caption_read_of, or a deletion's captionsRead) shows closed captions: a
+    window of it does (windows_show), or its scan (scan_shows)."""
+    return isinstance(read, dict) and (windows_show(read.get("windows")) or scan_shows(read.get("scan")))
+
+
+def read_tells_none(read, plan):
+    """Whether a read tells that its picture carries no closed captions, the one answer by which the gate may let an
+    original go: its windows show none, all of them read (windows_tell_none), AND a scan of every packet of the
+    picture tells none (scan_tells_none). Windows alone, six or the whole picture decoded, are not known."""
+    return windows_tell_none(read, plan) and scan_tells_none(read.get("scan"), plan)
+
+
 def windows_count_fields(windows):
     """Whether windows (as given) put their picture in fields: a window counted interlaced frames, or says a
     count it can't be read for (no whole number from 0 to its frames, or one of an entry that is no window);
@@ -561,18 +633,20 @@ def picture_of(streams):
 def captions_known(streams, off, plan):
     """Whether a source's essence knows its closed captions, of its record's streams, what of its file is off
     the closed lists (off) and the plan's span of its stored probe (plan_of): a stream that is closed captions
-    of its own, or its picture's caption signature, says them; or its picture's caption windows show them; or
-    its picture's read tells none (windows_tell_none, by the plan), of a file on the lists (off empty), and of a
-    picture whose packets carry A53 its decoder does not export (SCANNED_CODECS) only where every packet of it
-    was read and none carries a caption signature."""
+    of its own, or its picture's caption signature, says them; or its picture's caption windows, or the scan of its
+    packets, show them (read_shows); or its picture's read tells none (read_tells_none: its windows and a scan of
+    every packet of it, by the plan), of a file on the lists (off empty), of the codec its probe gives, and with no
+    captionSignature that says otherwise. A record of windows alone, as every one written before record logic 12
+    is, whatever its captionSignature false says, is not known."""
     picture = picture_of(streams) or {}
     if any(x.get("closedCaptions") is True for x in streams or [] if isinstance(x, dict)
            and x.get("type") in ("subtitle", "data")) or picture.get("captionSignature") is True:
         return True
-    if windows_show(picture.get("captionWindows")):
+    read = caption_read_of(picture)
+    if read_shows(read):
         return True
-    return (windows_tell_none(caption_read_of(picture), plan) and not off
-            and (picture.get("codec") not in SCANNED_CODECS or picture.get("captionSignature") is False))
+    return (read_tells_none(read, plan) and not off and picture.get("codec") == plan["codec"]
+            and ("captionSignature" not in picture or picture["captionSignature"] is False))
 
 
 def field_order_word(order):
@@ -818,12 +892,13 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     (record_off_list, off_list); a read that is no object or has no list of windows. interlaced: in
     fields (in_fields). closedCaptions: a stream of a record or a probe that is closed captions of its own
     (caption_stream), as of records written before they said so; a record's picture that says it carries them
-    (a caption signature found, or windows that show them), whatever its essence says; an essence that says it
-    knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as
-    no record the
-    record logic writes does; a picture - the record's, or its probe's film - whose packets carry A53 its decoder
-    does not export (SCANNED_CODECS) and whose packets were not read whole with none carrying a caption
-    signature (captionSignature not false)."""
+    (a caption signature found, a scan or windows that show them), whatever its essence says; a captionSignature
+    that is no boolean, or a scan - the record's, or a read's - that can't be read (scan_of); a record's picture of
+    another codec than its probe's film; an essence that says it
+    knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
+    of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
+    (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
+    the scan its record lacks is the read's, then."""
     out = {}
 
     def both(why):
@@ -851,10 +926,11 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
                for x in streams):
             out.setdefault("closedCaptions", "a stream of its record is closed captions of its own")
         picture = picture_of(streams) or {}
-        if picture.get("codec") in SCANNED_CODECS and picture.get("captionSignature") is not False:
-            out.setdefault("closedCaptions", f"its picture is {picture.get('codec')}, whose packets were not read "
-                                             f"whole for a caption signature")
-        if picture.get("captionSignature") is True or windows_show(picture.get("captionWindows")):
+        if "captionSignature" in picture and not isinstance(picture["captionSignature"], bool):
+            out.setdefault("closedCaptions", "its record's captionSignature of its picture is no boolean")
+        if "captionScan" in picture and scan_of(picture["captionScan"]) is None:
+            out.setdefault("closedCaptions", "its record's scan of its picture's packets can't be read")
+        if picture.get("captionSignature") is True or read_shows(caption_read_of(picture)):
             out.setdefault("closedCaptions", "its record's picture carries closed captions")
         off = record_off_list(s)
         if off:
@@ -866,12 +942,14 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
                 both("its probe gives no one film: none, or two streams that could each be it")
             elif not picture or picture.get("index") != film.get("index"):
                 both("its record's picture is not its probe's film")
-            elif film.get("codec_name") in SCANNED_CODECS and picture.get("captionSignature") is not False:
-                out.setdefault("closedCaptions", f"its probe's film is {film.get('codec_name')}, whose packets were "
-                                                 f"not read whole for a caption signature")
+            elif picture.get("codec") != film.get("codec_name"):
+                out.setdefault("closedCaptions", f"its record's picture is {picture.get('codec')}, where its probe's "
+                                                 f"film is {film.get('codec_name')}")
         essence = s.get("essence") if isinstance(s.get("essence"), dict) else {}
         plan = plan_of(probe, (s.get("container") if isinstance(s.get("container"), dict) else {}).get("durationMs"))
-        if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan):
+        scanned = len(sources) == 1 and bool(reads) and all(read_tells_none(r, plan) for r in reads) \
+            and windows_tell_none(caption_read_of(picture), plan)
+        if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
             out.setdefault("closedCaptions", "its essence says it knows its closed captions, which its record's "
                                              "streams don't bear out")
     for p in probes:
@@ -887,14 +965,16 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     for r in reads:
         if not isinstance(r, dict) or not isinstance(r.get("windows"), list):
             both("the read its deletion carries can't be read")
+        elif "scan" in r and scan_of(r["scan"]) is None:
+            out.setdefault("closedCaptions", "the scan of the read its deletion carries can't be read")
     return out
 
 
 def essence_as_read(essence, reads, plan):
-    """The essence of a source as the reads its deletion events carry (captionsRead: {windows, span, gop, at};
+    """The essence of a source as the reads its deletion events carry (captionsRead: {windows, span, gop, scan, at};
     one, or a list of them) tell it over the plan's span of its stored probe (plan_of), the worst deciding:
-    where one of them shows captions, it carries them, known; where every one tells none (windows_tell_none, by
-    the plan), it knows its captions, carried where its record says so; where one counted interlaced frames, or
+    where one of them shows captions, it carries them, known; where every one tells none (read_tells_none, by
+    the plan: its windows and a scan of every packet), it knows its captions, carried where its record says so; where one counted interlaced frames, or
     a count of it can't be read, its picture is in fields. Any other read tells nothing more: the essence as its
     record says it. Whether the file is on the closed lists is its record's and its probe's to say
     (gate_holds), not a read's."""
@@ -903,9 +983,9 @@ def essence_as_read(essence, reads, plan):
         return essence
     out = dict(essence)
     windows = [r.get("windows") if isinstance(r, dict) else None for r in reads]
-    if any(windows_show(w) for w in windows):
+    if any(read_shows(r) for r in reads):
         out.update(closedCaptions=True, closedCaptionsKnown=True)
-    elif all(windows_tell_none(r, plan) for r in reads):
+    elif all(read_tells_none(r, plan) for r in reads):
         out.update(closedCaptions=essence.get("closedCaptions") is not False, closedCaptionsKnown=True)
     if any(windows_count_fields(w) for w in windows):
         out["interlaced"] = True
@@ -966,6 +1046,9 @@ def windows_of(stream):
 # From this moment on an original-deleted event that deletes an original the gate keeps is an error, before
 # it a note of what was lost (ADR-0015).
 RULE_FROM = datetime.datetime(2026, 11, 16, tzinfo=datetime.timezone.utc)
+# From when on windows alone no longer say an original has no closed captions (record logic 12): a deletion dated then
+# or later needs the scan of every packet; one dated from RULE_FROM on and before it that the windows allowed is a note.
+SCAN_FROM = datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
 
 
 def moment(timestamp):
@@ -1065,6 +1148,43 @@ def title_holds(d, records, reads=()):
     packages = [readable(os.path.join(base, n, "package.json")) for n in names
                 if UUID.match(n) and os.path.isfile(os.path.join(base, n, "package.json"))]
     return gate_holds(records, packages, probes, reads)
+
+
+def known_by_windows(streams, off, plan):
+    """Whether a source's essence knew it has no closed captions by the rule before record logic 12: its windows
+    alone told none (of an HEVC picture, with captionSignature false). What a record written by it says stays
+    valid; the gate does not take it (captions_known)."""
+    picture = picture_of(streams) or {}
+    return (windows_tell_none(caption_read_of(picture), plan) and not off
+            and (picture.get("codec") not in SCANNED_CODECS or picture.get("captionSignature") is False))
+
+
+def kept_by_windows(d, records, reads):
+    """What the gate kept the originals of the source records records of the item folder d for (of NEVER_ACCEPTED) by
+    the rule before SCAN_FROM, when windows that told none were enough: the same gate, of the same records and of the
+    reads their deletions carry (reads, one list a record), each without a scan taken as if one had told none. For
+    the date rule of a deletion made before then alone (Checker.gate_rule); no original goes by it."""
+    recs, given = [], []
+    for r, of in zip(records, reads):
+        plan = plan_for(d, r)
+        streams = r.get("streams") if isinstance(r, dict) and isinstance(r.get("streams"), list) else []
+        picture = picture_of(streams)
+        if plan is None or picture is None \
+                or picture.get("codec") in SCANNED_CODECS and picture.get("captionSignature") is not False:
+            recs.append(r)
+            given.append(list(of))
+            continue
+        scan = {"form": CAPTION_SCAN["form"], "codec": plan["codec"], "complete": True, "captions": False,
+                "packets": int((plan["end"] - plan["start"]) / plan["step"]) + 1,
+                "span": {"start": plan["start"], "end": plan["end"]}}
+        recs.append(dict(r, streams=[dict({"captionScan": scan}, **x) if x is picture else x for x in streams]))
+        given.append([dict({"scan": scan}, **x) if isinstance(x, dict) else x for x in of])
+    essences = [essence_as_read(r["essence"], of, plan_for(d, r)) for r, of in zip(recs, given)
+                if isinstance(r, dict) and isinstance(r.get("essence"), dict)]
+    if len(essences) < len(records):
+        return set(NEVER_ACCEPTED)
+    held = title_holds(d, recs, [x for of in given for x in of])
+    return set(deletion_gate(essences, {}, held)) & set(NEVER_ACCEPTED)
 
 
 def listdir(d):
@@ -1682,11 +1802,12 @@ class Checker:
 
     def captions(self, where, src, d=None):
         """A source's essence knows its closed captions exactly when the shared rule says so (captions_known): a
-        stream that is closed captions of its own, its picture's caption signature, a window that shows them, or
-        a read that tells none (windows_tell_none, by the plan over the span its kept probe gives: plan_for) of a
-        file on the closed lists and, of a picture in one of SCANNED_CODECS, whose packets carry no caption
-        signature. It carries them when such a stream, the
-        signature or a window says so, or the probe did; its picture is in fields where a window counted
+        stream that is closed captions of its own, its picture's caption signature, a window or a scan that shows
+        them, or a read that tells none (read_tells_none: its windows and a scan of every packet, by the plan over
+        the span its kept probe gives: plan_for) of a file on the closed lists. One that says it knows by its
+        windows alone, as record logic 11 wrote it (known_by_windows), stays valid: a note, and not known to the
+        gate. Its captionSignature says what its scan says, of the picture's own codec. It carries them when such a
+        stream, the signature, a scan or a window says so, or the probe did; its picture is in fields where a window counted
         interlaced frames. Its kept probe is a probe, its offList what the closed lists say of it (off_list),
         and its picture's field order the one the probe gives."""
         streams = src.get("streams") or []
@@ -1695,15 +1816,29 @@ class Checker:
         windows = windows_of(picture)
         self.windows(where, "the picture", windows)
         own = any(x.get("closedCaptions") for x in streams if x.get("type") in ("subtitle", "data"))
-        signed = picture.get("captionSignature") is True
+        scan = picture.get("captionScan")
+        signed = picture.get("captionSignature") is True or scan_shows(scan)
         shows = windows_show(windows)
-        if bool(essence.get("closedCaptionsKnown")) != captions_known(streams, record_off_list(src), plan_for(d, src)):
+        known, off, plan = bool(essence.get("closedCaptionsKnown")), record_off_list(src), plan_for(d, src)
+        if known and not captions_known(streams, off, plan) and known_by_windows(streams, off, plan):
+            self.note(where, "the essence knows its picture has no closed captions by its caption windows alone, as "
+                             "records were written before record logic 12: captions between two windows are not "
+                             "seen, so to the deletion gate they are not known, and its original is kept")
+        elif known != captions_known(streams, off, plan):
             self.err(where, "the essence knows the closed captions exactly when a stream that is closed captions "
-                            "of its own, the picture's caption signature or its caption read tell them: a window "
-                            "shows them, or the read tells none by the plan - the six windows at their places, on "
+                            "of its own, the picture's caption signature or its caption read tell them: a window or "
+                            "a scan shows them, or the read tells none by the plan - the six windows at their places, on "
                             "frames of their own, each of half its packets and 24 frames, or the whole picture, over the span its "
-                            "probe gives -, of a file on the closed lists, and of HEVC whose packets carry no caption "
-                            "signature")
+                            "probe gives, and a complete scan of every packet of it over that span -, of a file on the "
+                            "closed lists")
+        if scan is not None:
+            says = True if scan["captions"] else False if scan["complete"] else None
+            if picture.get("captionSignature") is not says:
+                self.err(where, f"the picture's captionSignature is {picture.get('captionSignature')}, where the scan "
+                                f"of its packets says {says}")
+            if scan["codec"] != picture.get("codec"):
+                self.err(where, f"the scan of the picture's packets read them as {scan['codec']}, where the picture is "
+                                f"{picture.get('codec')}")
         if (shows or signed) and not picture.get("closedCaptions"):
             self.err(where, "a caption window or the caption signature of the picture shows closed captions its "
                             "stream does not say")
@@ -1741,9 +1876,9 @@ class Checker:
         """The read an original-deleted event carries (captionsRead): its windows hold as a picture's, it shows
         no captions, it counted no interlaced frame, it was made no later than the deletion at (ADR-0015), and the
         span it reports is its record's - the plan's span of the record's kept probe (plan) - within the plan's
-        tolerance at either end. One that does not tell the original's captions by the plan (windows_tell_none:
-        the six windows, or the whole picture read; a read of five windows without the start, made before the
-        plan, among them) is a note: it tells nothing, and the gate holds the deletion to what the records tell
+        tolerance at either end. One that does not tell the original's captions by the plan (read_tells_none:
+        the six windows, or the whole picture read, and a scan of every packet; a read of five windows without the
+        start, made before the plan, and one of windows alone among them) is a note: it tells nothing, and the gate holds the deletion to what the records tell
         (Checker.version)."""
         windows = read.get("windows") or []
         self.windows(where, "the read", windows)
@@ -1757,7 +1892,7 @@ class Checker:
                                 f"step and 0.5 s ({tol:.3f} s)")
         if not windows:
             self.err(where, "the read it carries has no window: a read that tells nothing allows no deletion")
-        elif windows_show(windows):
+        elif read_shows(read):
             self.err(where, "the read it carries shows closed captions: an original that has them is not retired "
                             "(ADR-0015)")
         elif not windows_tell_none(read, plan):
@@ -1765,6 +1900,10 @@ class Checker:
                              "or the whole picture read, over its record's span): a window failed, lies off its place, "
                              "shares its frames with another or decoded fewer than half its packets, the start is missing, "
                              "its span is not its record's, or its record's probe gives no span; it tells nothing")
+        elif not scan_tells_none(read.get("scan"), plan):
+            self.note(where, "the read it carries has windows that show no captions, and no scan of every packet of the "
+                             "picture that tells none (complete, of the plan's form, of its record's codec and over its "
+                             "span): captions between two windows are not seen, so it tells nothing")
         if windows_count_fields(windows):
             self.err(where, "the read it carries counted interlaced frames: an original in fields is not retired "
                             "(ADR-0015)")
@@ -1876,16 +2015,21 @@ class Checker:
                 held.setdefault("interlaced", "the source it deleted is not known, or its record can't be read")
             keeps = sorted(set(deletion_gate(essences, {}, held)) & set(NEVER_ACCEPTED))
             if keeps:
-                self.gate_rule(e, keeps, held, essences, src)
+                self.gate_rule(e, keeps, held, essences, src, lambda: kept_by_windows(d, [src], [of]))
 
-    def gate_rule(self, e, keeps, held, essences, src=None):
+    def gate_rule(self, e, keeps, held, essences, src=None, before=None):
         """The date rule of an original-deleted event e whose gate keeps its original for keeps (ADR-0015): from
         RULE_FROM on an error, before it a note of what was lost; at any date a note where the event records an
-        original the library never held (never_held, its source's record src)."""
+        original the library never held (never_held, its source's record src); and a note where it is dated before
+        SCAN_FROM and the rule until then, by windows alone, let its original go (before, what kept_by_windows
+        says)."""
         why = "; ".join(f"{k}: {held.get(k) or kept_why(k, essences)}" for k in keeps)
         if never_held(e, src):
             self.note(e["where"], f"records an original the library never held - its source record keeps no fixity, "
                                   f"and it accepted nothing and carries no read -: history, not a deletion ({why})")
+        elif RULE_FROM <= moment(e["at"]) < SCAN_FROM and before is not None and not before():
+            self.note(e["where"], f"deleted, before 2026-12-23, an original whose windows alone told no closed captions: "
+                                  f"the gate keeps it today ({why}), as captions between two windows are not seen")
         elif moment(e["at"]) >= RULE_FROM:
             self.err(e["where"], f"deletes an original the gate keeps ({why}): from 2026-11-16 on, no original "
                                  f"that has closed captions, whose captions are not known, or that is in "
@@ -2034,10 +2178,12 @@ class Checker:
                 # is gone
                 self.deletion_read(e["where"], e["captionsRead"], e.get("at"),
                                    plan_for(d, sources.get(e["sourceId"])) if e.get("sourceId") else None)
-            egate, eheld, eess = gate_of([e["sourceId"]] if e.get("sourceId") else v["sourceIds"])
+            sids = [e["sourceId"]] if e.get("sourceId") else v["sourceIds"]
+            egate, eheld, eess = gate_of(sids)
             keeps = sorted(egate & set(NEVER_ACCEPTED))
             if keeps:
-                self.gate_rule(e, keeps, eheld, eess, sources.get(e.get("sourceId")))
+                self.gate_rule(e, keeps, eheld, eess, sources.get(e.get("sourceId")), lambda: kept_by_windows(
+                    d, [sources.get(s) for s in sids], [reads_for(s) for s in sids]))
             over = sorted(set(e.get("accepted") or []) - gate - set(NEVER_ACCEPTED))
             if over:
                 self.err(e["where"], f"accepted names {', '.join(over)}, which the records do not say the "

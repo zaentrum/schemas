@@ -76,6 +76,17 @@
       "end": 734.0
     },
     "gop": 2.0,
+    "scan": {
+      "form": 1,
+      "codec": "h264",
+      "complete": true,
+      "packets": 17616,
+      "span": {
+        "start": 0.0,
+        "end": 734.0
+      },
+      "captions": false
+    },
     "at": "2026-09-20T08:00:00Z"
   }
 }

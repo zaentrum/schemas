@@ -919,6 +919,41 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-22** — "no closed captions" is said of the whole picture, or not at all (record logic 12, plan
+  `zaentrum.library.caption-windows/2`). The six windows are samples: captions only past the last one, or only
+  between two, were in none of them, and the record said the picture had none, known; and a decoded read, a
+  whole one too, shows only what its decoder exports. This replaces what the entry of 2026-11-16 below says of
+  windows telling none, and of an HEVC picture's packets, whose read it calls deferred.
+
+  **The scan.** The plan's `scan` reads every packet of the picture, none decoded, from the file's first to its
+  last - those before the first keyframe and those an MP4's edit list hides among them -, and searches it for the
+  caption signatures of its codec: A53 in a T.35 message for H.264, HEVC and AV1, user data for MPEG-1 and MPEG-2.
+  A record's picture keeps what it said as `captionScan`, a deletion's read as `captionsRead.scan`: `{form, codec,
+  complete, packets, span, captions}`. `captions: true` is enough however far it came. It tells none only where it
+  is of the plan's form, read the codec the stored probe gives the picture, one whose signature the plan knows,
+  ended without an error, a line on stderr or a bound hit, on a file unchanged under it, and its packets and its
+  span cover the plan's within its tolerance (`scan_tells_none`). `captionSignature` says the same in one word:
+  `true`, `false` of a complete scan alone, absent otherwise.
+
+  **What is known.** A window, a scan or a caption stream that shows captions says them, as before; and windows
+  still say what they say of fields. None is known only where the windows, or the whole decoded read, tell none
+  by the plan AND a scan of every packet tells none, of a file on the closed lists (`read_tells_none`). A read
+  without `captionScan` or `scan` is one of windows alone: a sample, not known.
+
+  **When.** The scan reads every byte of an original, so it is asked for only when its deletion is considered,
+  never for every analysis. Its bounds are its own: one thread, 1280 MiB, two hours of CPU, 120 s without a byte
+  and six hours at most; one that is hit means not known.
+
+  **The gate** keeps an original whose captions are not known, in all three copies: windows alone, whatever
+  the record's essence says; a scan cut short, of too few packets, off the span, of another form or codec, or that
+  can't be read; a codec without a signature. A deletion's read with such a scan stands for the one its record
+  lacks, where that record's own windows tell none and it is the version's only source.
+
+  **Records that exist** stay valid as they are. One whose essence knows its picture has no captions by windows
+  alone, or by an HEVC picture's `captionSignature: false`, is a note to the validator, and its original is kept
+  until a scan was made. So is a deletion dated before 2026-12-23 that windows alone allowed; one dated then or
+  later is an error.
+
 - **2026-11-16** — closed captions as an original's frames, packets and tracks carry them; what a package's
   video shows of them; what a package's picture is as far as fields go; and the deletion gate, computed by
   every reader with the same code, that keeps an original with closed captions or whose captions are not
