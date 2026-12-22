@@ -588,10 +588,12 @@ def windows_tell_none(read, plan):
 
 def windows_tell(read, plan):
     """Whether the windows of a read (windows_tell_none's) count for the gate: they tell none by the plan
-    (windows_tell_none), and name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
-    the record's (the plan's file). Windows that name no file, as every one read before 2026-12-23, tell nothing: what
-    they show none of may be another file's."""
-    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"]
+    (windows_tell_none), name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
+    the record's (the plan's file), and count the interlaced frames of each of them (interlacedFrames; 0 is a count).
+    Windows that name no file, as every one read before 2026-12-23, tell nothing: what they show none of may be another
+    file's. Nor do windows one of which leaves the count out: its frames may be fields, and it doesn't say."""
+    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"] \
+        and all("interlacedFrames" in w for w in read["windows"])
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.

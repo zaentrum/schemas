@@ -2761,6 +2761,19 @@ def test_windows_of_the_file(t):
     other_file = dict(record(**windows, captionScan=clean, **WINDOWS_OF), file=dict(ORIGINAL, fixity={"qh1": None}))
     t.eq("and none speak for a record that gives no qh1 of its file", [lost(m, other_file) for m in readers],
          [both] * len(readers))
+    bare = [{k: v for k, v in w.items() if k != "interlacedFrames"} for w in six]
+    whole = {"at": 0, "start": 0.0, "end": 1000.0, "frames": 25000, "captions": False, "whole": True, "packets": 25000,
+             "leading": 0}
+    counts = {"in every window": six, "in none": bare, "in all but the last": six[:-1] + bare[-1:],
+              "in all but the first": bare[:1] + six[1:], "in a whole read": [dict(whole, interlacedFrames=0)],
+              "not in a whole read": [whole]}
+    named = dict(windows, **WINDOWS_OF, captionScan=clean)
+    t.eq("windows let an original go only where each of them counts its interlaced frames, a whole read too: one that "
+         "leaves the count out does not say that its frames are whole, in the record or in the read of its deletion; "
+         "the same in all three copies",
+         [{n: (lost(m, record(**dict(named, captionWindows=w))), lost(m, record(False), read(windows=w, **READ_OF)))
+           for n, w in counts.items()} for m in readers],
+         [{n: ([], []) if n in ("in every window", "in a whole read") else (captions, captions) for n in counts}] * len(readers))
 
 
 def test_signature_beside_a_scan(t):

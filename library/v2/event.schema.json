@@ -84,7 +84,7 @@
     },
     "captionsRead": {
       "type": "object",
-      "description": "Only on original-deleted: the read of the original's closed captions that allowed its deletion, where its record does not keep one — the catalog's, window by window. Every window decoded frames, none shows captions and none counted interlaced frames, and a scan of every packet found no caption signature (scan): a read that does not tell the captions, or shows them, allows no deletion (ADR-0015). A rebuild reads the original's essence as it tells it (libv2_records.essence_as_read), so a deletion it allowed costs no closed captions. Of the source the event names, or of the version's one source.",
+      "description": "Only on original-deleted: the read of the original's closed captions that allowed its deletion, where its record does not keep one — the catalog's, window by window. Every window decoded frames, none shows captions, each counts its interlaced frames and none has any, and a scan of every packet found no caption signature (scan): a read that does not tell the captions, or shows them, allows no deletion (ADR-0015). A rebuild reads the original's essence as it tells it (libv2_records.essence_as_read), so a deletion it allowed costs no closed captions. Of the source the event names, or of the version's one source.",
       "required": ["windows", "at"],
       "additionalProperties": false,
       "properties": {

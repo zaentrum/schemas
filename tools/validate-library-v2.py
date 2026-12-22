@@ -591,10 +591,12 @@ def windows_tell_none(read, plan):
 
 def windows_tell(read, plan):
     """Whether the windows of a read (windows_tell_none's) count for the gate: they tell none by the plan
-    (windows_tell_none), and name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
-    the record's (the plan's file). Windows that name no file, as every one read before 2026-12-23, tell nothing: what
-    they show none of may be another file's."""
-    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"]
+    (windows_tell_none), name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
+    the record's (the plan's file), and count the interlaced frames of each of them (interlacedFrames; 0 is a count).
+    Windows that name no file, as every one read before 2026-12-23, tell nothing: what they show none of may be another
+    file's. Nor do windows one of which leaves the count out: its frames may be fields, and it doesn't say."""
+    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"] \
+        and all("interlacedFrames" in w for w in read["windows"])
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
@@ -1998,8 +2000,8 @@ class Checker:
         known, off, plan = bool(essence.get("closedCaptionsKnown")), record_off_list(src), plan_for(d, src)
         if known and not captions_known(streams, off, plan) and known_by_windows(streams, off, plan):
             self.note(where, "the essence knows its picture has no closed captions by its caption windows alone, or by "
-                             "windows that don't name the file they were read of, as records were written before "
-                             "record logic 12: captions between two windows are not "
+                             "windows that don't name the file they were read of or count their interlaced frames, as "
+                             "records were written before record logic 12: captions between two windows are not "
                              "seen, so to the deletion gate they are not known, and its original is kept")
         elif known != captions_known(streams, off, plan):
             self.err(where, "the essence knows the closed captions exactly when a stream that is closed captions "
@@ -2086,7 +2088,8 @@ class Checker:
                              "its span is not its record's, or its record's probe gives no span; it tells nothing")
         elif not windows_tell(read, plan):
             self.note(where, "the read it carries has windows that show no captions, and does not name its record's "
-                             "file by size and qh1 (sizeBytes, qh1): they may be another file's, so it tells nothing")
+                             "file by size and qh1 (sizeBytes, qh1), so they may be another file's, or has a window that "
+                             "does not count its interlaced frames (interlacedFrames): it tells nothing")
         elif not scan_tells_none(read.get("scan"), plan):
             self.note(where, "the read it carries has windows that show no captions, and no scan of every packet of the "
                              "picture that tells none (complete, of the plan's form, of its record's file by size and "
