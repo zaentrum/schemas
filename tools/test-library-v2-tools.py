@@ -4027,6 +4027,15 @@ def test_ordinary_files(t):
     t.eq("the longest DURATION tag of a sound that can be read says where it ends, whatever stands beside it, in a file whose header says less: "
          "a package whose sound ends there lets it go, one whose sound ends 10 s before keeps it",
          {n: [sounding(x, (ends.get(n, 1010) - less) * 1000) for less in (0, 10)] for n, x in tags.items()}, dict.fromkeys(tags, [[], ["duration"]]))
+
+    def early(start, sound):
+        """The keys of a title whose sound's header says that it starts at start and lasts 5 s, with a rendition of sound's milliseconds."""
+        s, p, k = whole_title(rec, lambda p: p["streams"][1].update(start_time=start, duration="5.000000"),
+                              lambda m: m["renditions"]["audio"][0].update(durationMs=sound))
+        return alike(lambda m: gate_of(m, s, p, k))
+    t.eq("a sound that ends before the picture starts, or as it does, by its header, is held to the length of the file: a rendition of 1 ms of "
+         "it keeps the original", {x: [early(x, ms) for ms in (1000000, 1)] for x in ("-20.000000", "-5.000000")},
+         dict.fromkeys(("-20.000000", "-5.000000"), [[], ["duration"]]))
     source, probe, package = tailed(5.0)
     scan_in = lambda s: rec.picture_of(s["streams"])["captionScan"]  # noqa: E731
     scanned = lambda **kw: changed(source, lambda s: scan_in(s).update(**kw))  # noqa: E731
