@@ -212,7 +212,7 @@ def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
     out."""
     scan = {"form": 2, "codec": codec, "complete": True, "packets": round(length * 24),
             "span": {"start": 0.0, "end": length}, "captions": False, "hdr10plus": False, **MOVIE_FILE,
-            "sha256": MOVIE_SHA256, **more}
+            "sha256": MOVIE_SHA256, "endsAt": more.get("sizeBytes", MOVIE_FILE["sizeBytes"]), **more}
     return {k: v for k, v in scan.items() if v is not None}
 
 
@@ -756,6 +756,15 @@ def superseded_removed(root):
     return old_pkg
 
 
+def replaced_later(root):
+    """The movie's deletion of 24 December 2026, whose version was superseded and removed since by one made of the same source
+    too, which carries the proof of its frames itself."""
+    after_scan_rule(root)
+    scan = json.load(open(pkg(gone(root))))["scan"]
+    edit(pkg(kept(root)), lambda d: (d.update(scan=scan), d["essence"].update(scan=scan["done"])))
+    superseded_removed(root)
+
+
 def raw_replace(path, old, new):
     """A record whose text says old as new, once - a key given twice, NaN -, its checksums written again; of a
     probe, the hash its record keeps of it too."""
@@ -1223,8 +1232,21 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].pop("sourceStreamIndex")),
                 edit(deletion(r), lambda d: d["accepted"].remove("audioChannels:1"))),
      "deletes an original whose loss nobody accepted (audioTrack:1: no rendition is of sound 1", []),
-    ("a source record that says where its MP4 ends as a text", False,
-     lambda r: edit(movie_source(r), lambda d: d["container"].update(endsAt="9")), "'9' is not of type 'integer'", []),
+    ("a scan that says where it ends as a text", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(endsAt="9"))), "'9' is not of type 'integer'", []),
+    ("a deletion by a scan of a file that goes on where it ended", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(endsAt=MOVIE_FILE["sizeBytes"] - 1)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion by a scan that doesn't say where it ended", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(endsAt=None)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose version was replaced by one that proves its source as well, and removed", True, replaced_later, "OK", []),
+    ("the same, its original in fields", False, lambda r: (replaced_later(r), in_fields(movie_source(r))), "deletes an original the gate keeps (interlaced: ", []),
+    ("a deletion that accepts a sound of an original its version has not: a name it may have, and no loss of this one", False,
+     lambda r: (later(r), edit(deletion(r), lambda d: d["accepted"].append(f"audioTrack:{NOWHERE}:3"))),
+     f"accepted names audioTrack:{NOWHERE}:3, which the records do not say the package failed to carry", [], "does not match"),
+    ("one that accepts three things in one", False,
+     lambda r: (later(r), edit(deletion(r), lambda d: d["accepted"].append("audioTrack:a:b:3"))), "does not match", []),
     ("a deletion for a package that was never finished", False,
      lambda r: (after_scan_rule(r), [os.remove(p) for p in (pkg(gone(r)), sums(gone(r)), os.path.join(gone(r), ".complete"))]),
      "package: it has no package, or one that can't be read", []),
