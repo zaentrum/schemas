@@ -191,13 +191,14 @@ def whole_sha256(file):
     return sha(("every byte of " + file["fixity"]["qh1"]).encode())
 
 
-def packet_scan(duration_s, codec, file):
+def packet_scan(duration_s, codec, file, chapters=0):
     """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature and no
-    HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block)."""
+    HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block), which
+    holds so many chapters."""
     return {"form": 4, "codec": codec, "complete": True, "packets": int(duration_s * 24),
             "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
             "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file),
-            "endsAt": file["sizeBytes"]}
+            "endsAt": file["sizeBytes"], "chapters": chapters}
 
 
 def frames_scan(duration_s, file):
@@ -543,7 +544,7 @@ def movie():
                     "subtitleTrack:2"],
           captionsRead={**caption_read(734.0, captions=False, counted=True),
                         "sizeBytes": src1["file"]["sizeBytes"], "qh1": src1["file"]["fixity"]["qh1"],
-                        "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"]), "at": "2026-09-20T08:00:00Z"})
+                        "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"], len(chapters)), "at": "2026-09-20T08:00:00Z"})
 
     # --- version two: the director's cut, in two files, both kept next to the package, each under the
     # name the library gives a part. What the names they arrived under and their folder claimed is in labels.

@@ -204,6 +204,7 @@ def read_file(record):
 
 MOVIE_FILE = read_file(json.load(open(gone_sources(EXAMPLES)[0])))  # the movie's deleted original
 MOVIE_SHA256 = json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"]["sha256"]
+MOVIE_CHAPTERS = json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"]["chapters"]
 
 
 def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
@@ -212,7 +213,7 @@ def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
     out."""
     scan = {"form": 4, "codec": codec, "complete": True, "packets": round(length * 24),
             "span": {"start": 0.0, "end": length}, "captions": False, "hdr10plus": False, **MOVIE_FILE,
-            "sha256": MOVIE_SHA256, "endsAt": more.get("sizeBytes", MOVIE_FILE["sizeBytes"]), **more}
+            "sha256": MOVIE_SHA256, "endsAt": more.get("sizeBytes", MOVIE_FILE["sizeBytes"]), "chapters": MOVIE_CHAPTERS, **more}
     return {k: v for k, v in scan.items() if v is not None}
 
 
@@ -1237,6 +1238,8 @@ CASES = [
      "deletes an original whose loss nobody accepted (audioTrack:1: no rendition is of sound 1", []),
     ("a scan that says where it ends as a text", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(endsAt="9"))), "'9' is not of type 'integer'", []),
+    ("the scan of a deletion says how many chapters its file holds as a text", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(chapters="9"))), "'9' is not of type 'integer'", []),
     ("a deletion by a scan of a file that goes on where it ended", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(endsAt=MOVIE_FILE["sizeBytes"] - 1)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
