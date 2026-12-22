@@ -209,7 +209,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "format": { "enum": ["sdr", "hdr10", "hdr10plus", "hlg", "dolby-vision"] },
+            "format": { "enum": ["sdr", "hdr10", "hdr10plus", "hlg", "dolby-vision"], "description": "dolby-vision where its container lists a configuration record, or its codec's tag alone says so (dvh1, dvhe, dva1, dvav, dav1): dolbyVision is null then." },
             "masteringDisplay": { "type": ["object", "null"] },
             "contentLightLevel": { "type": ["object", "null"] },
             "dolbyVision": {

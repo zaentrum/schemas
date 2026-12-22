@@ -1453,6 +1453,16 @@ def side_data(st):
     return [(str(x.get("side_data_type") or ""), x) for x in map(gate_dict, gate_list(st.get("side_data_list")))]
 
 
+# The codec tags that say Dolby Vision, of HEVC, H.264 and AV1: a container that has one needs no configuration record beside it for
+# its picture to have it, and a probe then lists none.
+DOLBY_VISION_TAGS = ("dvh1", "dvhe", "dva1", "dvav", "dav1")
+
+
+def dolby_vision(st):
+    """Whether a probe's video stream has Dolby Vision: its side data (DOVI) or its codec's tag says so."""
+    return any("DOVI" in kind for kind, _ in side_data(st)) or str(st.get("codec_tag_string")).lower() in DOLBY_VISION_TAGS
+
+
 def stereo3d(st):
     """How a probe's video stream holds two views (its stereo_mode tag, its Stereo 3D side data), None for one view."""
     tags = gate_dict(st.get("tags"))
@@ -1478,7 +1488,7 @@ def probe_facts(st):
     if kind == "video":
         said = side_data(st)
         out.update(cover=attached_picture(st), width=st.get("width"), height=st.get("height"), bitDepth=bit_depth(st),
-                   dolbyVision=any("DOVI" in k for k, _ in said), stereo3d=stereo3d(st),
+                   dolbyVision=dolby_vision(st), stereo3d=stereo3d(st),
                    hdr10Metadata=any(("Mastering display" in k or "Content light" in k) and set(x) > {"side_data_type"}
                                      for k, x in said))
     elif kind == "audio":
@@ -1665,7 +1675,8 @@ def package_essence(man, source=None, streams=None):
 
 # The keys of the gate no person's answer lets an original go by: its closed captions and its fields (ADR-0015), and what
 # is not known because the records can't be held to each other (records), or the package is not there to stand for it
-# (package), not known to be as long (duration), not known to be made of every original of its version (sources), or its
+# (package), not known to be as long (duration), not known to be made of every original of its version, or its picture of
+# their film (sources), or its
 # picture is not an encode of a known encoder (copiedPicture): what proves a package's picture whole is that its frames
 # were decoded and encoded, and nothing proves it of a copy. Every other key is a loss a person may accept by its name.
 CARRIED_KEYS = ("closedCaptions", "interlaced")
@@ -1733,6 +1744,8 @@ SDR_TRANSFERS = ("bt709", "smpte170m", "smpte240m", "bt470m", "bt470bg", "bt1361
                  "bt2020-10", "bt2020-12")
 # How far a width may lie under the original's and be the same: an encoder rounds a side to an even number.
 WIDTH_SLACK = 2
+# What says no ratio of a picture's samples: they are taken as square then.
+NO_RATIO = (None, "0:1", "N/A")
 
 
 def video_range(film):
@@ -1741,8 +1754,7 @@ def video_range(film):
     for name, words in (("PQ", PQ_TRANSFERS), ("HLG", HLG_TRANSFERS), ("SDR", SDR_TRANSFERS)):
         if transfer in words:
             return name
-    plain = transfer in (None, "unknown") and film.get("color_primaries") != "bt2020" \
-        and not any("DOVI" in kind for kind, _ in side_data(film))
+    plain = transfer in (None, "unknown") and film.get("color_primaries") != "bt2020" and not dolby_vision(film)
     return "SDR" if plain else None
 
 
@@ -1750,10 +1762,15 @@ def shown_width(width, ratio):
     """The width a picture is shown at, its samples as wide as ratio says ('64:45'; none or 0:1: as wide as high), or None
     where either can't be read."""
     width = gate_count(width)
-    if width is None or ratio in (None, "0:1", "N/A"):
+    if width is None or ratio in NO_RATIO:
         return width
     m = re.fullmatch(r"([0-9]{1,9}):([0-9]{1,9})", ratio) if isinstance(ratio, str) else None
     return width * int(m.group(1)) / int(m.group(2)) if m and int(m.group(1)) and int(m.group(2)) else None
+
+
+def square(ratio):
+    """Whether a ratio of samples shown_width can read says they are as wide as high, or none says otherwise."""
+    return ratio in NO_RATIO or len(set(ratio.split(":"))) == 1
 
 
 def rate_of(value):
@@ -1894,21 +1911,42 @@ def tracks_lost(probe, package, source=None, several=False):
 
 
 def picture_lost(probe, package):
-    """What the top video rendition of a package has less of than the original's picture, {key: why}: its frame rate
-    (frameRate), its width as shown (maxVideoWidth) and its range (videoRange). What either doesn't say is lost."""
+    """What the top video rendition of a package doesn't have as the original's picture does, {key: why}: its frame rate
+    (frameRate), which is no higher either, as frames that were made up or a wrong count are no picture of it; its width as
+    shown (maxVideoWidth) and its range (videoRange). What either doesn't say is lost.
+
+    Where the original's samples are not square the package states the ratio of its own (sampleAspectRatio, 1:1 where they
+    were made square): one that says nothing may be shown too narrow or too wide. And it is no wider than its height allows
+    then, as a width that was written as shown would count the ratio twice."""
     film, out = film_of(probe), {}
     if film is None:
         return out
     top = gate_dict(next(iter(gate_list(gate_dict(package.get("renditions")).get("video"))), None))
     step, rate = frame_step_of(film), rate_of(top.get("frameRate"))
-    if step is None or rate is None or rate * step < 1 - RATE_SLACK:
+    if step is None or rate is None or not 1 - RATE_SLACK <= rate * step <= 1 + RATE_SLACK:
         out["frameRate"] = f"the original has {film.get('avg_frame_rate')} frames a second, its package {top.get('frameRate')!r}"
-    had, has = shown_width(film.get("width"), film.get("sample_aspect_ratio")), shown_width(top.get("width"), top.get("sampleAspectRatio"))
+    told, ratio = film.get("sample_aspect_ratio"), top.get("sampleAspectRatio")
+    had, has = shown_width(film.get("width"), told), shown_width(top.get("width"), ratio)
+    high, less = gate_count(film.get("height")), gate_count(top.get("height"))
     if had is None or has is None or has + WIDTH_SLACK < had:
         out["maxVideoWidth"] = f"the original is shown {had} wide, its package {has}"
+    elif not square(told) and (ratio in NO_RATIO or not high or not less or has * high > (had + WIDTH_SLACK) * less):
+        out["maxVideoWidth"] = f"the original's samples are {told}, {had} x {high} as shown, its package's {ratio!r}, {has} x {less}"
     if video_range(film) is None or top.get("videoRange") != video_range(film):
         out["videoRange"] = f"the original's range is {video_range(film) or 'not told'}, its package's {top.get('videoRange') or 'not told'}"
     return out
+
+
+def picture_of_another(probes, package):
+    """Why the top video rendition of a package is not known to be made of its originals' film, or None: it names the stream it was
+    made of (sourceStreamIndex), and that is the film's (film_of) in every one of them. A cover's, or no stream at all, is a
+    picture of who knows what."""
+    top = gate_dict(next(iter(gate_list(gate_dict(package.get("renditions")).get("video"))), None))
+    made = gate_count(top.get("sourceStreamIndex"))
+    for film in filter(None, map(film_of, probes)):
+        if made is None or made != gate_count(film.get("index")):
+            return f"its top video rendition is made of stream {top.get('sourceStreamIndex')!r}, and the original's film is stream {film.get('index')!r}"
+    return None
 
 
 def copied_picture(package):
@@ -1983,11 +2021,10 @@ def bytes_differ(plan, scans, packages):
 
 def compared(records, probes, package):
     """What a version's package has less of than its originals beyond what the essences say, {key: why}: the length
-    (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture), the picture (picture_lost) and
-    each stream by itself (tracks_lost). records
-    are the source records, probes the kept probe of each. Not compared, and so not named: how good the picture and
-    the sound are, a bitrate or a codec, the colours but for their range and depth, a title or a flag of a track, and
-    what lies in a stream and no probe tells. Nothing without a package: package holds then."""
+    (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture, or of another stream, sources), the
+    picture (picture_lost) and each stream by itself (tracks_lost). records
+    are the source records, probes the kept probe of each. What is not compared, on purpose, and so not named, is the
+    README's list ("What the gate does not compare"). Nothing without a package: package holds then."""
     if not isinstance(package, dict):
         return {}
     out, why = {}, length_lost(records, probes, package)
@@ -1996,6 +2033,9 @@ def compared(records, probes, package):
     why = copied_picture(package)
     if why:
         out["copiedPicture"] = why
+    why = picture_of_another(probes, package)
+    if why:
+        out["sources"] = why
     for record, probe in zip(records, probes):
         for k, reason in {**picture_lost(probe, package), **tracks_lost(
                 probe, package, gate_dict(record).get("sourceId"), len(records) > 1)}.items():
@@ -2021,7 +2061,8 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
     records, where a record is not its probe's, or a stated essence is not what its record says (source_against,
     package_against); package, where the package does not stand (package_standing); duration, where it is not known to
     be as long as the original (length_lost); copiedPicture, where its picture is no known encoder's (copied_picture);
-    sources, where it is not known to be made of every original of the version (sources_unnamed).
+    sources, where it is not known to be made of every original of the version (sources_unnamed), or its picture of their film
+    (picture_of_another).
 
     It reads no file. Whoever deletes asks deletion_problems (in the record logic) right before it: whether the original's
     file is still the one that was read, and every file of the package still there with the bytes it was hashed with."""

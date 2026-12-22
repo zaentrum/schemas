@@ -3437,8 +3437,9 @@ def test_compared_one_by_one(t):
     pictures = {
         "50 a second packaged at 25": (film(avg_frame_rate="50/1", r_frame_rate="50/1"), None, "frameRate"),
         "a rate it doesn't say": (None, top(frameRate=""), "frameRate"), "a rate that is no number": (None, top(frameRate="fast"), "frameRate"),
-        "a frame in 6,250 less": (None, top(frameRate="24.996"), "frameRate"), "3 px narrower": (None, top(width=1917), "maxVideoWidth"),
-        "640 wide packaged at 320": (film(width=640), top(width=320), "maxVideoWidth"),
+        "a frame in 6,250 less": (None, top(frameRate="24.996"), "frameRate"), "a frame in 6,250 more": (None, top(frameRate="25.004"), "frameRate"),
+        "a higher rate": (None, top(frameRate="50/1"), "frameRate"), "25 a second packaged at 30": (None, top(frameRate="30/1"), "frameRate"),
+        "3 px narrower": (None, top(width=1917), "maxVideoWidth"), "640 wide packaged at 320": (film(width=640), top(width=320), "maxVideoWidth"),
         "a wide picture of narrow samples": (film(width=720, sample_aspect_ratio="64:45"), top(width=720), "maxVideoWidth"),
         "samples of no ratio": (film(sample_aspect_ratio="wide"), None, "maxVideoWidth"),
         "PQ packaged as SDR": (film(color_transfer="smpte2084"), None, "videoRange"),
@@ -3456,12 +3457,61 @@ def test_compared_one_by_one(t):
          {n: of_picture(p, m) for n, (p, m, _) in pictures.items()}, {n: [k] for n, (_, _, k) in pictures.items()})
     alike = {
         "23.976 beside 24000/1001": (film(avg_frame_rate="24000/1001"), top(frameRate="23.976")),
-        "a rounding of the rate": (None, top(frameRate="24.998")), "a higher rate": (None, top(frameRate="50/1")),
+        "a rounding of the rate": (None, top(frameRate="24.998")), "one up": (None, top(frameRate="25.002")),
         "2 px narrower": (None, top(width=1918)), "wide samples kept": (film(width=720, sample_aspect_ratio="64:45"), top(width=720, sampleAspectRatio="64:45")),
-        "wide samples made square": (film(width=720, sample_aspect_ratio="64:45"), top(width=1024)),
+        "wide samples made square": (film(width=720, sample_aspect_ratio="64:45"), top(width=1024, sampleAspectRatio="1:1")),
         "HLG kept": (film(color_transfer="arib-std-b67"), top(videoRange="HLG")),
         "no transfer given": (lambda p: p["streams"][0].pop("color_transfer"), None)}
     t.eq("and none is where they are the same within rounding", {n: of_picture(p, m) for n, (p, m) in alike.items()}, dict.fromkeys(alike, []))
+    # a picture whose samples are not square: 720 x 576 shown 1024 wide, 720 x 576 of 16:15 shown 768, 720 x 480 of 8:9 shown 640
+    wide, less, narrow = (film(width=720, height=h, sample_aspect_ratio=r) for h, r in ((576, "64:45"), (576, "16:15"), (480, "8:9")))
+    shape = lambda w, h, *ratio: top(width=w, height=h, **({"sampleAspectRatio": ratio[0]} if ratio else {}))  # noqa: E731
+    unread = lambda key, value: (lambda p: (wide(p), film(**{key: value})(p)))  # noqa: E731
+    shapes = {
+        "narrow samples, no ratio stated": (narrow, shape(720, 480)), "wide ones, no ratio, as wide as they are shown": (wide, shape(1024, 576)),
+        "a ratio of 0:1": (wide, shape(1024, 576, "0:1")), "of N/A": (wide, shape(1024, 576, "N/A")), "of null": (wide, shape(1024, 576, None)),
+        "the width as shown beside the ratio": (wide, shape(1024, 576, "64:45")), "narrow samples said to be square": (narrow, shape(720, 480, "1:1")),
+        "3 px too wide": (narrow, shape(643, 480, "1:1")), "wide ones in a package of less height": (less, shape(768, 432, "1:1")),
+        "a height of 0": (wide, shape(1024, 0, "1:1")), "a height that is no number": (wide, shape(1024, "tall", "1:1")),
+        "an original of no height": (unread("height", 0), shape(1024, 576, "1:1"))}
+    ratios = [None, "0:1", "N/A", "1:1", "64:64"]
+    even = {"narrow samples kept": (narrow, shape(720, 480, "8:9")), "made square": (narrow, shape(640, 480, "1:1")), "2 px wider": (narrow, shape(642, 480, "1:1")),
+            "wide ones made square": (wide, shape(1024, 576, "1:1")), "as another ratio of it": (wide, shape(720, 576, "128:90")),
+            "made square and larger": (less, shape(1024, 768, "1:1")), "wide ones kept, twice the size": (wide, shape(1440, 1152, "64:45")),
+            **{f"samples of {r}, none stated": (film(sample_aspect_ratio=r), None) for r in ratios},
+            **{f"samples of {r}, square ones stated": (film(sample_aspect_ratio=r), top(sampleAspectRatio="1:1")) for r in ratios}}
+    t.eq("where the samples of an original are not square, its package states the ratio of its own, and is no wider than its height "
+         "allows: maxVideoWidth", {n: "maxVideoWidth" in of_picture(p, m) for n, (p, m) in shapes.items()}, dict.fromkeys(shapes, True))
+    t.eq("one that does goes, and a square one needs none", {n: lost(p, m) for n, (p, m) in even.items()}, dict.fromkeys(even, []))
+    # which stream of the original the picture was made of
+    cover = {"index": 7, "codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}, "width": 1920, "height": 800, "tags": {}}
+    of_cover = lambda p: p["streams"].insert(0, copy.deepcopy(cover))  # noqa: E731
+    no_stream = lambda m: m["renditions"]["video"][0].pop("sourceStreamIndex")  # noqa: E731
+    streams = {"stream 7, which it has not": (None, top(sourceStreamIndex=7)), "its sound": (None, top(sourceStreamIndex=1)), "its cover": (of_cover, top(sourceStreamIndex=7)),
+               "none": (None, no_stream), "null": (None, top(sourceStreamIndex=None)), "a list": (None, lambda m: None)}
+    def made_of(name, p, m):  # noqa: E306
+        return [k for k in lost(p, m, (lambda k: k["renditions"]["video"][0].update(sourceStreamIndex=[0])) if name == "a list" else None) if k != "attachment:7"]
+    t.eq("a top rendition of another stream than the film, or of none it names, keeps the original: sources",
+         {n: made_of(n, p, m) for n, (p, m) in streams.items()}, dict.fromkeys(streams, ["sources"]))
+    third = lambda p: p["streams"][0].update(index=3)  # noqa: E731
+    t.eq("the film's own is its index, wherever it lies: behind a cover, or as stream 3",
+         [made_of("", of_cover, None), of_picture(third, top(sourceStreamIndex=3)), of_picture(third, None)], [[], [], ["sources"]])
+    t.eq("no person's answer lets it go", "sources" in rec.NEVER_ACCEPTED, True)
+    # Dolby Vision by the codec's tag alone
+    untold = lambda tag: (lambda p: film(codec_tag_string=tag, color_transfer=None)(p))  # noqa: E731
+    tags = ("dvh1", "dvhe", "dva1", "dvav", "dav1", "DVH1")
+    t.eq("a picture whose codec's tag says Dolby Vision has it, with no configuration record beside it, and its range is not told by "
+         "a missing transfer", {x: (of_picture(film(codec_tag_string=x), None), of_picture(untold(x), None)) for x in tags},
+         dict.fromkeys(tags, (["dolbyVision"], ["dolbyVision", "videoRange"])))
+    plain = ("hvc1", "hev1", "avc1", "av01", "[0][0][0][0]", "", None, 5)
+    t.eq("an ordinary tag, or none, says nothing", {x: (lost(film(codec_tag_string=x)), of_picture(untold(x), None)) for x in plain}, dict.fromkeys(plain, ([], [])))
+    t.eq("its configuration record says so beside an ordinary tag too", "dolbyVision" in of_picture(film(codec_tag_string="hvc1", side_data_list=[
+        {"side_data_type": "DOVI configuration record", "dv_profile": 8, "rpu_present_flag": 1}]), None), True)
+    source, probe, package = whole_title(rec, film(codec_tag_string="dvh1"))
+    t.eq("its source record says so, without a record of its layers", next(s["hdr"] for s in source["streams"] if s["type"] == "video"),
+         {"format": "dolby-vision", "masteringDisplay": None, "contentLightLevel": None, "dolbyVision": None})
+    before = changed(source, lambda s: (s["essence"].update(dolbyVision=False), next(x for x in s["streams"] if x["type"] == "video")["hdr"].update(format="sdr")))
+    t.eq("and one written before, which says it has none, is not its probe's: records", ["records" in gate_of(m, before, probe, package) for m in readers], [True] * len(readers))
     sound = lambda i, language, channels=2: {"index": i, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": channels,
                                              "disposition": {}, "tags": {"language": language} if language else {}}
     text = lambda i, language, codec="subrip": {"index": i, "codec_type": "subtitle", "codec_name": codec, "disposition": {},
@@ -3599,7 +3649,7 @@ def test_contents_end(t):
             "a second movie joined to it": (mp4 * 2, whole), "one without a ftyp": (mp4 + mp4[12:], whole), "zeros after it": (mp4 + b"\0" * 64, "all"),
             "a few, less than a box's head": (mp4 + b"\0" * 5, "all"), "as many as may be": (mp4 + bytes(rec.ZEROS_MAX), "all"), "one more": (mp4 + bytes(rec.ZEROS_MAX + 1), whole),
             "zeros and one other byte, the last": (mp4 + bytes(big) + b"\1", whole), "one in the middle": (mp4 + bytes(big) + b"\1" + bytes(big), whole),
-            "zeros, and a film behind them": (mp4 + bytes(big) + mp4, whole), "zeros where data its tables name was": (mp4[:-media - 8] + box(b"mdat", fill(2 * big)) + bytes(big), whole - big),
+            "zeros, and a film behind them": (mp4 + bytes(big) + mp4, whole), "behind 3 MiB of them": (mp4 + bytes(3 << 20) + mp4, whole), "zeros where data its tables name was": (mp4[:-media - 8] + box(b"mdat", fill(2 * big)) + bytes(big), whole - big),
             "zeros behind data the tables name less of": (head + movie(table(big)) + box(b"mdat", fill(media)) + bytes(big), None),
             "words after it": (mp4 + b"more of it, no box", whole), "a last box without a length": (mp4 + box(b"mdat", b"1", 0), whole),
             "one cut short": (mp4[:-1], len(mp4) - media - 8), "no movie": (head, None), "nothing": (b"", None)}
@@ -3630,7 +3680,7 @@ def test_contents_end(t):
                 "18538067", cluster(9) + item("1c53bb6b", fill(rec.METADATA_MAX // 2)) * 2), None), "as many cues as may be": (ebml + item(
                     "18538067", cluster(9) + item("1c53bb6b", fill(rec.METADATA_MAX - 12)) + tags(rec.METADATA_MAX - 12)), "all"),
             "room for an index before the clusters": (room(blank(big)), "all"), "in two": (room(blank(big), blank(big)), "all"), "as much as may be": (room(blank(rec.ZEROS_MAX - 9)), "all"),
-            "more": (room(blank(rec.ZEROS_MAX - 8)), None), "more, in two": (room(blank(rec.ZEROS_MAX // 2), blank(rec.ZEROS_MAX // 2)), None), "a room that is not empty": (room(blank(big, b"\1")), None),
+            "more": (room(blank(rec.ZEROS_MAX - 8)), None), "more, in two": (room(blank(rec.ZEROS_MAX // 2), blank(rec.ZEROS_MAX // 2)), None), "a room that is not empty": (room(blank(big, b"\1")), None), "one with a film behind 3 MiB of zeros": (room(blank(3 << 20, fill(big))), None),
             "a room behind a cluster": (ebml + item("18538067", cluster(9) + blank(big) + cluster(9)), None), "one behind the segment": (mkv + blank(big), None),
             "zeros in an element no one knows": (room(item("4d80", bytes(big))), None),
             "a void left in it": (ebml + item("18538067", void(small) + cluster(big)), "all"), "a void behind it": (mkv + void(small), "all"),
@@ -3690,6 +3740,7 @@ def test_contents_end(t):
     for name, (got, want) in ends.items():
         t.eq(f"where what a scan reads of a file ends, {name}: its size where the file is one film alone, less where another follows, "
              "and not told where one could lie in a part no reader looks at", got, want)
+    t.eq("its bounds: 64 KiB of what no scan sees, 1 MiB of metadata, 16 MiB of zeros that are read", (rec.UNSEEN_MAX, rec.METADATA_MAX, rec.ZEROS_MAX), (65536, 1048576, 16777216))
     # on real files, by the scan itself
     with tempfile.TemporaryDirectory() as tmp:
         ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *a], capture_output=True).returncode == 0  # noqa: E731
