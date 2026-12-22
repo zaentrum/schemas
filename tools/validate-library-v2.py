@@ -931,6 +931,46 @@ def record_off_list(record):
     return off
 
 
+def says(v):
+    """Whether a field that says a thing is there says so: it is given and is not none, false, 0 or empty."""
+    return v not in (None, False, 0, "", "0", "false", "False") and v != [] and v != {}
+
+
+def captions_said(sources, packages=(), probes=()):
+    """Where a field of the records says there are closed captions, or None where none does: of a source record,
+    closedCaptions of its essence or of any stream, a stream marked captions (its dispositions), and a caption signature,
+    a window or a scan that shows them of any stream, a second picture's too; of a probe, closed_captions of any stream,
+    a stream marked captions (its disposition) and side data named closed captions; of a package of the title, its
+    essence's closedCaptions and any video rendition's, or a window of it that shows them. Whatever says there are none
+    beside it, one of these is enough (gate_holds)."""
+    for s in map(gate_dict, sources):
+        if says(gate_dict(s.get("essence")).get("closedCaptions")):
+            return "its record's essence says closed captions"
+        for x in map(gate_dict, gate_list(s.get("streams"))):
+            if says(x.get("closedCaptions")) or says(gate_dict(x.get("dispositions")).get("captions")) \
+                    or says(x.get("captionSignature")) or read_shows(caption_read_of(x)):
+                return "a stream of its record says closed captions"
+    for p in map(gate_dict, probes):
+        for x in map(gate_dict, gate_list(p.get("streams"))):
+            if says(x.get("closed_captions")) or says(gate_dict(x.get("disposition")).get("captions")) \
+                    or any("closed captions" in str(gate_dict(d).get("side_data_type")).lower()
+                           for d in gate_list(x.get("side_data_list"))):
+                return "a stream of its probe says closed captions"
+    for k in map(gate_dict, packages):
+        if says(gate_dict(k.get("essence")).get("closedCaptions")) or any(
+                says(v.get("closedCaptions")) or windows_show(v.get("captionWindows"))
+                for v in map(gate_dict, gate_list(gate_dict(k.get("renditions")).get("video")))):
+            return "a package of the title says closed captions"
+    return None
+
+
+def contradicted(sources, packages=(), probes=()):
+    """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
+    gate_holds held it for before: a field anywhere that says there are closed captions (captions_said)."""
+    why = captions_said(sources, packages, probes)
+    return {"closedCaptions": why} if why else {}
+
+
 def gate_holds(sources, packages=(), probes=(), reads=()):
     """What the deletion gate keeps the originals of a version for that their essences may not say, read from
     their records, {key: why}. sources are their source records, one for each, or None where it can't be read;
@@ -949,7 +989,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
-    the scan its record lacks is the read's, then."""
+    the scan its record lacks is the read's, then. And, last, what the records say against one another
+    (contradicted): any field of them that says closed captions keeps the original, whatever the rest says."""
     out = {}
 
     def both(why):
@@ -1021,6 +1062,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
             both("the read its deletion carries can't be read")
         elif "scan" in r and scan_of(r["scan"]) is None:
             out.setdefault("closedCaptions", "the scan of the read its deletion carries can't be read")
+    for key, why in contradicted(sources, packages, probes).items():
+        out.setdefault(key, why)
     return out
 
 
@@ -1206,11 +1249,11 @@ def reads_by_source(events):
     return out
 
 
-def title_holds(d, records, reads=()):
-    """gate_holds() of the source records records of a version of the item folder d (None of one that can't be
-    read): the probe kept of each (sources/<sourceId>/ffprobe.json), every one passed, None where there is none
-    or it can't be read; the package record of every version of the title, finished or not, None of one there
-    that can't be read; and every read its deletion events carry."""
+def title_records(d, records):
+    """What the gate reads beside the source records records of a version of the item folder d (None of one that can't
+    be read), as (packages, probes): the package record of every version of the title, finished or not, None of one
+    there that can't be read; and the probe kept of each source (sources/<sourceId>/ffprobe.json), None where there is
+    none or it can't be read."""
     probes = [readable(os.path.join(d, "sources", r["sourceId"], "ffprobe.json"))
               if isinstance(r, dict) and isinstance(r.get("sourceId"), str) and UUID.match(r["sourceId"]) else None
               for r in records]
@@ -1218,7 +1261,13 @@ def title_holds(d, records, reads=()):
     names = listdir(base) if os.path.isdir(base) else []
     packages = [readable(os.path.join(base, n, "package.json")) for n in names
                 if UUID.match(n) and os.path.isfile(os.path.join(base, n, "package.json"))]
-    return gate_holds(records, packages, probes, reads)
+    return packages, probes
+
+
+def title_holds(d, records, reads=()):
+    """gate_holds() of the source records records of a version of the item folder d, of what lies beside them
+    (title_records) and of every read its deletion events carry."""
+    return gate_holds(records, *title_records(d, records), reads)
 
 
 def known_by_windows(streams, off, plan):
@@ -1234,7 +1283,8 @@ def kept_by_windows(d, records, reads):
     """What the gate kept the originals of the source records records of the item folder d for (of NEVER_ACCEPTED) by
     the rule before SCAN_FROM, when windows that told none were enough, of an HEVC picture with captionSignature
     false beside them: of the same records and of the reads their deletions carry (reads, one list a record). A
-    record or a read that carries a scan is one of the rule of today, by which the caller found its original kept.
+    record or a read that carries a scan is one of the rule of today, by which the caller found its original kept; and
+    what holds an original since then alone (contradicted) is not of that rule.
     For the date rule of a deletion made before then alone (Checker.gate_rule); no original goes by it."""
     essences, bare = [], []
     for r, of in zip(records, reads):
@@ -1245,13 +1295,17 @@ def kept_by_windows(d, records, reads):
         if "captionScan" in picture or any(isinstance(x, dict) and "scan" in x for x in of):
             return set(NEVER_ACCEPTED)
         signed = picture.get("codec") not in SCANNED_CODECS or picture.get("captionSignature") is False
-        known = signed and all(windows_tell_none(x, plan) for x in of) if of else \
-            r["essence"].get("closedCaptionsKnown") is True and known_by_windows(streams, record_off_list(r), plan)
+        known = signed and (bool(of) and all(windows_tell_none(x, plan) for x in of)
+                            or r["essence"].get("closedCaptionsKnown") is True
+                            and known_by_windows(streams, record_off_list(r), plan))
         # what the windows told is known here, so the gate asks only what else keeps the original
         essence = {k: v for k, v in essence_as_read(r["essence"], of, plan).items() if k != "closedCaptionsKnown"}
         essences.append(dict(essence, closedCaptions=essence.get("closedCaptions") is not False, closedCaptionsKnown=known))
         bare.append(dict(r, essence=essence))
-    held = title_holds(d, bare, [x for of in reads for x in of])
+    packages, probes = title_records(d, records)
+    since = contradicted(bare, packages, probes)
+    held = {k: why for k, why in gate_holds(bare, packages, probes, [x for of in reads for x in of]).items()
+            if since.get(k) != why}
     return set(deletion_gate(essences, {}, held)) & set(NEVER_ACCEPTED)
 
 

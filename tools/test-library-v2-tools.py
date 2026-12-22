@@ -2665,6 +2665,60 @@ def test_unclear_read(t):
           for m in readers], [[False] + [True] * len(unclear)] * len(readers))
 
 
+def test_said_anywhere(t):
+    """A field of any record of the title that says closed captions are there keeps the original, whatever the rest
+    says: its windows, its scan and its deletion's read, all clean, among them."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    film = {"index": 0, "codec_type": "video", "codec_name": "h264", "field_order": "progressive", "disposition": {},
+            "start_time": "0.000000", "avg_frame_rate": "25/1"}
+    sound = {"index": 1, "codec_type": "audio", "codec_name": "aac", "disposition": {}}
+    probe = lambda more=(), of_sound=(): {
+        "format": {"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"},
+        "streams": [dict(film, **dict(more)), dict(sound, **dict(of_sound))]}
+    plan, clean = rec.plan_of(probe(), 1000000, ORIGINAL), clean_scan(1000.0)
+    six = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
+           for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
+    record = lambda more=(), *others, **essence: {
+        "file": ORIGINAL, "offList": [], "container": {"durationMs": 1000000},
+        "streams": [dict({"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive", "dispositions": {},
+                          "captionWindows": six, "captionSpan": {"start": 0.0, "end": 1000.0}, "captionGop": 1.0,
+                          "captionSignature": False, "captionScan": clean}, **dict(more)), *others],
+        "essence": dict({"closedCaptions": False, "closedCaptionsKnown": True, "interlaced": False}, **essence)}
+    package = lambda of_picture=(), **essence: {"essence": dict({"closedCaptions": False}, **essence),
+                                                "renditions": {"video": [{"codec": "hevc"}, dict({"codec": "hevc"}, **dict(of_picture))]}}
+    cover = {"index": 1, "type": "video", "codec": "mjpeg", "dispositions": {"attachedPic": True}}
+    silent = {"nothing": (record(), probe(), []), "a package that says none": (record(), probe(), [package()]),
+              "said to be none": (record({"closedCaptions": False}), probe({"closed_captions": 0}), [package({"closedCaptions": False})]),
+              "a probe's none as a text": (record({"closedCaptions": None}), probe({"closed_captions": "0"}), []),
+              "other side data": (record(), probe({"side_data_list": [{"side_data_type": "Mastering display metadata"}]}), [])}
+    told = {"the record's picture": (record({"closedCaptions": True}), probe(), []),
+            "as a number": (record({"closedCaptions": 1}), probe(), []),
+            "its dispositions": (record({"dispositions": {"captions": True}}), probe(), []),
+            "a second picture's signature": (record((), dict(cover, captionSignature=True)), probe(), []),
+            "a second picture's window": (record((), dict(cover, captionWindows=[dict(six[0], captions=True)])), probe(), []),
+            "another stream": (record((), {"index": 1, "type": "audio", "codec": "aac", "closedCaptions": True}), probe(), []),
+            "the essence": (record(closedCaptions=True), probe(), []),
+            "the probe's film": (record(), probe({"closed_captions": 1}), []),
+            "the probe's film, as a text": (record(), probe({"closed_captions": "1"}), []),
+            "the probe's film's disposition": (record(), probe({"disposition": {"captions": 1}}), []),
+            "the probe's film's side data": (record(), probe({"side_data_list": [{"side_data_type": rec.CAPTION_SIDE_DATA}]}), []),
+            "another stream of the probe": (record(), probe((), {"closed_captions": 1}), []),
+            "a package's essence": (record(), probe(), [package(closedCaptions=True)]),
+            "a package's rendition": (record(), probe(), [package({"closedCaptions": True})]),
+            "a package's rendition's window": (record(), probe(), [package({"captionWindows": [dict(six[0], captions=True)]})])}
+    read = {"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, "scan": clean}
+    keeps = lambda m, r, p, packages, *reads: m.deletion_gate(
+        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], packages, [p], list(reads)))
+    t.eq("an original of clean windows and a clean scan goes where no field of its record, its probe or its title's "
+         "packages says closed captions; the same in all three copies",
+         [{n: (keeps(m, *x), keeps(m, *x, read)) for n, x in silent.items()} for m in readers],
+         [dict.fromkeys(silent, ([], []))] * len(readers))
+    t.eq("and is kept where any of them says so, a clean read of its deletion beside it or not; the same in all three copies",
+         [{n: (keeps(m, *x), keeps(m, *x, read)) for n, x in told.items()} for m in readers],
+         [dict.fromkeys(told, (["closedCaptions"],) * 2)] * len(readers))
+
+
 def test_gate_film_and_counts(t):
     """The record's picture and the probe's film, numbers that aren't finite, a gop past its listing, a whole read
     too short for its span, frames without a time, the cover rule's counts and marks, a rate below one frame a
@@ -8553,6 +8607,7 @@ def main():
                         ("closed captions and fields", test_captions_and_fields),
                         ("the caption plan and the shared gate", test_plan_and_gate),
                         ("a read that says nothing clearly", test_unclear_read),
+                        ("closed captions said anywhere", test_said_anywhere),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

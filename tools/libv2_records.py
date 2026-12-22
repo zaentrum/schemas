@@ -2294,6 +2294,46 @@ def record_off_list(record):
     return off
 
 
+def says(v):
+    """Whether a field that says a thing is there says so: it is given and is not none, false, 0 or empty."""
+    return v not in (None, False, 0, "", "0", "false", "False") and v != [] and v != {}
+
+
+def captions_said(sources, packages=(), probes=()):
+    """Where a field of the records says there are closed captions, or None where none does: of a source record,
+    closedCaptions of its essence or of any stream, a stream marked captions (its dispositions), and a caption signature,
+    a window or a scan that shows them of any stream, a second picture's too; of a probe, closed_captions of any stream,
+    a stream marked captions (its disposition) and side data named closed captions; of a package of the title, its
+    essence's closedCaptions and any video rendition's, or a window of it that shows them. Whatever says there are none
+    beside it, one of these is enough (gate_holds)."""
+    for s in map(gate_dict, sources):
+        if says(gate_dict(s.get("essence")).get("closedCaptions")):
+            return "its record's essence says closed captions"
+        for x in map(gate_dict, gate_list(s.get("streams"))):
+            if says(x.get("closedCaptions")) or says(gate_dict(x.get("dispositions")).get("captions")) \
+                    or says(x.get("captionSignature")) or read_shows(caption_read_of(x)):
+                return "a stream of its record says closed captions"
+    for p in map(gate_dict, probes):
+        for x in map(gate_dict, gate_list(p.get("streams"))):
+            if says(x.get("closed_captions")) or says(gate_dict(x.get("disposition")).get("captions")) \
+                    or any("closed captions" in str(gate_dict(d).get("side_data_type")).lower()
+                           for d in gate_list(x.get("side_data_list"))):
+                return "a stream of its probe says closed captions"
+    for k in map(gate_dict, packages):
+        if says(gate_dict(k.get("essence")).get("closedCaptions")) or any(
+                says(v.get("closedCaptions")) or windows_show(v.get("captionWindows"))
+                for v in map(gate_dict, gate_list(gate_dict(k.get("renditions")).get("video")))):
+            return "a package of the title says closed captions"
+    return None
+
+
+def contradicted(sources, packages=(), probes=()):
+    """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
+    gate_holds held it for before: a field anywhere that says there are closed captions (captions_said)."""
+    why = captions_said(sources, packages, probes)
+    return {"closedCaptions": why} if why else {}
+
+
 def gate_holds(sources, packages=(), probes=(), reads=()):
     """What the deletion gate keeps the originals of a version for that their essences may not say, read from
     their records, {key: why}. sources are their source records, one for each, or None where it can't be read;
@@ -2312,7 +2352,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
-    the scan its record lacks is the read's, then."""
+    the scan its record lacks is the read's, then. And, last, what the records say against one another
+    (contradicted): any field of them that says closed captions keeps the original, whatever the rest says."""
     out = {}
 
     def both(why):
@@ -2384,6 +2425,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
             both("the read its deletion carries can't be read")
         elif "scan" in r and scan_of(r["scan"]) is None:
             out.setdefault("closedCaptions", "the scan of the read its deletion carries can't be read")
+    for key, why in contradicted(sources, packages, probes).items():
+        out.setdefault(key, why)
     return out
 
 

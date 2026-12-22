@@ -1170,6 +1170,18 @@ CASES = [
      "enough: a note", True,
      lambda r: (later(r), [knows_captions(p) for p in gone_sources(r)], edit(deletion(r), lambda d: d.pop("captionsRead"))),
      "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
+    ("a deletion of an original whose probe says closed captions, though its read tells none", False,
+     lambda r: (after_scan_rule(r), [reprobe(p, lambda d: probe_film(d).update(closed_captions=1)) for p in gone_sources(r)]),
+     "deletes an original the gate keeps (closedCaptions: a stream of its probe says closed captions)", []),
+    ("the same deletion made while windows alone were enough, which did not ask the probe: a note", True,
+     lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].pop("scan")),
+                [reprobe(p, lambda d: probe_film(d).update(closed_captions=1)) for p in gone_sources(r)]),
+     "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
+    ("a deletion made then whose record knew none, and whose own read had a window that failed: a note", True,
+     lambda r: (later(r), [knows_captions(p) for p in gone_sources(r)], edit(deletion(r), lambda d: (
+         d["captionsRead"].pop("scan"), d["captionsRead"]["windows"][2].update(
+             frames=0, end=d["captionsRead"]["windows"][2]["start"], interlacedFrames=0, repeatFrames=0)))),
+     "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
     ("a deletion whose scan found captions no window shows", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(
          complete=False, captions=True, packets=None, span=None))), "the read it carries shows closed captions", []),
