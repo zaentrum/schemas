@@ -4028,11 +4028,19 @@ def test_ordinary_files(t):
          "a package whose sound ends there lets it go, one whose sound ends 10 s before keeps it",
          {n: [sounding(x, (ends.get(n, 1010) - less) * 1000) for less in (0, 10)] for n, x in tags.items()}, dict.fromkeys(tags, [[], ["duration"]]))
 
-    def early(start, sound):
-        """The keys of a title whose sound's header says that it starts at start and lasts 5 s, with a rendition of sound's milliseconds."""
-        s, p, k = whole_title(rec, lambda p: p["streams"][1].update(start_time=start, duration="5.000000"),
+    s, p, k = whole_title(rec, lambda p: p["streams"][1]["tags"].update(DURATION=long),
+                          lambda m: m["renditions"]["audio"][0].update(durationMs=1010000))
+    t.eq("a package that says it is as long as the picture, and has a sound that runs on for 10 s, keeps the original",
+         alike(lambda m: gate_of(m, s, p, k)), ["duration"])
+
+    def early(start, sound, lasts="5.000000"):
+        """The keys of a title whose sound's header says that it starts at start and how long it lasts, with a rendition of sound's
+        milliseconds."""
+        s, p, k = whole_title(rec, lambda p: p["streams"][1].update(start_time=start, duration=lasts),
                               lambda m: m["renditions"]["audio"][0].update(durationMs=sound))
         return alike(lambda m: gate_of(m, s, p, k))
+    t.eq("a header that says a sound lasts 0 s says nothing of its length, wherever it starts", [early("100.000000", ms, "0.000000") for ms in (1000000, 100000)],
+         [[], ["duration"]])
     t.eq("a sound that ends before the picture starts, or as it does, by its header, is held to the length of the file: a rendition of 1 ms of "
          "it keeps the original", {x: [early(x, ms) for ms in (1000000, 1)] for x in ("-20.000000", "-5.000000")},
          dict.fromkeys(("-20.000000", "-5.000000"), [[], ["duration"]]))
