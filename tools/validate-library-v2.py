@@ -2924,9 +2924,13 @@ class Checker:
             if scan["codec"] != picture.get("codec"):
                 self.err(where, f"the scan of the picture's packets read them as {scan['codec']}, where the picture is "
                                 f"{picture.get('codec')}")
-            if scan["complete"] and file_told(scan) != file_told(src.get("file")):
+            if scan["complete"] and file_told(scan) != file_recorded(src.get("file")):
                 self.err(where, f"the scan of the picture's packets read another file than the record's: "
                                 f"{scan['sizeBytes']} bytes, {scan['qh1']}")
+            whole = gate_dict(gate_dict(src.get("file")).get("fixity")).get("sha256")
+            if scan["complete"] and whole is not None and "sha256" in scan and scan["sha256"] != whole:
+                self.err(where, f"the scan of the picture's packets read other bytes than the record's file has: "
+                                f"{scan['sha256']}, where its fixity says {whole}")
         why = windows_of_another(src)
         if why:
             self.err(where, f"{why}: {picture.get('captionSizeBytes')} bytes, {picture.get('captionQh1')}")
