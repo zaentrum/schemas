@@ -1225,6 +1225,9 @@ def proven(file=None, packets=25000, more=(), **verified):
             "qh1": file["fixity"]["qh1"], "sha256": WHOLE}, **verified)}, **more)}
 
 
+FFPROBE_71 = "ffprobe version 7.1 Copyright (c) 2007-2024 the FFmpeg developers"
+
+
 def whole_title(rec, of_probe=None, of_manifest=None):
     """A title whose original the whole gate lets go (version_gate names nothing), as (source record, its probe, package
     record): 1000 s of H.264, a stereo sound and a subtitle, both English, read by the plan's windows and a scan of
@@ -1252,6 +1255,8 @@ def whole_title(rec, of_probe=None, of_manifest=None):
                 "subtitles": [{"id": "sub0", "path": "subs/0.vtt", "language": "eng", "sourceStreamIndex": 2}]}
     if of_probe:
         of_probe(probe)
+    probe["format"].setdefault("nb_streams", len(probe["streams"]))
+    probe["format"].setdefault("nb_programs", 0)
     if of_manifest:
         of_manifest(manifest)
     film = rec.film_of(probe) or probe["streams"][0]
@@ -1260,7 +1265,7 @@ def whole_title(rec, of_probe=None, of_manifest=None):
                for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
     source, _ = rec.source_record("5b0e4f0e-8d0b-5a53-9a4e-7f3f0d3a1c11", "original.mkv", ORIGINAL["sizeBytes"],
                                   taken_at="2026-12-23T08:00:00Z", taken_by="tests", library_path="original.mkv",
-                                  qh1=ORIGINAL["fixity"]["qh1"], probe=copy.deepcopy(probe),
+                                  qh1=ORIGINAL["fixity"]["qh1"], probe=copy.deepcopy(probe), probe_version=FFPROBE_71,
                                   captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
                                   signature={film["index"]: clean_scan(1000.0, film["codec_name"])})
     package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
@@ -3465,7 +3470,7 @@ def test_compared_one_by_one(t):
         # the scans are of 25 frames a second, so another rate has no proof: the gate's own two keys are left out
         return [k for k in lost(of_probe, of_manifest) if k not in rec.CARRIED_KEYS]
     t.eq("each of the rate, the width as shown and the range is a loss of its own",
-         {n: of_picture(p, m) for n, (p, m, _) in pictures.items()}, {n: [k] for n, (_, _, k) in pictures.items()})
+         {n: of_picture(p, m) for n, (p, m, _) in pictures.items()}, {n: ["hdr10Metadata"] * (n == "PQ packaged as SDR") + [k] for n, (_, _, k) in pictures.items()})
     alike = {
         "23.976 beside 24000/1001": (film(avg_frame_rate="24000/1001"), top(frameRate="23.976")),
         "a rounding of the rate": (None, top(frameRate="24.998")), "one up": (None, top(frameRate="25.002")),
@@ -3572,7 +3577,7 @@ def test_compared_one_by_one(t):
     t.eq("a stream that can't be counted, or matched to a rendition, is lost as well", {n: [k for k in lost(p, m) if k != "records"] for n, (p, m, _) in odd.items()},
          {n: want for n, (_, _, want) in odd.items()})
     source, probe, package = whole_title(rec)
-    doubled = [changed(x, lambda d: d["streams"].append(dict(copy.deepcopy(d["streams"][0]), index=3))) for x in (source, probe)]
+    doubled = [changed(x, lambda d: (d["streams"].append(dict(copy.deepcopy(d["streams"][0]), index=3)), d.get("format", {}).update(nb_streams=4))) for x in (source, probe)]
     t.eq("a second picture that is no cover keeps the original: it has no plan, so its length is not known either",
          [gate_of(m, *doubled, package) for m in readers], [["closedCaptions", "duration", "interlaced"]] * len(readers))
     vision = film(color_transfer=None, side_data_list=[{"side_data_type": "DOVI configuration record", "dv_profile": 5, "rpu_present_flag": 1}])
@@ -3633,6 +3638,112 @@ def test_compared_one_by_one(t):
     t.eq("a stream whose index is a list ends no reader: it is no stream of a font's or a script's file",
          [[m.package_essence({"fonts": [{"path": "a", "sourceStreamIndex": i}]}, None, [{"index": [], "type": "attachment", "role": "font"}])["fonts"]
            for i in (3, None)] for m in readers], [[False, False]] * len(readers))
+
+
+def test_told_of_the_original(t):
+    """What the probe of an original says it holds in words the gate has to know, what it can't say, and what it doesn't: each case keeps
+    the original by a key of its own, and an ordinary one beside it goes."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+
+    def lost(of_probe=None, of_manifest=None, of_source=None):
+        source, probe, package = whole_title(rec, of_probe, of_manifest)
+        if of_source:
+            of_source(source, probe)
+        said = [gate_of(m, source, probe, package) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+    film, top = lambda **kw: (lambda p: p["streams"][0].update(kw)), lambda **kw: (lambda m: m["renditions"]["video"][0].update(kw))  # noqa: E731
+    both = lambda *of: (lambda x: [f(x) for f in of])  # noqa: E731
+    side = lambda kind, **kw: film(side_data_list=[dict({"side_data_type": kind}, **kw)])  # noqa: E731
+    picture = lambda s: next(x for x in s["streams"] if x["type"] == "video")  # noqa: E731
+    as_hevc = lambda m: m["scan"]["verified"].update(codec="hevc")  # noqa: E731
+
+    # HDR10 metadata that may lie in the stream alone
+    pq, light = dict(color_transfer="smpte2084", color_primaries="bt2020", color_space="bt2020nc"), [{"side_data_type": "Mastering display metadata", "max_luminance": "1000/1"}]
+    says = lambda **kw: top(videoRange="PQ", **kw)  # noqa: E731
+    second = lambda **kw: (lambda m: m["renditions"]["video"].append(dict(m["renditions"]["video"][0], id="v1", dir="hls/v1", **kw)))  # noqa: E731
+    lights = {"none listed, the package says nothing": (film(**pq), says(), ["hdr10Metadata"]), "none listed, the package has it": (film(**pq), says(hdr10Metadata=True), []),
+              "listed, the package has it": (film(**pq, side_data_list=light), says(hdr10Metadata=True), []), "listed, the package says nothing": (film(**pq, side_data_list=light), says(), ["hdr10Metadata"]),
+              "an entry that says nothing": (film(**pq, side_data_list=[{"side_data_type": "Content light level metadata"}]), says(), ["hdr10Metadata"]),
+              "none listed, a lower rung says nothing": (film(**pq), both(says(hdr10Metadata=True), second(hdr10Metadata=None)), ["hdr10Metadata"]),
+              "none listed, a lower rung in SDR": (film(**pq), both(says(hdr10Metadata=True), second(hdr10Metadata=None, videoRange="SDR")), []),
+              "in HLG, none listed": (film(color_transfer="arib-std-b67"), top(videoRange="HLG"), []), "in SDR, none listed": (None, None, [])}
+    t.eq("a picture in PQ whose probe lists no HDR10 metadata may have it in its stream alone: hdr10Metadata, unless every rendition in PQ says that it has the "
+         "original's", {n: lost(p, m) for n, (p, m, _) in lights.items()}, {n: want for n, (_, _, want) in lights.items()})
+
+    # what sound is lossless
+    sound = lambda codec, profile=None: (lambda p: p["streams"][1].update(codec_name=codec, profile=profile))  # noqa: E731
+    lossless = [(c, None) for c in ("truehd mlp flac alac s302m wmalossless mp4als tak wavpack ape tta pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32be pcm_f32le pcm_f64be pcm_u8 pcm_s16le_planar pcm_bluray "
+                                    "pcm_dvd").split()] + [("dts", "DTS-HD MA")]
+    lossy = [(c, None) for c in "aac ac3 eac3 ac4 mp2 mp3 opus vorbis wmav2 wmapro pcm_alaw pcm_mulaw adpcm_ms adpcm_ima_wav".split()] + [("dts", x) for x in ("DTS", "DTS-ES", "DTS 96/24", "DTS-HD HRA", "DTS Express")]
+    unknown = [("a_new_codec", None), (None, None), ("dts", None), ("dts", "DTS:Y")]
+    t.eq("every PCM but two is lossless sound, and so are the other codecs that are: losslessAudio; a lossy one goes; one of which it isn't known stays too",
+         ({x: lost(sound(*x)) for x in lossless + lossy + unknown}), {**dict.fromkeys(lossless + unknown, ["losslessAudio"]), **dict.fromkeys(lossy, [])})
+    t.eq("its record says so of each that is, and of no other", {c: next(x["lossless"] for x in whole_title(rec, sound(*c))[0]["streams"] if x["type"] == "audio") for c in lossless + lossy + unknown},
+         {**dict.fromkeys(lossless, True), **dict.fromkeys(lossy + unknown, False)})
+    source, probe, package = whole_title(rec, sound("pcm_s24be"))
+    before = changed(source, lambda s: (s["essence"].update(losslessAudio=False), next(x for x in s["streams"] if x["type"] == "audio").update(lossless=False)))
+    t.eq("and one written before, which says it is not, is not its probe's: records", ["records" in gate_of(m, before, probe, package) for m in readers], [True] * len(readers))
+
+    # the range of a picture that names no transfer
+    ten = dict(pix_fmt="yuv420p10le", profile="Main 10", color_transfer=None)
+    main10 = top(codec="hev1.2.4.L120.B0")
+    wide = {**{f"matrix {x}": {"color_space": x} for x in ("bt2020nc", "bt2020c", "ictcp", "ipt-c2", "chroma-derived-nc", "reserved")}, **{f"primaries {x}": {"color_primaries": x} for x in ("smpte432", "smpte431", "bt2020", "reserved")}}
+    narrow = {"no word of any": {}, "unknown": dict.fromkeys(("color_space", "color_primaries", "color_transfer"), "unknown"), "matrix gbr": {"color_space": "gbr"}, "matrix fcc, primaries film": {"color_space": "fcc", "color_primaries": "film"},
+              "primaries bt470m": {"color_primaries": "bt470m"}, **{f"matrix and primaries {x}": {"color_space": x, "color_primaries": x} for x in ("bt709", "bt470bg", "smpte170m", "smpte240m")}}
+    t.eq("a picture that names no transfer is SDR only where neither its primaries nor its matrix are another range's: videoRange", {n: lost(film(**ten, **x) if n != "unknown" else film(**dict(ten, **x)), main10) for n, x in {**wide, **narrow}.items()},
+         {**dict.fromkeys(wide, ["videoRange"]), **dict.fromkeys(narrow, [])})
+
+    # Dolby Vision and two views, by every word for them
+    views = {"a transport stream's tag": (film(codec_tag_string="DOVI"), "dolbyVision"), "a tag with a blank": (film(codec_tag_string="dvh1 "), "dolbyVision"), "VVC's": (film(codec_tag_string="dvc1"), "dolbyVision"),
+             "side data of another name": (side("Dolby Vision RPU Data"), "dolbyVision"),
+             **{f"a tag {k}": (film(tags={k: "left_right"}), "stereo3d") for k in ("stereo_mode", "STEREO_MODE", "Stereo_Mode")}, "side data without a type": (side("Stereo 3D"), "stereo3d"), "of a type": (side("Stereo 3D", type="top and bottom"), "stereo3d"),
+             "a side of one view and a tag of two": (film(tags={"stereo_mode": "left_right"}, side_data_list=[{"side_data_type": "Stereo 3D", "type": "2D"}]), "stereo3d"), "two views by number": (film(codec_name="hevc", view_ids_available="0,1"), "stereo3d")}
+    one = {"a tag of one view": film(tags={"Stereo_Mode": "mono"}), "side data of one": side("Stereo 3D", type="2D"), "one view by number": film(codec_name="hevc", view_ids_available="0"), "no number": film(codec_name="hevc", view_ids_available=""), "a tag of a disc": film(codec_tag_string="[27][0][0][0]")}
+    of = lambda p: lost(p, as_hevc if "view_ids_available" in whole_title(rec, p)[1]["streams"][0] else None)  # noqa: E731
+    t.eq("Dolby Vision and two views are told by every word a probe has for them", {n: [k for k in of(p) if k != "pictureMetadata"] for n, (p, _) in views.items()}, {n: [k] for n, (_, k) in views.items()})
+    t.eq("and one view by its own", {n: of(p) for n, p in one.items()}, dict.fromkeys(one, []))
+    t.eq("the source record says how", [picture(whole_title(rec, p)[0])["stereo3d"] for p in (views["side data without a type"][0], views["of a type"][0], views["two views by number"][0], views["a tag Stereo_Mode"][0], one["a tag of one view"])],
+         ["unknown", "top and bottom", "multiview", "left_right", None])
+
+    # what no package keeps of a picture and of a file
+    seen = {"a crop": (side("Frame Cropping", crop_top=140, crop_bottom=140), "pictureMetadata"), "a sphere": (side("Spherical Mapping", projection="equirectangular"), "pictureMetadata"), "HDR Vivid": (side("HDR Dynamic Metadata CUVA 005.1 2021 (Vivid)"), "pictureMetadata"),
+            "the light of a room": (side("Ambient viewing environment"), "pictureMetadata"), "one no one knows": (side("A new thing"), "pictureMetadata"), "one without a name": (film(side_data_list=[{}]), "pictureMetadata"),
+            **{f"alpha_mode {v!r}": (film(tags={k: v}), "alpha") for k, v in (("alpha_mode", "1"), ("ALPHA_MODE", 1))}, **{f"pixels {x}": (film(pix_fmt=x, bits_per_raw_sample="8"), "alpha") for x in ("yuva420p", "yuva444p10le", "rgba", "ya8", "pal8", "", None)},
+            **{f"{n!r} programmes": (lambda p, n=n: p["format"].update(nb_programs=n), "programs") for n in (2, "x", None)}, "two programmes listed": (lambda p: p.update(programs=[{}, {}]), "programs")}
+    plain = {**{x: side(x) for x in ("CPB properties", "Display Matrix")}, **{f"pixels {x}": film(pix_fmt=x) for x in ("yuv420p", "yuvj420p", "yuv411p", "yuv422p", "yuv444p", "nv12", "gray", "gbrp")}, "alpha_mode 0": film(tags={"alpha_mode": "0"}), "one programme": lambda p: p["format"].update(nb_programs=1)}
+    t.eq("side data of a picture that is on no list, a transparent picture and a file of more than one programme are lost by a name each", {n: lost(p) for n, (p, _) in seen.items()}, {n: [k] for n, (_, k) in seen.items()})
+    t.eq("nor is side data that is no list read as none", lost(of_source=lambda s, p: p["streams"][0].update(side_data_list={"side_data_type": "CPB properties"})), ["pictureMetadata"])
+    t.eq("what every encoder writes is none of them", {n: lost(p) for n, p in plain.items()}, dict.fromkeys(plain, []))
+    deep = {f"pixels {x}": film(pix_fmt=x) for x in ("yuv420p10le", "yuv422p10be", "p010le", "gray10le", "yuv444p12le")}
+    t.eq("nor is a deeper one", {n: "alpha" in lost(p, main10) for n, p in deep.items()}, dict.fromkeys(deep, False))
+
+    # a probe that may not say all
+    version = lambda v: (lambda s, p: s["probe"].update(version=v))  # noqa: E731
+    line = "ffprobe version {} Copyright (c) 2007-2025 the FFmpeg developers".format
+    unsure = {"fewer streams than it counts": lambda s, p: p["format"].update(nb_streams=5), "more": lambda s, p: p["format"].update(nb_streams=2), "no count": lambda s, p: p["format"].pop("nb_streams"), "a count that is none": lambda s, p: p["format"].update(nb_streams="3 or so"),
+              "an error": lambda s, p: p.update(error={"code": -5, "string": "Input/output error"}), "no word of who wrote it": version(None), "no field for it": lambda s, p: s["probe"].pop("version"), "no block of it": lambda s, p: s.pop("probe"),
+              **{f"of {x}": version(line(x)) for x in ("4.4.2-0ubuntu0.22.04.1", "6.1.1-3ubuntu5", "7.0.2", "N-118451-g2b2b0a0", "git-2024-01-01", "7")}, "of another tool": version("avprobe version 12.3"), "a number alone": version("7.1"), "no text": version(7.1)}
+    t.eq("a probe that lists other than what it counts, holds an error, or is not known to be of ffprobe 7.1 or later may not say all its file has, and keeps the original: records",
+         {n: lost(of_source=f) for n, f in unsure.items()}, dict.fromkeys(unsure, ["records"]))
+    sure = {**{f"of {x}": version(line(x)) for x in ("7.1", "7.1.2-0+deb13u1", "n7.1.5-12-g1fdbca85aa-20260731", "8.0", "10.0.1")}, "a count in digits": lambda s, p: p["format"].update(nb_streams="3")}
+    t.eq("and one that is lets it go", {n: lost(of_source=f) for n, f in sure.items()}, dict.fromkeys(sure, []))
+    older = lambda s, p: (version(line("6.0"))(s, p), p["streams"][1]["tags"].update(title="Dolby Digital Plus Atmos"))  # noqa: E731
+    t.eq("object sound such an older one tells by a title alone keeps it so", lost(sound("eac3"), None, older), ["records"])
+    t.eq("no person's answer lets that go", "records" in rec.NEVER_ACCEPTED, True)
+
+    # the shape of a picture whose samples are square
+    disc = dict(width=720, height=576)
+    shapes = {"samples of 64:45": (None, top(sampleAspectRatio="64:45")), "twice as high": (None, top(height=1600)), "twice as wide": (None, top(width=3840)), "8 px wider": (None, top(width=1928)), "8 px higher": (None, top(height=808)),
+              "narrow samples kept, higher": (film(width=720, height=480, sample_aspect_ratio="8:9"), top(width=720, height=500, sampleAspectRatio="8:9")), "no height": (film(height=0), None),
+              **{f"samples of {r}, shown as 16:9": (film(**disc, sample_aspect_ratio=r, display_aspect_ratio="16:9"), top(**disc)) for r in ("0:1", "1:1", "N/A", None)}, "shown as no one can read": (film(display_aspect_ratio="wide"), None),
+              "shown 3 px wider": (film(display_aspect_ratio="1923:800"), None)}
+    alike = {"twice the size": (None, top(width=3840, height=1600)), "an odd height made even": (film(width=1916, height=797), top(width=1916, height=798)), "an odd width": (film(width=853, height=480), top(width=854, height=480)), "both": (film(width=321, height=181), top(width=322, height=182)),
+             "shown as it is": (film(display_aspect_ratio="12:5"), None), "no word of how": (film(display_aspect_ratio="N/A"), None), "a disc's, shown as its samples say": (film(**disc, sample_aspect_ratio="64:45", display_aspect_ratio="16:9"), top(**disc, sampleAspectRatio="64:45")),
+             "2 px of rounding": (film(display_aspect_ratio="1921:800"), None)}
+    t.eq("a picture of square samples whose package has another shape, or that its probe says is shown in another than its size makes, is lost as one of others is: maxVideoWidth",
+         {n: [k for k in lost(p, m) if k != "maxVideoHeight"] for n, (p, m) in shapes.items()}, dict.fromkeys(shapes, ["maxVideoWidth"]))
+    t.eq("and one of its own shape goes, a side rounded to an even number too", {n: lost(p, m) for n, (p, m) in alike.items()}, dict.fromkeys(alike, []))
 
 
 def test_contents_end(t):
@@ -3792,7 +3903,7 @@ def test_contents_end(t):
             "an index longer than what no scan sees may be": (avi, "all"), "one of a sound, of a list and of an index's part": (indexed(index(9, b"01wb"), index(9, b"rec "), index(9, b"ix00"), index(9, b"0Bdb")), "all"),
             "a film in its index": (indexed(index(9, more=fill(big))), None), "as its index": (indexed(chunk(b"idx1", fill(big))), None), "small junk in it": (indexed(index(9, more=fill(small))), "all"),
             "an index whose entries have no chunk's name": (riff(b"AVI ", movi(16 * 5000), index(5000, b"\1\2\3\4")), None),
-            "an index of one place, again and again": (indexed(chunk(b"idx1", entry(4) * 5000)), None), "of places closer than a chunk's head": (indexed(chunk(b"idx1", b"".join(entry(4 + 7 * i, 0) for i in range(9000)))), None),
+            "an index of one place, again and again":(indexed(chunk(b"idx1", entry(4) * 5000)), None), "of places closer than a chunk's head": (indexed(chunk(b"idx1", b"".join(entry(4 + 7 * i, 0) for i in range(9000)))), None),
             "of places behind the file": (indexed(chunk(b"idx1", b"".join(entry(1 << 20 | 16 * i) for i in range(5000)))), None), "of lengths that end behind it": (indexed(chunk(b"idx1", b"".join(entry(4 + 16 * i, 1 << 20) for i in range(5000)))), None),
             "a film in its junk": (riff(b"AVI ", movi(9), chunk(b"JUNK", fill(big))), None), "in a list of another kind": (riff(b"AVI ", movi(9), chunk(b"LIST", b"INFO" + fill(big))), None),
             "in junk that calls itself its data": (riff(b"AVI ", movi(9), chunk(b"JUNK", b"movi" + fill(big))), None),
@@ -3920,9 +4031,9 @@ def test_whole_and_parts(t):
     scan_in = lambda s: rec.picture_of(s["streams"])["captionScan"]
     scanned = lambda src, **kw: changed(src, lambda s: scan_in(s).update(**kw))
     pq = whole_title(rec, lambda p: p["streams"][0].update(color_transfer="smpte2084"),
-                     lambda k: k["renditions"]["video"][0].update(videoRange="PQ"))
+                     lambda k: k["renditions"]["video"][0].update(videoRange="PQ", hdr10Metadata=True))
     listed = whole_title(rec, lambda p: p["streams"][0].update(color_transfer="smpte2084", side_data_list=[
-        {"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]), lambda k: k["renditions"]["video"][0].update(videoRange="PQ"))
+        {"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]), lambda k: k["renditions"]["video"][0].update(videoRange="PQ", hdr10Metadata=True))
     told = changed(pq[0], lambda s: rec.picture_of(s["streams"])["hdr"].update(format="hdr10plus"))
     ended = lambda src: changed(src, lambda s: rec.picture_of(s["streams"]).update(captionScan={
         "form": 4, "codec": "h264", "complete": False, "captions": False}))
@@ -10400,6 +10511,7 @@ def main():
                         ("a probe of another file", test_another_probe),
                         ("the essence is computed, not taken", test_essence_computed),
                         ("what a package has less of, one by one", test_compared_one_by_one),
+                        ("what a probe tells of an original, and what it can't", test_told_of_the_original),
                         ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
                         ("ordinary files", test_ordinary_files),

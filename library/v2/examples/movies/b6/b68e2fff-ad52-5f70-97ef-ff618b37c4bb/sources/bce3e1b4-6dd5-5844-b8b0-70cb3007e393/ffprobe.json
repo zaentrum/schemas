@@ -3,7 +3,9 @@
     "filename": "original-1.mkv",
     "format_name": "matroska,webm",
     "start_time": "0.000000",
-    "duration": "406.0"
+    "duration": "406.0",
+    "nb_streams": 2,
+    "nb_programs": 0
   },
   "streams": [
     {

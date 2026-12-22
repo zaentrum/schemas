@@ -298,7 +298,7 @@ def source(item_dir, sid, name, streams, chapters, src_essence, duration_ms, qua
     from: name is the one the library gives the file, and what the name it arrived under and its
     folder claimed is in labels, an edition among them."""
     probe = {"format": {"filename": name, "format_name": "matroska,webm", "start_time": "0.000000",
-                        "duration": str(duration_ms / 1000)},
+                        "duration": str(duration_ms / 1000), "nb_streams": len(streams), "nb_programs": 0},
              "streams": [probe_stream(x) for x in streams],
              "chapters": [{"start_time": str(c["startMs"] / 1000), "end_time": str(c["endMs"] / 1000),
                            "tags": {"title": c["title"]}} for c in chapters]}
@@ -315,7 +315,7 @@ def source(item_dir, sid, name, streams, chapters, src_essence, duration_ms, qua
         "offList": [],
         "fidelity": {"class": "original", "fingerprint": fingerprint, "evidence": []},
         "streams": streams, "sidecars": [], "covers": [], "essence": src_essence,
-        "probe": {"tool": "ffprobe", "version": None, "at": TAKEN, "file": f"sources/{sid}/ffprobe.json",
+        "probe": {"tool": "ffprobe", "version": "ffprobe version 7.1", "at": TAKEN, "file": f"sources/{sid}/ffprobe.json",
                   "sha256": sha(probe_bytes), "note": None},
     }
     return record

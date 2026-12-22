@@ -134,10 +134,10 @@
   },
   "probe": {
     "tool": "ffprobe",
-    "version": null,
+    "version": "ffprobe version 7.1",
     "at": "2026-09-18T09:05:00Z",
     "file": "sources/bce3e1b4-6dd5-5844-b8b0-70cb3007e393/ffprobe.json",
-    "sha256": "sha256:30374e3dd9532afd06a92615dce1d729da2b20b348136c85b307323a038b7787",
+    "sha256": "sha256:87fcc5fca7e7960661211389a4616b41a8b6727ae24ff7a0abb85a419c0d2604",
     "note": null
   }
 }

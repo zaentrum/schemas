@@ -1406,8 +1406,12 @@ def lang(raw):
 # had them.
 IMAGE_SUBS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 STYLED_SUBS = ("ass", "ssa")
-LOSSLESS_AUDIO = ("truehd", "mlp", "flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_bluray", "pcm_dvd",
-                  "wavpack", "ape", "tta")
+LOSSLESS_AUDIO = ("truehd", "mlp", "flac", "alac", "s302m", "wmalossless", "mp4als", "tak", "wavpack", "ape", "tta")
+# The sound that is known to be lossy, all of adpcm_* beside it, and DTS of these profiles; every other pcm_* is lossless. Of a sound
+# that is on neither list nobody here knows it (sound_told).
+LOSSY_AUDIO = ("aac", "aac_latm", "ac3", "eac3", "ac4", "mp1", "mp2", "mp3", "opus", "vorbis", "speex", "wmav1", "wmav2", "wmapro",
+               "wmavoice", "pcm_alaw", "pcm_mulaw", "amr_nb", "amr_wb", "cook", "ra_144", "ra_288", "qdm2", "nellymoser", "atrac3", "atrac3p")
+LOSSY_DTS = ("DTS", "DTS-ES", "DTS 96/24", "DTS-HD HRA", "DTS Express")
 IMAGE_FORMATS = ("pgs", "sup", "vobsub", "dvb")
 STYLED_FORMATS = ("ass",)
 # What says an attachment is a font (font_named): a MIME type in any of the words a font's carries —
@@ -1425,8 +1429,14 @@ def font_named(mime, filename):
 def sound_kind(codec, profile):
     """(lossless, objectAudio) of a sound stream by ffprobe's codec_name and profile."""
     codec, profile = str(codec or "").lower(), str(profile or "")
-    return (codec in LOSSLESS_AUDIO or codec == "dts" and "MA" in profile,
+    return (codec in LOSSLESS_AUDIO or codec.startswith("pcm_") and codec not in LOSSY_AUDIO or codec == "dts" and "MA" in profile,
             "atmos" if "atmos" in profile.lower() else "dts-x" if "dts:x" in profile.lower() else "none")
+
+
+def sound_told(codec, profile):
+    """Whether it is known of a sound stream that it is lossless, or that it is not."""
+    codec = str(codec or "").lower()
+    return sound_kind(codec, profile)[0] or codec in LOSSY_AUDIO or codec.startswith("adpcm_") or codec == "dts" and profile in LOSSY_DTS
 
 
 def subtitle_form(codec):
@@ -1453,24 +1463,51 @@ def side_data(st):
     return [(str(x.get("side_data_type") or ""), x) for x in map(gate_dict, gate_list(st.get("side_data_list")))]
 
 
-# The codec tags that say Dolby Vision, of HEVC, H.264 and AV1: a container that has one needs no configuration record beside it for
-# its picture to have it, and a probe then lists none.
-DOLBY_VISION_TAGS = ("dvh1", "dvhe", "dva1", "dvav", "dav1")
+# The codec tags that say Dolby Vision, of HEVC, H.264, AV1 and VVC, and a transport stream's (DOVI): a container that has one needs no
+# configuration record beside it for its picture to have it, and a probe then lists none. In any case, as every word of a tag.
+DOLBY_VISION_TAGS = ("dvh1", "dvhe", "dva1", "dvav", "dav1", "dvc1", "dvi1", "dovi")
 
 
 def dolby_vision(st):
-    """Whether a probe's video stream has Dolby Vision: its side data (DOVI) or its codec's tag says so."""
-    return any("DOVI" in kind for kind, _ in side_data(st)) or str(st.get("codec_tag_string")).lower() in DOLBY_VISION_TAGS
+    """Whether a probe's video stream has Dolby Vision: its side data (DOVI, Dolby Vision) or its codec's tag says so."""
+    return any("dovi" in kind.lower() or "dolby vision" in kind.lower() for kind, _ in side_data(st)) \
+        or str(st.get("codec_tag_string")).strip().lower() in DOLBY_VISION_TAGS
+
+
+def tags_of(st, name):
+    """What a probe's stream says under the tag name, in any case, each value as a text in small letters; none is left out."""
+    return [str(v).strip().lower() for k, v in gate_dict(st.get("tags")).items() if str(k).lower() == name and v not in (None, "")]
 
 
 def stereo3d(st):
-    """How a probe's video stream holds two views (its stereo_mode tag, its Stereo 3D side data), None for one view."""
-    tags = gate_dict(st.get("tags"))
-    mode = str(tags.get("stereo_mode") or tags.get("STEREO_MODE") or "").lower()
-    for kind, x in side_data(st):
-        if "Stereo 3D" in kind:
-            mode = str(x.get("type") or mode or "").lower()
-    return None if not mode or mode in ("mono", "2d") else mode
+    """How a probe's video stream holds two views, None for one: its Stereo 3D side data says it, unknown where that gives no type,
+    or its stereo_mode tag, or its codec lists more than one view (view_ids_available: multiview)."""
+    said = [str(x.get("type") or "unknown").lower() for kind, x in side_data(st) if "stereo 3d" in kind.lower()] + tags_of(st, "stereo_mode")
+    if len(re.findall(r"[0-9]+", str(st.get("view_ids_available")))) > 1:
+        said.append("multiview")
+    return next((x for x in said if x not in ("mono", "2d")), None)
+
+
+# What a probe may list beside a picture (side_data_type) that says nothing a package loses, or that is compared by its own name:
+# the metadata of HDR10 (hdr10Metadata), HDR10+ (hdr10Plus), Dolby Vision (dolbyVision), two views (stereo3d); a buffer's size;
+# and how the picture is turned, which the README leaves out. Any other is named (pictureMetadata).
+PICTURE_SIDE_DATA = ("Mastering display metadata", "Content light level metadata", "DOVI configuration record", "Stereo 3D",
+                     "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)", "CPB properties", "Display Matrix")
+# The pix_fmt of a picture that has no transparency. One that is not of these has it (yuva420p, rgba), or isn't known.
+OPAQUE = re.compile(r"(yuvj?4(00|10|11|20|22|40|44)p|yuyv422|uyvy422|gray|gbrp|nv(12|16|20|21|24)|p[024]1[026]|x2(rgb|bgr)10|(rgb|bgr)(24|48))(9|1[0246])?(le|be)?")
+
+
+def picture_unseen(film):
+    """What the probe of an original says of its picture (film) that no package keeps and no other key names, {key: why}:
+    pictureMetadata, side data that is not on the list (PICTURE_SIDE_DATA), as a crop, a sphere or another maker's metadata of its
+    light; and alpha, a transparent picture, by its pix_fmt (OPAQUE) or a tag alpha_mode."""
+    out, side = {}, film.get("side_data_list", [])
+    other = ["what can't be read"] if not isinstance(side, list) else [kind or "without a name" for kind, _ in side_data(film) if kind not in PICTURE_SIDE_DATA]
+    if other:
+        out["pictureMetadata"] = f"its probe lists beside its picture what no package keeps: {', '.join(other)}"
+    if not OPAQUE.fullmatch(str(film.get("pix_fmt"))) or any(x != "0" for x in tags_of(film, "alpha_mode")):
+        out["alpha"] = f"its picture is transparent, or may be ({film.get('pix_fmt')}), and no package's is"
+    return out
 
 
 def gate_same(a, b):
@@ -1545,6 +1582,27 @@ def record_against_probe(record, probe):
     return None
 
 
+# The lowest release of ffprobe a probe is taken from: an older one has no word for object sound (6.1) or a second view (7.1), and lists
+# neither as if there were none.
+FFPROBE_LEAST = (7, 1)
+
+
+def probe_unsure(record, probe):
+    """Why the probe kept beside a source record may not say all that its file holds, or None: it holds an error; it lists other than as
+    many streams as its format counts (nb_streams), or that count can't be read; or the record doesn't say that an ffprobe of FFPROBE_LEAST
+    or later wrote it (probe.version, the first line of ffprobe -version), a build without a release's number too."""
+    many, listed = gate_digits(gate_dict(probe.get("format")).get("nb_streams")), len(probe["streams"])
+    if "error" in probe:
+        return "its probe holds an error: it was not read to its end"
+    if many != listed:
+        return f"its probe lists {listed} streams, and counts {'none' if many is None else many}"
+    version = gate_dict(record.get("probe")).get("version")
+    release = re.match(r"ffprobe version n?([0-9]{1,3})\.([0-9]{1,3})(?![0-9])", version) if isinstance(version, str) else None
+    if not release or tuple(map(int, release.groups())) < FFPROBE_LEAST:
+        return f"its probe is not known to be of an ffprobe of {'.'.join(map(str, FFPROBE_LEAST))} or later ({version!r})"
+    return None
+
+
 def track_essence(audio, subs, closed_captions):
     """What a file's or a package's tracks are for, the same for both."""
     def langs(items, purposes):
@@ -1604,6 +1662,13 @@ def source_essence(streams, chapters, off=None, plan=None):
     }
 
 
+def says_hdr10(videos):
+    """Whether the top one of a package's video renditions is in PQ, and every one of them in PQ says that it carries the original's HDR10
+    metadata (hdr10Metadata), as the packager read it from the stream's side data and its first frames."""
+    pq = [x for x in videos if x.get("videoRange") == "PQ"]
+    return bool(pq) and pq[0] is videos[0] and all(x.get("hdr10Metadata") is True for x in pq)
+
+
 def package_essence(man, source=None, streams=None):
     """What a package carries, in the terms of a source's essence. The 5.1 companions under
     renditions.audioSurround count for the channels and the languages it carries; a track is counted
@@ -1639,8 +1704,6 @@ def package_essence(man, source=None, streams=None):
     v0 = vids[0] if vids else {}
     codec = v0.get("codec") if isinstance(v0.get("codec"), str) else ""
     copied_pq = v0.get("encoder") == "copy" and v0.get("videoRange") == "PQ"
-    declared = v0.get("videoRange") == "PQ" and all(
-        x.get("hdr10Metadata") is True for x in vids if x.get("videoRange") == "PQ")
     named = lambda x: isinstance(x.get("path"), str) and bool(x["path"].strip())
     styled = {gate_count(x.get("sourceStreamIndex")) for x in subs if named(gate_dict(x.get("styled")))
               and x["styled"].get("format") in STYLED_FORMATS}
@@ -1658,7 +1721,7 @@ def package_essence(man, source=None, streams=None):
         "maxAudioChannels": most, "surround": None if most is None else most > 2,
         "losslessAudio": False, "objectAudio": False, "maxVideoHeight": v0.get("height"),
         "videoBitDepth": 10 if codec.startswith(("hev1.2", "hvc1.2")) else (8 if codec else None),
-        "hdr10Metadata": bool((copied_pq or declared) and gate_dict(source).get("hdr10Metadata")),
+        "hdr10Metadata": bool((copied_pq or says_hdr10(vids)) and gate_dict(source).get("hdr10Metadata")),
         "dolbyVision": False,
         "stereo3d": False, "interlaced": False,
         "audioLanguages": words(every), "subtitleLanguages": words(subs),
@@ -1696,11 +1759,11 @@ def essence_against(stated, computed, skip=()):
 
 def source_against(record, probe):
     """Why what a source record says its original carries can't be relied on, or None: it is not the record of the probe
-    kept beside it (record_against_probe), or its stated essence is not what its own streams and the probe's chapters
+    kept beside it (record_against_probe), that probe may not say all (probe_unsure), or its stated essence is not what its own streams and the probe's chapters
     make (source_essence). What it knows of its closed captions is gate_holds' to hold."""
     if not isinstance(record, dict):
         return "a source record of it can't be read"
-    why = record_against_probe(record, probe)
+    why = record_against_probe(record, probe) or probe_unsure(record, probe)
     if why:
         return why
     other = essence_against(record.get("essence"), source_essence(record.get("streams"), gate_dict(probe).get("chapters")),
@@ -1737,11 +1800,14 @@ def package_standing(package, marker, record_sha, sums_sha):
 
 
 # The range a picture's light is coded in, by ffprobe's color_transfer: the VIDEO-RANGE of a rendition of the same. Any
-# other word is of no range known here; none at all, or unknown, is SDR but of a wide-gamut or a Dolby Vision picture.
+# other word is of no range known here; none at all, or unknown, is SDR but of a Dolby Vision picture, or one whose primaries or
+# matrix are of another than SDR: each of them none, unknown or one of these.
 PQ_TRANSFERS = ("smpte2084",)
 HLG_TRANSFERS = ("arib-std-b67",)
 SDR_TRANSFERS = ("bt709", "smpte170m", "smpte240m", "bt470m", "bt470bg", "bt1361e", "iec61966-2-1", "iec61966-2-4",
                  "bt2020-10", "bt2020-12")
+SDR_PRIMARIES = ("bt709", "bt470m", "bt470bg", "smpte170m", "smpte240m", "film")
+SDR_MATRICES = ("bt709", "fcc", "bt470bg", "smpte170m", "smpte240m", "gbr")
 # How far a width may lie under the original's and be the same: an encoder rounds a side to an even number.
 WIDTH_SLACK = 2
 # What says no ratio of a picture's samples: they are taken as square then.
@@ -1754,7 +1820,8 @@ def video_range(film):
     for name, words in (("PQ", PQ_TRANSFERS), ("HLG", HLG_TRANSFERS), ("SDR", SDR_TRANSFERS)):
         if transfer in words:
             return name
-    plain = transfer in (None, "unknown") and film.get("color_primaries") != "bt2020" and not dolby_vision(film)
+    plain = transfer in (None, "unknown") and film.get("color_primaries") in (None, "unknown", *SDR_PRIMARIES) \
+        and film.get("color_space") in (None, "unknown", *SDR_MATRICES) and not dolby_vision(film)
     return "SDR" if plain else None
 
 
@@ -1913,7 +1980,12 @@ def tracks_lost(probe, package, source=None, several=False):
 def picture_lost(probe, package):
     """What the top video rendition of a package doesn't have as the original's picture does, {key: why}: its frame rate
     (frameRate), which is no higher either, as frames that were made up or a wrong count are no picture of it; its width as
-    shown (maxVideoWidth) and its range (videoRange). What either doesn't say is lost.
+    shown (maxVideoWidth) and its range (videoRange). What either doesn't say is lost. So is the HDR10 metadata of a picture in PQ whose
+    probe lists none (hdr10Metadata), as it may lie in the stream alone, unless the package says that it has it (says_hdr10); and
+    what picture_unseen names.
+
+    The package's picture has the original's shape, width to height as shown, but for WIDTH_SLACK of each side, and the original's own is
+    the one its probe says it is shown in (display_aspect_ratio), where it says one: maxVideoWidth.
 
     Where the original's samples are not square the package states the ratio of its own (sampleAspectRatio, 1:1 where they
     were made square): one that says nothing may be shown too narrow or too wide. And it is no wider than its height allows
@@ -1925,15 +1997,23 @@ def picture_lost(probe, package):
     step, rate = frame_step_of(film), rate_of(top.get("frameRate"))
     if step is None or rate is None or not 1 - RATE_SLACK <= rate * step <= 1 + RATE_SLACK:
         out["frameRate"] = f"the original has {film.get('avg_frame_rate')} frames a second, its package {top.get('frameRate')!r}"
-    told, ratio = film.get("sample_aspect_ratio"), top.get("sampleAspectRatio")
+    told, ratio, shown = film.get("sample_aspect_ratio"), top.get("sampleAspectRatio"), film.get("display_aspect_ratio")
     had, has = shown_width(film.get("width"), told), shown_width(top.get("width"), ratio)
     high, less = gate_count(film.get("height")), gate_count(top.get("height"))
     if had is None or has is None or has + WIDTH_SLACK < had:
         out["maxVideoWidth"] = f"the original is shown {had} wide, its package {has}"
     elif not square(told) and (ratio in NO_RATIO or not high or not less or has * high > (had + WIDTH_SLACK) * less):
         out["maxVideoWidth"] = f"the original's samples are {told}, {had} x {high} as shown, its package's {ratio!r}, {has} x {less}"
+    elif not high or not less or has * high > (had + WIDTH_SLACK) * (less + WIDTH_SLACK) or had * less > (has + WIDTH_SLACK) * (high + WIDTH_SLACK):
+        out["maxVideoWidth"] = f"the original is shown {had} x {high}, its package {has} x {less}: another shape"
+    elif shown not in NO_RATIO and abs((shown_width(high, shown) or 0) - had) > WIDTH_SLACK:
+        out["maxVideoWidth"] = f"the original's samples are {told}, {had} x {high} as shown, and its probe says it is shown {shown}"
     if video_range(film) is None or top.get("videoRange") != video_range(film):
         out["videoRange"] = f"the original's range is {video_range(film) or 'not told'}, its package's {top.get('videoRange') or 'not told'}"
+    videos = [x for x in gate_list(gate_dict(package.get("renditions")).get("video")) if isinstance(x, dict)]
+    if video_range(film) == "PQ" and not probe_facts(film)["hdr10Metadata"] and not says_hdr10(videos):
+        out["hdr10Metadata"] = "whether its picture has HDR10 metadata is not known: its probe lists none, which may lie in the stream alone"
+    out.update(picture_unseen(film))
     return out
 
 
@@ -2019,10 +2099,23 @@ def bytes_differ(plan, scans, packages):
         if len(seen) > 1 or seen and read and not seen & read else None
 
 
+def file_unseen(probe):
+    """What the probe of an original says of its file that can't be held to a package, {key: why}: a sound of which it isn't known whether
+    it is lossless (losslessAudio, sound_told), and more than one programme, or no count of them (programs): a package is of one."""
+    out, many = {}, gate_digits(gate_dict(gate_dict(probe).get("format")).get("nb_programs"))
+    for st in map(gate_dict, gate_list(gate_dict(probe).get("streams"))):
+        if st.get("codec_type") == "audio" and not sound_told(st.get("codec_name"), st.get("profile")):
+            out["losslessAudio"] = f"whether sound {st.get('index')} ({st.get('codec_name')}, {st.get('profile')}) is lossless is not known"
+    listed = len(gate_list(gate_dict(probe).get("programs")))
+    if many is None or max(many, listed) > 1:
+        out["programs"] = f"the file has {'an untold number of' if many is None else max(many, listed)} programmes, and a package is of one"
+    return out
+
+
 def compared(records, probes, package):
     """What a version's package has less of than its originals beyond what the essences say, {key: why}: the length
     (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture, or of another stream, sources), the
-    picture (picture_lost) and each stream by itself (tracks_lost). records
+    picture (picture_lost), each stream by itself (tracks_lost) and what the probe says of the file (file_unseen). records
     are the source records, probes the kept probe of each. What is not compared, on purpose, and so not named, is the
     README's list ("What the gate does not compare"). Nothing without a package: package holds then."""
     if not isinstance(package, dict):
@@ -2037,7 +2130,7 @@ def compared(records, probes, package):
     if why:
         out["sources"] = why
     for record, probe in zip(records, probes):
-        for k, reason in {**picture_lost(probe, package), **tracks_lost(
+        for k, reason in {**picture_lost(probe, package), **file_unseen(probe), **tracks_lost(
                 probe, package, gate_dict(record).get("sourceId"), len(records) > 1)}.items():
             out.setdefault(k, reason)
     return out
