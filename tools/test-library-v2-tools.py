@@ -2725,6 +2725,40 @@ def test_unclear_read(t):
          "and its essence claims nothing; one whose record was never scanned goes by that read; the same in all three copies",
          [[keeps(m, unasked, of(scan=clean)), *(keeps(m, record(False, captionScan=s), of(scan=clean)) for s in unclear.values())]
           for m in readers], [[False] + [True] * len(unclear)] * len(readers))
+    # so a writer keeps none that was cut short, and one of an older form counts as none
+    source = lambda scan: rec.source_record(
+        "00000000-0000-4000-8000-000000000000", "a.mkv", ORIGINAL["sizeBytes"], taken_at="2026-12-23T00:00:00Z",
+        taken_by="test", library_path="a/a.mkv", qh1=ORIGINAL["fixity"]["qh1"], probe=probe, captions={0: of()},
+        signature={0: scan} if scan is not None else None)[0]
+    kept = {n: source(s) for n, s in (("none", None), ("cut short", ended), ("cut short, with its counts",
+                                                                              clean_scan(1000.0, complete=False)),
+                                      ("found", dict(ended, captions=True)), ("clean", clean))}
+    t.eq("a source record keeps a scan that was complete or that found captions, and is without one that was cut short and "
+         "found none as if it had not been made: a later clean read lets its original go",
+         ({n: (r["streams"][0].get("captionScan"), r["streams"][0].get("captionSignature")) for n, r in kept.items()},
+          kept["cut short"] == kept["none"] == kept["cut short, with its counts"],
+          [keeps(m, kept["cut short"], of(scan=clean)) for m in readers], [keeps(m, kept["cut short"], of()) for m in readers]),
+         ({"none": (None, None), "cut short": (None, None), "cut short, with its counts": (None, None),
+           "found": (dict(ended, captions=True), True), "clean": (clean, False)}, True,
+          [False] * len(readers), [True] * len(readers)))
+    # the plan's form is 2 now: scans of form 1 and of form 3 in a record and in a read
+    formed = lambda n, **more: dict(clean, form=n, **more)
+    for m in readers:
+        m.CAPTION_SCAN["form"] = 2
+    try:
+        got = [[keeps(m, knows, of(scan=formed(2))), keeps(m, record(False, captionScan=dict(ended, form=1)), of(scan=formed(2))),
+                keeps(m, unasked, of(scan=formed(2)), of(scan=formed(1))),
+                keeps(m, knows), keeps(m, unasked, of(scan=formed(1))),
+                keeps(m, record(False, captionScan=formed(3)), of(scan=formed(2))),
+                keeps(m, record(False, captionScan=dict(ended, form=1, captions=True)), of(scan=formed(2))),
+                keeps(m, record(False, captionScan=dict(clean, packets=None)), of(scan=formed(2)))] for m in readers]
+    finally:
+        for m in readers:
+            m.CAPTION_SCAN["form"] = 1
+    t.eq("a scan of an older form that found none counts as no scan: in a record it does not hold the original against a "
+         "clean read of today's form, and by itself, in a record or a read, it lets none go; one of a newer form, one that found "
+         "captions and one that can't be read hold it as ever; the same in all three copies",
+         got, [[False, False, True, True, True, True, True, True]] * len(readers))
 
 
 def test_windows_of_the_file(t):

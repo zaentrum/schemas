@@ -644,6 +644,14 @@ def scan_tells_none(scan, plan):
             and abs(scan["span"]["start"] - plan["start"]) <= tol and abs(scan["span"]["end"] - plan["end"]) <= tol)
 
 
+def scan_outdated(scan):
+    """Whether a scan is one of an older form than the plan's (its scan, form) that found none: it looked for less than
+    the plan does now, so it is read as no scan at all, and a new read may say what it could not. One that found a
+    signature found it, whatever its form, and one of a newer form is not this reader's to put aside."""
+    scan = scan_of(scan)
+    return scan is not None and scan["form"] < CAPTION_SCAN["form"] and scan["captions"] is False
+
+
 def read_shows(read):
     """Whether a read (a record's picture's, caption_read_of, or a deletion's captionsRead) shows closed captions: a
     window of it does (windows_show), or its scan (scan_shows)."""
@@ -661,9 +669,9 @@ def read_unclear(read, plan):
     """Whether a read was made and does not say clearly that its picture carries no closed captions: it is no
     object, its windows don't tell none of the record's file (windows_tell), or it carries a scan, null too, that doesn't
     (scan_tells_none: one cut short, of another file, codec or form, too short). One of windows alone that tell none
-    says less, not otherwise."""
+    says less, not otherwise, and so does one whose scan counts as none (scan_outdated)."""
     return not isinstance(read, dict) or not windows_tell(read, plan) \
-        or "scan" in read and not scan_tells_none(read["scan"], plan)
+        or "scan" in read and not scan_outdated(read["scan"]) and not scan_tells_none(read["scan"], plan)
 
 
 def windows_count_fields(windows):
@@ -1059,7 +1067,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     (a caption signature found, a scan or windows that show them), whatever its essence says; a captionSignature
     that is no boolean, or a scan - the record's, or a read's - that can't be read (scan_of); a record's picture of
     another codec than its probe's film; a scan the record keeps that doesn't tell none (scan_tells_none), whatever a
-    deletion's read says; an essence that says it
+    deletion's read says, but one of an older form that found none, which counts as no scan (scan_outdated); an essence that says it
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
@@ -1119,7 +1127,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
         if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
             out.setdefault("closedCaptions", "its essence says it knows its closed captions, which its record's "
                                              "streams don't bear out")
-        if "captionScan" in picture and not scan_tells_none(picture["captionScan"], plan):
+        if "captionScan" in picture and not scan_outdated(picture["captionScan"]) \
+                and not scan_tells_none(picture["captionScan"], plan):
             out.setdefault("closedCaptions", "its record's scan of its picture's packets does not tell that there are "
                                              "no closed captions, whatever another read says")
     for p in probes:

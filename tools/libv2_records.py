@@ -111,14 +111,16 @@ import copy, datetime, hashlib, json, os, re, shutil, stat, subprocess, threadin
 # and how) and its essence's done of it (scan). The deletion gate does not use the package's captions:
 # an original that has closed captions, or whose captions are not known, is kept (closedCaptions);
 # and an original in fields, read widely (in_fields), is kept whatever was done to make its package
-# progressive (interlaced): the gate does not read a scan's done. A stream that is closed captions of its
+# progressive (interlaced): no word of what a scan says was done lets one go. A stream that is closed captions of its
 # own (eia_608, c608, c708) and a picture whose packets carry a caption signature (captionSignature) carry
 # them, known; a window that counted interlaced frames (interlacedFrames) puts its picture in fields; a
 # file off the closed lists of how captions and fields are carried (offList) knows neither, and is kept;
 # and a deletion event's read (captionsRead) tells what its record did not (essence_as_read). 12: windows are
 # samples, so they no longer tell none: a source's essence knows it has no captions only where, beside its windows,
 # a scan of every packet of its picture found no signature of them (captionScan: caption_scan, asked for when a
-# deletion is considered), and so does a deletion's read (captionsRead's scan). A record that 11 wrote reads as it
+# deletion is considered), and so does a deletion's read (captionsRead's scan). The scan is kept where it was complete
+# or found one, never one cut short that found none; and the windows name the file they were read of
+# (captionSizeBytes, captionQh1), as the scan does. A record that 11 wrote reads as it
 # did, and what its windows, or its captionSignature false, said of none is not known to the gate, which keeps the
 # original.
 LIBV2_RECORDS = 12
@@ -1276,7 +1278,8 @@ def norm_stream(s, head=None, captions=None, signature=None):
     probe that decoded a frame of it says it carries them, and one that says none may not have looked.
     signature is the scan of its packets for a caption signature, where they were read for one (caption_scan), or
     only whether they carry one (caption_signature): it keeps the scan (captionScan) and what it says
-    (captionSignature; of a scan cut short that found none, nothing), and carries closed captions where they do. A
+    (captionSignature), and carries closed captions where they do. Of a scan cut short that found none it keeps
+    nothing: it says no more than none does, and a record that kept it would hold its original against every later read. A
     subtitle or data stream that is closed captions of its own (caption_stream) says so (closedCaptions)."""
     t = s.get("codec_type")
     tags = s.get("tags") or {}
@@ -1316,7 +1319,7 @@ def norm_stream(s, head=None, captions=None, signature=None):
                 base["captionSizeBytes"], base["captionQh1"] = file_told(read)
         if isinstance(signature, bool):
             base["captionSignature"] = signature
-        if scan is not None:
+        if scan is not None and (scan["complete"] or scan["captions"]):
             base["captionScan"] = {k: scan[k] for k in SCAN_KEYS if k in scan}
         return base
     if t == "audio":
@@ -2051,6 +2054,14 @@ def scan_tells_none(scan, plan):
             and abs(scan["span"]["start"] - plan["start"]) <= tol and abs(scan["span"]["end"] - plan["end"]) <= tol)
 
 
+def scan_outdated(scan):
+    """Whether a scan is one of an older form than the plan's (its scan, form) that found none: it looked for less than
+    the plan does now, so it is read as no scan at all, and a new read may say what it could not. One that found a
+    signature found it, whatever its form, and one of a newer form is not this reader's to put aside."""
+    scan = scan_of(scan)
+    return scan is not None and scan["form"] < CAPTION_SCAN["form"] and scan["captions"] is False
+
+
 def read_shows(read):
     """Whether a read (a record's picture's, caption_read_of, or a deletion's captionsRead) shows closed captions: a
     window of it does (windows_show), or its scan (scan_shows)."""
@@ -2068,9 +2079,9 @@ def read_unclear(read, plan):
     """Whether a read was made and does not say clearly that its picture carries no closed captions: it is no
     object, its windows don't tell none of the record's file (windows_tell), or it carries a scan, null too, that doesn't
     (scan_tells_none: one cut short, of another file, codec or form, too short). One of windows alone that tell none
-    says less, not otherwise."""
+    says less, not otherwise, and so does one whose scan counts as none (scan_outdated)."""
     return not isinstance(read, dict) or not windows_tell(read, plan) \
-        or "scan" in read and not scan_tells_none(read["scan"], plan)
+        or "scan" in read and not scan_outdated(read["scan"]) and not scan_tells_none(read["scan"], plan)
 
 
 def windows_count_fields(windows):
@@ -2466,7 +2477,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     (a caption signature found, a scan or windows that show them), whatever its essence says; a captionSignature
     that is no boolean, or a scan - the record's, or a read's - that can't be read (scan_of); a record's picture of
     another codec than its probe's film; a scan the record keeps that doesn't tell none (scan_tells_none), whatever a
-    deletion's read says; an essence that says it
+    deletion's read says, but one of an older form that found none, which counts as no scan (scan_outdated); an essence that says it
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
@@ -2526,7 +2537,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
         if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
             out.setdefault("closedCaptions", "its essence says it knows its closed captions, which its record's "
                                              "streams don't bear out")
-        if "captionScan" in picture and not scan_tells_none(picture["captionScan"], plan):
+        if "captionScan" in picture and not scan_outdated(picture["captionScan"]) \
+                and not scan_tells_none(picture["captionScan"], plan):
             out.setdefault("closedCaptions", "its record's scan of its picture's packets does not tell that there are "
                                              "no closed captions, whatever another read says")
     for p in probes:
@@ -2829,7 +2841,8 @@ def source_record(source_id, name, size_bytes, *, taken_at, taken_by, library_pa
     not seen.
     signature is the scan of the picture's packets for a caption signature, by stream index, as caption_scan() reads
     every one of them: where one carries it, the picture carries closed captions, known; only a complete one that
-    found none, beside windows that show none, lets the record know it has none. It reads the whole file, so a
+    found none, beside windows that show none, lets the record know it has none; one cut short that found none is not
+    kept, and the record is as if none had been made. It reads the whole file, so a
     writer asks for it only when a deletion of the original is considered. What caption_signature() says alone
     is kept, and its false tells nothing."""
     if qh1 is None and not text(note):

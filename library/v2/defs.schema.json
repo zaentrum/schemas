@@ -141,7 +141,7 @@
       "if": { "properties": { "complete": { "const": true } } },
       "then": { "required": ["packets", "span", "sizeBytes", "qh1"] },
       "properties": {
-        "form": { "type": "integer", "minimum": 1, "description": "The plan's form of the scan (scan.form): which signatures it looks for, and how it reads. A scan of another form tells no none." },
+        "form": { "type": "integer", "minimum": 1, "description": "The plan's form of the scan (scan.form): which signatures it looks for, and how it reads. A scan of another form tells no none: one of an older form that found none counts as no scan, and one of a newer form holds the original." },
         "codec": { "type": "string", "minLength": 1, "description": "The codec the picture was read as, as ffprobe names it: it says which signatures were looked for." },
         "complete": { "type": "boolean", "description": "Every packet was read, from the file's first to its last, without an error, a line on stderr or a bound hit, and the file was the same after it as before. False: cut short - at the first signature, or by a failure - and then only captions true tells anything." },
         "packets": { "type": "integer", "minimum": 0, "description": "Of a complete scan: how many packets it read." },
