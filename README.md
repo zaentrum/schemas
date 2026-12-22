@@ -927,27 +927,51 @@ migrates automatically. Every change is listed here; regenerate the examples aft
 
   **The scan.** The plan's `scan` reads every packet of the picture, none decoded, from the file's first to its
   last - those before the first keyframe and those an MP4's edit list hides among them -, and searches it for the
-  caption signatures of its codec: A53 in a T.35 message for H.264, HEVC and AV1, user data for MPEG-1 and MPEG-2.
-  A record's picture keeps what it said as `captionScan`, a deletion's read as `captionsRead.scan`: `{form, codec,
-  complete, packets, span, captions}`. `captions: true` is enough however far it came. It tells none only where it
-  is of the plan's form, read the codec the stored probe gives the picture, one whose signature the plan knows,
-  ended without an error, a line on stderr or a bound hit, on a file unchanged under it, and its packets and its
-  span cover the plan's within its tolerance (`scan_tells_none`). `captionSignature` says the same in one word:
-  `true`, `false` of a complete scan alone, absent otherwise.
+  caption signatures of its codec. For MPEG-1 and MPEG-2 those are user data: A53, DVD, SCTE-20 and Dish Network's,
+  every form a release of ffmpeg's decoder reads, ReplayTV's two, Divicom's, DirecTV's and a GXF file's line 21
+  packets. For H.264, HEVC and AV1 they are A53 in a T.35 message, and for H.264 and HEVC DirecTV's message at its
+  place in an SEI. A signature is hex, `..` a byte of any value.
+
+  A record's picture keeps what the scan said as `captionScan`, a deletion's read as `captionsRead.scan`: `{form,
+  codec, complete, packets, span, captions, sizeBytes, qh1}`. `captions: true` is enough however far it came. It
+  tells none only where it is complete - it ended without an error, a line on stderr or a bound hit, on a file
+  unchanged under it -, of the plan's form and with no key it doesn't know, and (`scan_tells_none`):
+  - `sizeBytes` and `qh1`, taken from the open file it read, never from its path, are both the source record's: a
+    scan speaks for the file it read and for no other;
+  - its codec is the one the stored probe gives the picture, and the plan knows its signatures;
+  - its packets are as many as the container says it holds pictures, where it says so, and they and its span cover
+    the plan's within its tolerance.
+
+  `captionSignature` says the same in one word: `true`, `false` of a complete scan alone, absent otherwise.
+
+  **What no scan sees**, and no "none" speaks of: a T.35 message of another country, provider or identifier than the
+  plan's, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type, an unregistered one among
+  them; MPEG user data that begins otherwise than the plan's; captions in the picture itself, line 21 in its first
+  lines or burnt in; what a container keeps beside a packet, as a Matroska block's additions; a part of the file its
+  demuxer does not hand on, as a second file joined to an MP4; an encrypted stream. The plan names them too
+  (`scan.words.notSeen`).
 
   **What is known.** A window, a scan or a caption stream that shows captions says them, as before; and windows
   still say what they say of fields. None is known only where the windows, or the whole decoded read, tell none
   by the plan AND a scan of every packet tells none, of a file on the closed lists (`read_tells_none`). A read
-  without `captionScan` or `scan` is one of windows alone: a sample, not known.
+  without `captionScan` or `scan` is one of windows alone: a sample, not known. A deletion's read that was made and
+  does not say none clearly - its windows failed, its scan was cut short or is not of this file - takes "known" away,
+  whatever the record and every other read say; and so does such a scan the record keeps.
 
   **When.** The scan reads every byte of an original, so it is asked for only when its deletion is considered,
   never for every analysis. Its bounds are its own: one thread, 1280 MiB, two hours of CPU, 120 s without a byte
   and six hours at most; one that is hit means not known.
 
   **The gate** keeps an original whose captions are not known, in all three copies: windows alone, whatever
-  the record's essence says; a scan cut short, of too few packets, off the span, of another form or codec, or that
-  can't be read; a codec without a signature. A deletion's read with such a scan stands for the one its record
-  lacks, where that record's own windows tell none and it is the version's only source.
+  the record's essence says; a scan cut short, of too few packets, off the span, of another file, form or codec, or
+  that can't be read; a codec without a signature. A deletion's read with such a scan stands for the one its record
+  lacks, where that record's own windows tell none and it is the version's only source. Any field that says there are
+  closed captions keeps the original, whatever the rest says: `closedCaptions` of any stream or essence of the
+  record, the probe's `closed_captions`, a stream marked captions, caption side data, a package of the title
+  (`captions_said`). A probe that is of another file than its record - by `format.size`, by its container, by its
+  bytes against `probe.sha256` - lets nothing go (`probe_of_another`). A count is a whole number to 2^63 - 1, and one
+  above it is not stated; a record, a probe, a package or a read of a shape no writer gives keeps the original, and
+  ends none of the tools: the rebuild makes no row of an item whose record can't be read, and says it lost both keys.
 
   **Records that exist** stay valid as they are. One whose essence knows its picture has no captions by windows
   alone, or by an HEVC picture's `captionSignature: false`, is a note to the validator, and its original is kept
