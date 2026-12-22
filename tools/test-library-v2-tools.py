@@ -1241,9 +1241,10 @@ def whole_title(rec, of_probe=None, of_manifest=None):
                 "renditions": {
                     "video": [{"id": "v0", "dir": "hls/v0", "codec": "hev1.1.6.L120.B0", "width": 1920, "height": 800,
                                "bitrateBps": 8000000, "hdr": False, "frameRate": "25/1", "segments": 167, "targetDuration": 6,
-                               "videoRange": "SDR", "encoder": "hevc_nvenc", "sourceStreamIndex": 0}],
+                               "videoRange": "SDR", "encoder": "hevc_nvenc", "sourceStreamIndex": 0, "durationMs": 1000000}],
                     "audio": [{"id": "a0", "dir": "hls/a0", "codec": "mp4a.40.2", "language": "eng", "default": True, "channels": 2,
-                               "bitrateBps": 192000, "segments": 167, "sourceStreamIndex": 1, "sourceChannels": 2}]},
+                               "bitrateBps": 192000, "segments": 167, "sourceStreamIndex": 1, "sourceChannels": 2,
+                               "durationMs": 1000000}]},
                 "subtitles": [{"id": "sub0", "path": "subs/0.vtt", "language": "eng", "sourceStreamIndex": 2}]}
     if of_probe:
         of_probe(probe)
@@ -3261,7 +3262,7 @@ def test_essence_computed(t):
     t.eq("a package that carries everything of an original read whole lets it go: the gate names nothing; the same in all "
          "three copies", [m.version_gate([source], package, None, [package], [probe], [[]]) for m in readers], [{}] * len(readers))
     t.eq("the keys no deletion accepts", [sorted(m.NEVER_ACCEPTED) for m in readers],
-         [["closedCaptions", "interlaced", "package", "records"]] * len(readers))
+         [["closedCaptions", "duration", "interlaced", "package", "records"]] * len(readers))
     sound = lambda i, language: {"index": i, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": 2,
                                  "disposition": {}, "tags": {"language": language}}
     japanese = whole_title(rec, lambda p: p["streams"].append(sound(3, "jpn")))
@@ -3293,7 +3294,7 @@ def test_essence_computed(t):
          [dict.fromkeys(of_source, True)] * len(readers))
     t.eq("and what its streams or its probe say was there and its essence doesn't is lost by its name",
          [gate_of(m, *of_source["an essence without a language its streams have"], package) for m in readers],
-         [["audioLanguages:ja", "records"]] * len(readers))
+         [["audioLanguages:ja", "audioTrack:3", "records"]] * len(readers))
     of_package = {
         "no sound, its essence English": lambda k: k["renditions"].update(audio=[]),
         "fonts it lists none of": lambda k: k["essence"].update(fonts=True),
@@ -3310,7 +3311,8 @@ def test_essence_computed(t):
     t.eq("and what they don't carry is lost by its name, whatever the essence says",
          [[gate_of(m, source, probe, changed(package, of_package[n])) for n in ("no sound, its essence English", "subtitles it lists none of")]
           for m in readers],
-         [[["audioLanguages:en", "maxAudioChannels", "records"], ["records", "subtitleLanguages:en", "subtitleTracks"]]] * len(readers))
+         [[["audioLanguages:en", "audioTrack:1", "maxAudioChannels", "records"],
+           ["records", "subtitleLanguages:en", "subtitleTrack:2", "subtitleTracks"]]] * len(readers))
     raw = json.dumps(package).encode()
     good, sums = "sha256:" + hashlib.sha256(raw).hexdigest(), package["checksums"]["sha256"]
     stands = {
@@ -3348,6 +3350,134 @@ def test_essence_computed(t):
          [[sorted(m.deletion_gate([dict(source["essence"], **{k: v})], package["essence"], {})) for k, v in (
              [(k, None) for k in lists] + [("subtitleTracks", "1"), ("maxAudioChannels", None)])] for m in readers],
          [[[f"{k}:unreadable"] for k in lists] + [["subtitleTracks"], ["maxAudioChannels"]]] * len(readers))
+
+
+def test_compared_one_by_one(t):
+    """Length, frame rate, width, range and every stream by itself: what the package has less of is named, what either side
+    doesn't say is lost, and a package that carries all of it lets the original go."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+
+    def lost(of_probe=None, of_manifest=None, of_record=None):
+        """What every copy of the gate names of a title written by the record logic, its package record changed after."""
+        source, probe, package = whole_title(rec, of_probe, of_manifest)
+        if of_record:
+            of_record(package)
+        said = [gate_of(m, source, probe, package) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+
+    film, top = lambda **kw: (lambda p: p["streams"][0].update(**kw)), lambda **kw: (lambda m: m["renditions"]["video"][0].update(**kw))
+    first = lambda **kw: (lambda k: k["renditions"]["audio"][0].update(**kw))
+    without = lambda kind, key: (lambda k: k["renditions"][kind][0].pop(key))
+    t.eq("a package that is as long, as fast, as wide, of the same range and with every track lets its original go",
+         lost(), [])
+    lengths = {
+        "half the length": lambda k: k.update(durationMs=500000), "no length": lambda k: k.update(durationMs=0),
+        "a length as a text": lambda k: k.update(durationMs="1000000"), "twice the length": lambda k: k.update(durationMs=2000000),
+        "a second short": lambda k: k.update(durationMs=999000), "a picture that ends halfway": lambda k: top(durationMs=500000)(k),
+        "a picture that says no end": without("video", "durationMs"), "one of no segment": lambda k: top(segments=0)(k),
+        "a sound that ends halfway": first(durationMs=500000), "a sound that says no end": without("audio", "durationMs"),
+        "one of no segment, as a sound": first(segments=0), "an end that is true": first(durationMs=True),
+        "a picture a second longer": lambda k: top(durationMs=1001000)(k)}
+    t.eq("a package that is not as long as its original, or doesn't say so - the whole, its picture, a sound -, keeps it: duration",
+         {n: lost(of_record=c) for n, c in lengths.items()}, dict.fromkeys(lengths, ["duration"]))
+    t.eq("but for a frame and half a second either way",
+         [lost(of_record=lambda k, n=n: (k.update(durationMs=n), top(durationMs=n)(k), first(durationMs=n)(k))) for n in (999460, 1000540, 999459, 1000541)],
+         [[], [], ["duration"], ["duration"]])
+    t.eq("a sound longer than the picture is held to its own end, one the probe gives by its DURATION tag too",
+         [lost(lambda p: (p["format"].update(duration="1010.0"), p["streams"][0].update(duration="1000.0"), p["streams"][1].update(more)),
+               of_record=lambda k: (k.update(durationMs=n), first(durationMs=n)(k)))
+          for more in ({"duration": "1010.0"}, {"tags": {"language": "eng", "DURATION": "00:16:50.000000000"}}, {}) for n in (1000000, 1010000)],
+         [["duration"], []] * 3)
+    pictures = {
+        "50 a second packaged at 25": (film(avg_frame_rate="50/1", r_frame_rate="50/1"), None, "frameRate"),
+        "a rate it doesn't say": (None, top(frameRate=""), "frameRate"), "a rate that is no number": (None, top(frameRate="fast"), "frameRate"),
+        "640 wide packaged at 320": (film(width=640), top(width=320), "maxVideoWidth"),
+        "a wide picture of narrow samples": (film(width=720, sample_aspect_ratio="64:45"), top(width=720), "maxVideoWidth"),
+        "samples of no ratio": (film(sample_aspect_ratio="wide"), None, "maxVideoWidth"),
+        "PQ packaged as SDR": (film(color_transfer="smpte2084"), None, "videoRange"),
+        "HLG packaged as SDR": (film(color_transfer="arib-std-b67"), None, "videoRange"),
+        "HLG packaged as PQ": (film(color_transfer="arib-std-b67"), top(videoRange="PQ"), "videoRange"),
+        "a transfer no one knows": (film(color_transfer="gamma31"), None, "videoRange"),
+        "none given, of a wide gamut": (lambda p: (p["streams"][0].pop("color_transfer"), film(color_primaries="bt2020")(p)), None, "videoRange"),
+        "a range it doesn't say": (None, lambda m: m["renditions"]["video"][0].pop("videoRange"), "videoRange")}
+
+    def of_picture(of_probe, of_manifest):
+        # the scans are of 25 frames a second, so another rate has no proof: the gate's own two keys are left out
+        return [k for k in lost(of_probe, of_manifest) if k not in rec.CARRIED_KEYS]
+    t.eq("each of the rate, the width as shown and the range is a loss of its own",
+         {n: of_picture(p, m) for n, (p, m, _) in pictures.items()}, {n: [k] for n, (_, _, k) in pictures.items()})
+    alike = {
+        "23.976 beside 24000/1001": (film(avg_frame_rate="24000/1001"), top(frameRate="23.976")), "a higher rate": (None, top(frameRate="50/1")),
+        "2 px narrower": (None, top(width=1918)), "wide samples kept": (film(width=720, sample_aspect_ratio="64:45"), top(width=720, sampleAspectRatio="64:45")),
+        "wide samples made square": (film(width=720, sample_aspect_ratio="64:45"), top(width=1024)),
+        "HLG kept": (film(color_transfer="arib-std-b67"), top(videoRange="HLG")),
+        "no transfer given": (lambda p: p["streams"][0].pop("color_transfer"), None)}
+    t.eq("and none is where they are the same within rounding", {n: of_picture(p, m) for n, (p, m) in alike.items()}, dict.fromkeys(alike, []))
+    sound = lambda i, language, channels=2: {"index": i, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": channels,
+                                             "disposition": {}, "tags": {"language": language} if language else {}}
+    text = lambda i, language, codec="subrip": {"index": i, "codec_type": "subtitle", "codec_name": codec, "disposition": {},
+                                                "tags": {"language": language} if language else {}}
+    add = lambda *streams: (lambda p: p["streams"].extend(streams))
+    rendition = lambda i, language, channels=2: {"id": f"a{i}", "dir": f"hls/a{i}", "codec": "mp4a.40.2", "language": language, "channels": channels,
+                                                 "bitrateBps": 1, "segments": 167, "sourceStreamIndex": i, "durationMs": 1000000}
+    sounds = lambda *more: (lambda m: m["renditions"]["audio"].extend(more))
+    subs = lambda *more: (lambda m: m["subtitles"].extend({"id": f"s{n}", "path": f"subs/s{n}.vtt", **x} for n, x in enumerate(more)))
+    tracks = {
+        "a second English mix": (add(sound(3, "eng")), None, ["audioTrack:3"]),
+        "a track without a language beside one with it": (add(sound(3, None)), None, ["audioTrack:3"]),
+        "two of three tracks marked und": (add(sound(3, "und"), sound(4, "und"), sound(5, "und")), sounds(rendition(3, "und")),
+                                           ["audioTrack:4", "audioTrack:5"]),
+        "a rendition of another language for it": (add(sound(3, "ger")), sounds(rendition(3, "eng"), rendition(9, "ger")), ["audioTrack:3"]),
+        "a rendition that names no stream": (add(sound(3, "eng")), sounds({k: v for k, v in rendition(3, "eng").items() if k != "sourceStreamIndex"}), ["audioTrack:3"]),
+        "a second 5.1 mix in stereo, the first kept": (lambda p: (add(sound(3, "eng", 6))(p), p["streams"][1].update(channels=6)),
+                                                       lambda m: (sounds(rendition(3, "eng"))(m), m["renditions"]["audio"][0].update(channels=6)), ["audioChannels:3"]),
+        "the second English subtitle, a made one counted": (add(text(3, "eng")), subs({"language": "eng"}), ["subtitleTrack:3"]),
+        "a picture subtitle, a text for it": (add(text(3, "eng", "hdmv_pgs_subtitle")), subs({"language": "eng", "sourceStreamIndex": 3}),
+                                              ["imageSubtitles", "subtitleTrack:3"]),
+        "a text subtitle of another language for it": (add(text(3, "ger")), subs({"language": "eng", "sourceStreamIndex": 3}, {"language": "ger"}), ["subtitleTrack:3"]),
+        "a cover": (add({"index": 3, "codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}, "width": 100, "height": 100,
+                         "pix_fmt": "yuvj420p", "tags": {"filename": "cover.jpg", "mimetype": "image/jpeg"}}), None, ["attachment:3"]),
+        "a text attachment": (add({"index": 3, "codec_type": "attachment", "tags": {"filename": "read.txt", "mimetype": "text/plain"}}), None, ["attachment:3"])}
+    t.eq("every stream is compared by itself, by the index a rendition names: a sound, its channels, a subtitle in its own "
+         "form, a cover and an attachment that is no font are each lost by their own name",
+         {n: lost(p, m) for n, (p, m, _) in tracks.items()}, {n: want for n, (_, _, want) in tracks.items()})
+    package = whole_title(rec, add(text(3, "eng")), subs({"language": "eng", "sourceStreamIndex": 3}))
+    package[2]["subtitles"][1]["fromSidecar"] = "sources/x/subtitle-1.en.srt"
+    t.eq("a subtitle made from a file beside the original stands for no stream of it, whatever index it gives",
+         [gate_of(m, *package) for m in readers], [["subtitleTrack:3"]] * len(readers))
+    t.eq("and with a rendition each, in its language and form, all go",
+         lost(add(sound(3, "eng"), sound(4, None), text(5, "ger"), text(6, "eng", "hdmv_pgs_subtitle")),
+              lambda m: (sounds(rendition(3, "eng"), rendition(4, "und"))(m), subs(
+                  {"language": "ger", "sourceStreamIndex": 5}, {"language": "eng", "sourceStreamIndex": 6, "format": "pgs"})(m))), [])
+    # an MP4 is read to the end of its movie alone: its record says that the file ends there
+    box = lambda kind, body=b"", size=None: (8 + len(body) if size is None else size).to_bytes(4, "big") + kind + body
+    movie = box(b"ftyp", b"isom") + box(b"moov", b"x" * 40) + box(b"mdat", b"y" * 100)
+    large = box(b"ftyp") + box(b"moov") + (1).to_bytes(4, "big") + b"mdat" + (16 + 5).to_bytes(8, "big") + b"z" * 5
+    files = {"one movie": (movie, len(movie)), "fragments after it": (movie + box(b"moof") + box(b"mdat", b"1"), len(movie) + 17),
+             "a box of a 64-bit length": (large, len(large)), "a second one joined to it": (movie * 2, len(movie)),
+             "one without a ftyp": (movie + movie[12:], len(movie)), "zeros after it": (movie + b"\0" * 64, len(movie)),
+             "words after it": (movie + b"more of it, no box", len(movie)), "a last box without a length": (movie + box(b"mdat", b"1", 0), len(movie)),
+             "one cut short": (movie[:-1], len(movie) - 108), "no movie": (b"\x1aE\xdf\xa3" + b"\0" * 60, None), "nothing": (b"", None)}
+    with tempfile.TemporaryDirectory() as tmp:
+        ends = {}
+        for n, (data, _) in files.items():
+            path = os.path.join(tmp, "x.mp4")
+            with open(path, "wb") as f:
+                f.write(data)
+            ends[n] = rec.movie_end(path)
+    t.eq("where the boxes of an MP4's one movie end (movie_end): a second movie, bytes that are no box and a box that gives no "
+         "length or passes the end are past it", ends, {n: want for n, (_, want) in files.items()})
+    source, probe, package = whole_title(rec, lambda p: p["format"].update(format_name="mov,mp4,m4a,3gp,3g2,mj2"))
+    size, both = ORIGINAL["sizeBytes"], ["closedCaptions", "interlaced"]
+    of_end = lambda **kw: changed(source, lambda s: s["container"].update(**kw))
+    t.eq("so an MP4 goes only where its record says that its movie ends where the file does",
+         [[gate_of(m, s, probe, package) for s in (source, of_end(endsAt=size), of_end(endsAt=size - 1), of_end(endsAt=str(size)), of_end(endsAt=None))]
+          for m in readers], [[both, [], both, both, both]] * len(readers))
+    record = lambda name, **kw: rec.source_record("5b0e4f0e-8d0b-5a53-9a4e-7f3f0d3a1c11", "o.mp4", 9, taken_at="2026-12-23T08:00:00Z", taken_by="t", library_path="o.mp4",
+                                                  qh1="x", probe=dict(probe, format=dict(probe["format"], format_name=name)), **kw)[0]["container"].get("endsAt", "none")
+    t.eq("which the record logic writes where it is told, of an MP4 alone",
+         [record(rec.CHAPTER_CONTAINER, ends_at=9), record(rec.CHAPTER_CONTAINER), record("matroska,webm", ends_at=9)], [9, "none", "none"])
 
 
 def test_gate_film_and_counts(t):
@@ -9254,6 +9384,7 @@ def main():
                         ("a signature beside a scan", test_signature_beside_a_scan),
                         ("a probe of another file", test_another_probe),
                         ("the essence is computed, not taken", test_essence_computed),
+                        ("what a package has less of, one by one", test_compared_one_by_one),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

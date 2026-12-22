@@ -301,6 +301,29 @@ def qh1_of(f):
     return "sha256:" + h.hexdigest()
 
 
+def movie_end(p):
+    """Where the boxes of the one movie of the MP4 at p end, in bytes from its start: its size where the file is that
+    movie alone. A second ftyp or moov starts another, which no reader of the first sees; a box that is none (a type that
+    is no printable text), gives no length, or ends past the file ends the walk before it. None where the file has no moov."""
+    size, at, seen = os.path.getsize(p), 0, set()
+    with open(p, "rb") as f:
+        while at + 8 <= size:
+            f.seek(at)
+            head = f.read(16)
+            length, kind = int.from_bytes(head[:4], "big"), head[4:8]
+            if length == 1:
+                length = int.from_bytes(head[8:16], "big") if len(head) == 16 else 0
+                least = 16
+            else:
+                least = 8
+            if not all(32 <= c < 127 or c == 0xa9 for c in kind) or not least <= length <= size - at \
+                    or kind in (b"ftyp", b"moov") and kind in seen:
+                break
+            seen.add(kind)
+            at += length
+    return at if b"moov" in seen else None
+
+
 def ts(v):
     """RFC 3339 with an upper-case T and Z, or None."""
     if not v:
@@ -2395,6 +2418,20 @@ def windows_of_another(record):
     return None
 
 
+def bytes_beyond(record):
+    """Why a source record's file may hold more than its probe and its scans saw, or None: in an MP4 (CHAPTER_CONTAINER)
+    nothing reads past the movie its boxes make, so a second one joined to it is seen by nobody; its record has to say
+    that the boxes of its one movie end where the file does (container.endsAt, movie_end). Of every other container on
+    the list a read of the packets goes on into what was joined, and counts more than the picture is long."""
+    record = gate_dict(record)
+    container = gate_dict(record.get("container"))
+    if container.get("format") != CHAPTER_CONTAINER:
+        return None
+    end, size = gate_count(container.get("endsAt")), gate_count(gate_dict(record.get("file")).get("sizeBytes"))
+    return None if end is not None and end == size else \
+        "it is an MP4, and its record does not say that its one movie ends where the file does"
+
+
 def frames_proven(pkg, plan):
     """Whether the package record pkg proves that the picture of an original has no fields, over the plan's span of the
     original (plan_of) and its file: its scan says so (scan_holds: found and done, a read-through of the whole title,
@@ -2422,10 +2459,11 @@ def frames_proven(pkg, plan):
 
 def held_since(sources, packages=(), probes=()):
     """What holds an original since 2026-12-23 alone ({key: why}), beside what gate_holds held it for before: a probe
-    (probe_of_another), or caption windows (windows_of_another), of another file than its record, for both keys;
-    a field anywhere that says there are closed captions (captions_said); and, for interlaced, a scan of any package of
-    the title that found progressive and says otherwise itself (scan_against), and that no package of the title proves
-    the picture of each source to have no fields (frames_proven), windows being samples."""
+    (probe_of_another), or caption windows (windows_of_another), of another file than its record, and an MP4 that may
+    hold more than its movie (bytes_beyond), for both keys; a field anywhere that says there are closed captions
+    (captions_said); and, for interlaced, a scan of any package of the title that found progressive and says otherwise
+    itself (scan_against), and that no package of the title proves the picture of each source to have no fields
+    (frames_proven), windows being samples."""
     out = {}
     probes = list(probes)
     why = next(filter(None, map(scan_against, packages)), None)
@@ -2433,7 +2471,7 @@ def held_since(sources, packages=(), probes=()):
         out["interlaced"] = why
     for i, s in enumerate(sources):
         probe = probes[i] if i < len(probes) else None
-        why = probe_of_another(s, probe) or windows_of_another(s)
+        why = probe_of_another(s, probe) or windows_of_another(s) or bytes_beyond(s)
         if why:
             out.setdefault("closedCaptions", why)
             out.setdefault("interlaced", why)
@@ -2867,9 +2905,9 @@ def package_essence(man, source=None, streams=None):
 
 # The keys of the gate no person's answer lets an original go by: its closed captions and its fields (ADR-0015), and what
 # is not known because the records can't be held to each other (records), or the package is not there to stand for it
-# (package). Every other key is a loss a person may accept by its name.
+# (package) or not known to be as long (duration). Every other key is a loss a person may accept by its name.
 CARRIED_KEYS = ("closedCaptions", "interlaced")
-NEVER_ACCEPTED = (*CARRIED_KEYS, "package", "records")
+NEVER_ACCEPTED = (*CARRIED_KEYS, "package", "records", "duration")
 
 
 def essence_against(stated, computed, skip=()):
@@ -2923,6 +2961,175 @@ def package_standing(package, marker, record_sha, sums_sha):
     return None
 
 
+# The range a picture's light is coded in, by ffprobe's color_transfer: the VIDEO-RANGE of a rendition of the same. Any
+# other word is of no range known here; none at all, or unknown, is SDR but of a wide-gamut or a Dolby Vision picture.
+PQ_TRANSFERS = ("smpte2084",)
+HLG_TRANSFERS = ("arib-std-b67",)
+SDR_TRANSFERS = ("bt709", "smpte170m", "smpte240m", "bt470m", "bt470bg", "bt1361e", "iec61966-2-1", "iec61966-2-4",
+                 "bt2020-10", "bt2020-12")
+# How far a width may lie under the original's and be the same: an encoder rounds a side to an even number.
+WIDTH_SLACK = 2
+
+
+def video_range(film):
+    """PQ, HLG or SDR, the range of a probe's picture stream, None where its probe doesn't tell."""
+    transfer = film.get("color_transfer")
+    for name, words in (("PQ", PQ_TRANSFERS), ("HLG", HLG_TRANSFERS), ("SDR", SDR_TRANSFERS)):
+        if transfer in words:
+            return name
+    plain = transfer in (None, "unknown") and film.get("color_primaries") != "bt2020" \
+        and not any("DOVI" in kind for kind, _ in side_data(film))
+    return "SDR" if plain else None
+
+
+def shown_width(width, ratio):
+    """The width a picture is shown at, its samples as wide as ratio says ('64:45'; none or 0:1: as wide as high), or None
+    where either can't be read."""
+    width = gate_count(width)
+    if width is None or ratio in (None, "0:1", "N/A"):
+        return width
+    m = re.fullmatch(r"([0-9]{1,9}):([0-9]{1,9})", ratio) if isinstance(ratio, str) else None
+    return width * int(m.group(1)) / int(m.group(2)) if m and int(m.group(1)) and int(m.group(2)) else None
+
+
+def rate_of(value):
+    """Frames a second as a package gives them, a ratio ('24000/1001') or a decimal ('23.976'), None for neither."""
+    step = frame_step_of({"avg_frame_rate": value})
+    if step is not None:
+        return 1 / step
+    return float(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,9})?", value) and float(value) > 0 else None
+
+
+def sound_length(st, plan):
+    """How far after the start of the picture (plan's) a sound of a probe ends, in seconds, or None where the probe says
+    nothing of its own length: its start and duration, else the DURATION tag Matroska gives it (h:mm:ss), which counts
+    from the start of the file and is taken whole."""
+    length = gate_seconds(st.get("duration"))
+    if length is not None and length > 0:
+        start = gate_seconds(st.get("start_time"))
+        return (plan["start"] if start is None else start) + length - plan["start"]
+    ends = []
+    for k, v in gate_dict(st.get("tags")).items():
+        if str(k).lower().startswith("duration"):
+            m = re.fullmatch(r"([0-9]{1,6}):([0-9]{2}):([0-9]{2}(?:\.[0-9]{1,12})?)", v) if isinstance(v, str) else None
+            if m:
+                ends.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)))
+    return max(ends, default=None)
+
+
+def lengths_of(record, probe):
+    """(picture, {index of a sound: its length}, file, tolerance) of an original in seconds: the plan's span of its
+    picture, each of its sounds (sound_length; one the probe gives no length is as long as the file), the longest of
+    those and what the container says, and how far a package may be off (caption_tolerance). None without a plan."""
+    plan = plan_of(probe, gate_dict(gate_dict(record).get("container")).get("durationMs"), gate_dict(record).get("file"))
+    if plan is None:
+        return None
+    picture = plan["end"] - plan["start"]
+    whole = max(picture, gate_seconds(gate_dict(probe.get("format")).get("duration")) or 0)
+    sounds = {gate_count(st.get("index")): sound_length(st, plan) for st in gate_list(probe.get("streams"))
+              if isinstance(st, dict) and st.get("codec_type") == "audio"}
+    sounds = {i: whole if n is None else n for i, n in sounds.items()}
+    return picture, sounds, max([whole, *sounds.values()]), caption_tolerance(plan)
+
+
+def rendition_lasts(rendition, least, most, slack):
+    """Whether a rendition of a package has segments, and its last ends (durationMs) from least to most seconds after its
+    start, within slack."""
+    ends = gate_number(rendition.get("durationMs"))
+    return ends is not None and (gate_count(rendition.get("segments")) or 0) > 0 and least - slack <= ends / 1000 <= most + slack
+
+
+def length_lost(records, probes, package):
+    """Why the package of a version isn't as long as its originals, or None: the length it states, the end of its top video
+    rendition's last segment, and of every rendition of a sound of theirs, are the originals' own (lengths_of), of
+    several the sum of them, within the tolerance of each. A length that is missing, 0 or can't be read is not."""
+    of = [lengths_of(r, p) for r, p in zip(records, probes)]
+    if not of or None in of:
+        return "how long the original is can't be told"
+    picture, whole, slack = (sum(x[i] for x in of) for i in (0, 2, 3))
+    length = gate_number(package.get("durationMs"))
+    if length is None or not picture - slack <= length / 1000 <= whole + slack \
+            or length / 1000 < max([picture, *(sum(x[1].get(i, 0) for x in of) for i in of[0][1])]) - slack:
+        return f"the package says it is {package.get('durationMs')!r} ms long, the original is {whole:.3f} s"
+    ren = gate_dict(package.get("renditions"))
+    top = gate_dict(next(iter(gate_list(ren.get("video"))), None))
+    if not rendition_lasts(top, picture, whole, slack):
+        return f"its top video rendition does not say that it lasts to the end ({top.get('durationMs')!r} ms)"
+    for a in map(gate_dict, gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))):
+        i = gate_count(a.get("sourceStreamIndex"))
+        least = sum(x[1].get(i, 0) for x in of)
+        if least and not rendition_lasts(a, least, whole, slack):
+            return f"its rendition of sound {i} does not say that it lasts to the end ({a.get('durationMs')!r} ms)"
+    return None
+
+
+def tracks_lost(probe, package):
+    """The streams of an original its package has none of, {key: why}, each by its index in the probe. A sound or a
+    subtitle needs a rendition that names it (sourceStreamIndex), in its language where it has one, a sound with as many
+    channels, a subtitle of pictures as pictures and one of text as text; a subtitle made from a file beside the
+    original, or attached, stands for no stream. An attachment that is no font, a cover, and a stream of data but an
+    MP4's chapter track have no place in a package."""
+    out, ren = {}, gate_dict(package.get("renditions"))
+    sounds = [gate_dict(x) for x in gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))]
+    subs = [x for x in map(gate_dict, gate_list(package.get("subtitles"))) if "fromSidecar" not in x]
+    word = lambda x: lang(x.get("language"))[0]  # noqa: E731
+    for st in map(gate_dict, gate_list(gate_dict(probe).get("streams"))):
+        i, kind, codec = gate_count(st.get("index")), st.get("codec_type"), st.get("codec_name")
+        told = lang(gate_dict(st.get("tags")).get("language"))[0]
+        of = [x for x in (sounds if kind == "audio" else subs) if i is not None and gate_count(x.get("sourceStreamIndex")) == i]
+        same = [x for x in of if told in (None, "und") or word(x) == told]
+        if kind == "audio":
+            most, had = most_channels(same), gate_digits(st.get("channels"))
+            if not same:
+                out[f"audioTrack:{i}"] = f"no rendition is of sound {i} ({codec}, {told})"
+            elif not had or most is None or most < had:
+                out[f"audioChannels:{i}"] = f"sound {i} has {had or 'an untold number of'} channels, its renditions {most} at most"
+        elif kind == "subtitle":
+            pictures = subtitle_form(codec) == "image"
+            if not any((x.get("format") in IMAGE_FORMATS) == pictures and isinstance(x.get("format"), str) for x in same):
+                out[f"subtitleTrack:{i}"] = f"no subtitle is of stream {i} ({codec}, {told}), as {'pictures' if pictures else 'text'}"
+        elif kind == "attachment" and not probe_facts(st)["font"] or kind == "video" and attached_picture(st):
+            out[f"attachment:{i}"] = f"attachment {i} ({codec}) is no font, and in no package"
+        elif kind not in ("video", "attachment") and not chapter_track(st, probe):
+            out[f"dataStream:{i}"] = f"stream {i} ({kind}, {codec}) is in no package"
+    return out
+
+
+def picture_lost(probe, package):
+    """What the top video rendition of a package has less of than the original's picture, {key: why}: its frame rate
+    (frameRate), its width as shown (maxVideoWidth) and its range (videoRange). What either doesn't say is lost."""
+    film, out = film_of(probe), {}
+    if film is None:
+        return out
+    top = gate_dict(next(iter(gate_list(gate_dict(package.get("renditions")).get("video"))), None))
+    step, rate = frame_step_of(film), rate_of(top.get("frameRate"))
+    if step is None or rate is None or rate * step < 1 - RATE_SLACK:
+        out["frameRate"] = f"the original has {film.get('avg_frame_rate')} frames a second, its package {top.get('frameRate')!r}"
+    had, has = shown_width(film.get("width"), film.get("sample_aspect_ratio")), shown_width(top.get("width"), top.get("sampleAspectRatio"))
+    if had is None or has is None or has + WIDTH_SLACK < had:
+        out["maxVideoWidth"] = f"the original is shown {had} wide, its package {has}"
+    if video_range(film) is None or top.get("videoRange") != video_range(film):
+        out["videoRange"] = f"the original's range is {video_range(film) or 'not told'}, its package's {top.get('videoRange') or 'not told'}"
+    return out
+
+
+def compared(records, probes, package):
+    """What a version's package has less of than its originals beyond what the essences say, {key: why}: the length
+    (duration, which no deletion accepts), the picture (picture_lost) and each stream by itself (tracks_lost). records
+    are the source records, probes the kept probe of each. Not compared, and so not named: how good the picture and
+    the sound are, a bitrate or a codec, the colours but for their range and depth, a title or a flag of a track, and
+    what lies in a stream and no probe tells. Nothing without a package: package holds then."""
+    if not isinstance(package, dict):
+        return {}
+    out, why = {}, length_lost(records, probes, package)
+    if why:
+        out["duration"] = why
+    for probe in probes:
+        for k, reason in {**picture_lost(probe, package), **tracks_lost(probe, package)}.items():
+            out.setdefault(k, reason)
+    return out
+
+
 def version_gate(sources, package, standing, packages=(), probes=(), reads=()):
     """What deleting the originals of a version costs, {key: why; None where the key says it itself}: the whole gate, which
     every reader asks, and which computes both sides itself. sources are the source records of the version, one for
@@ -2933,9 +3140,11 @@ def version_gate(sources, package, standing, packages=(), probes=(), reads=()):
 
     What the originals carry is made of their records' streams and their probes (source_essence), as the reads tell it
     (essence_as_read), and what the package carries of its renditions, subtitles and fonts (package_essence): what is
-    stated is only held to that. The losses are deletion_gate's. NEVER_ACCEPTED are the keys no person's answer lets an
-    original go by: gate_holds' two; records, where a record is not its probe's, or a stated essence is not what its
-    record says (source_against, package_against); package, where the package does not stand (package_standing)."""
+    stated is only held to that. The losses are deletion_gate's, and those of a closer look at the length, the picture and
+    each stream (compared). NEVER_ACCEPTED are the keys no person's answer lets an original go by: gate_holds' two;
+    records, where a record is not its probe's, or a stated essence is not what its record says (source_against,
+    package_against); package, where the package does not stand (package_standing); duration, where it is not known to
+    be as long as the original (length_lost)."""
     sources, probes, reads = list(sources), list(probes), [gate_list(of) for of in reads]
     probes += [None] * (len(sources) - len(probes))
     reads += [[] for _ in range(len(sources) - len(reads))]
@@ -2956,6 +3165,8 @@ def version_gate(sources, package, standing, packages=(), probes=(), reads=()):
         why = package_against(package, alone, streams)
         if why:
             held.setdefault("records", why)
+    for k, why in compared(sources, probes, package).items():
+        held.setdefault(k, why)
     said = {"closedCaptions": "its closed captions are carried" if any(e.get("closedCaptions") is True for e in essences)
             else "its closed captions are not known", "interlaced": "it is marked as fields"}
     return {k: held.get(k) or said.get(k) for k in deletion_gate(essences, package_essence(package, alone, streams), held)}
@@ -3187,9 +3398,12 @@ def sidecar_entry(source_id, n, path, arrival_name, language=None, forced=False)
 
 def source_record(source_id, name, size_bytes, *, taken_at, taken_by, library_path, qh1=None, mtime=None,
                   probe=None, probe_version=None, sidecars=(), note=None, covers=(), heads=None,
-                  captions=None, signature=None):
+                  captions=None, signature=None, ends_at=None):
     """sources/<sourceId>/source.json for one original, and the bytes of the ffprobe.json written
     beside it (None without a probe). Returns (record, probe bytes).
+
+    ends_at is where the one movie of an MP4 ends (movie_end), which its record's container keeps (endsAt); without it
+    the deletion gate keeps the original (bytes_beyond). Of any other container it is not kept.
 
     name is the name the original arrived under, and library_path where it sat, relative to the
     arrivals it came through: the record reads what they claim — its labels, its numbering — and
@@ -3240,6 +3454,8 @@ def source_record(source_id, name, size_bytes, *, taken_at, taken_by, library_pa
     raw = None
     if probe:
         facts = probed(probe, heads, captions, signature, file)
+        if ends_at is not None and facts["container"]["format"] == CHAPTER_CONTAINER:
+            facts["container"]["endsAt"] = ends_at
         raw = json_bytes(scrub_probe(probe, file["name"]))
         rec.update(container=facts["container"], offList=facts["offList"], fidelity=facts["fidelity"],
                    streams=facts["streams"],
@@ -3298,6 +3514,12 @@ def version_record(version_id, source, *, created_at, created_by, chapters=(), c
 
 
 # ---------------------------------------------------------------- package.json
+def rendition_end(v):
+    """Where the last segment of a rendition ends, as the manifest measured it (durationMs), {} where it gives none that
+    is a whole number from 0."""
+    return counts_of(v, ("durationMs",))
+
+
 def video_rendition(v):
     out = {"id": text(v.get("id")) or "v0", "dir": v.get("dir") or "hls/v0", "codec": v.get("codec") or "",
            "width": num(v.get("width")) or 0, "height": num(v.get("height")) or 0,
@@ -3310,6 +3532,10 @@ def video_rendition(v):
         out["sourceStreamIndex"] = num(v["sourceStreamIndex"])
     if num(v.get("peakBitrateBps")) is not None and num(v["peakBitrateBps"]) >= 0:
         out["peakBitrateBps"] = num(v["peakBitrateBps"])
+    out.update(rendition_end(v))
+    ratio = v.get("sampleAspectRatio")
+    if isinstance(ratio, str) and re.fullmatch(r"[1-9][0-9]{0,8}:[1-9][0-9]{0,8}", ratio):
+        out["sampleAspectRatio"] = ratio
     if v.get("videoRange") in VIDEO_RANGES:
         out["videoRange"] = v["videoRange"]
     for key in ("label", "encoder"):
@@ -3341,6 +3567,7 @@ def audio_rendition(a, i):
     for key in ("sourceStreamIndex", "sourceChannels"):
         if a.get(key) is not None:
             out[key] = num(a[key])
+    out.update(rendition_end(a))
     if a.get("original") is not None:
         out["original"] = bool(a["original"])
     for key in ("group", "name"):

@@ -267,7 +267,7 @@ try:  # the record logic the packager writes the same records with: beside this 
         chapter_marks, checksums, complete,
         did,
         external_ids, extra_record, ffprobe, ffprobe_version, have_ffprobe, is_moment, json_bytes,
-        library_original_name, listdir, naming, num, package_files, package_listing, package_record, peak_bandwidth,
+        library_original_name, listdir, movie_end, naming, num, package_files, package_listing, package_record, peak_bandwidth,
         primary_language,
         probe_chapters, qh1, record_entry, segments, sha_file, sidecar_entry, source_record, text, ts,
         ts_of_mtime,
@@ -754,7 +754,7 @@ class Build:
         rec, raw = source_record(did(row["id"], "source", name), name, os.path.getsize(path), taken_at=self.as_of,
                                  taken_by="library-v2-from-catalog", library_path=rel, qh1=qh1(path),
                                  mtime=ts_of_mtime(path), probe=probe, probe_version=self.probe_version,
-                                 heads=heads)
+                                 heads=heads, ends_at=movie_end(path))
         return {"record": rec, "probe": raw, "chapters": probe_chapters(probe), "path": path}, None
 
     # -------------------------------------------------- versions and packages
@@ -1676,7 +1676,8 @@ class Platform(Build):
                                  library_path=library_path, qh1=qh1(original) if original else None,
                                  mtime=ts_of_mtime(original) if original else None,
                                  probe=probe, probe_version=self.probe_version, sidecars=entries,
-                                 note=None if original else GONE, covers=covers, heads=heads)
+                                 note=None if original else GONE, covers=covers, heads=heads,
+                                 ends_at=movie_end(original) if original else None)
         files["source.json"] = json_bytes(rec)
         if raw is not None:
             files["ffprobe.json"] = raw

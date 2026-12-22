@@ -82,6 +82,7 @@
       "properties": {
         "format": { "type": "string", "description": "The container's format, as ffprobe names it (format_name): 'matroska,webm', 'mov,mp4,m4a,3gp,3g2,mj2', 'mpegts'. A file in a container off the closed lists of how closed captions and fields are carried that the record logic keeps (libv2_records.CONTAINERS, VIDEO_CODECS, SUBTITLE_CODECS, DATA_CODECS, DATA_TAGS, CAPTION_CODECS, CAPTION_TAGS, the chapter track of an MP4), the same as the analyzer's is one whose captions and fields can't be told, and the deletion gate keeps it." },
         "durationMs": { "type": ["integer", "null"] },
+        "endsAt": { "type": "integer", "minimum": 0, "description": "Of an MP4 (mov,mp4,m4a,3gp,3g2,mj2) alone: where the boxes of its one movie end, in bytes from its start (libv2_records.movie_end): the file's size where it holds nothing else. A second movie joined to it is seen by no probe and no scan, so the deletion gate keeps an MP4 whose record leaves it out, or that ends before its file does, for its captions and its fields alike." },
         "bitrate": { "type": ["integer", "null"] },
         "title": { "type": ["string", "null"], "description": "The container's title tag. A writer that keeps no names writes null: a title tag routinely names where a file came from. A record written before 2026-10-08 may hold it." },
         "muxingApp": { "type": ["string", "null"] },

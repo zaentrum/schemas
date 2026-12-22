@@ -25,7 +25,10 @@
         "segments": 10,
         "targetDuration": 6,
         "dynamicRange": "sdr",
-        "sourceStreamIndex": 0
+        "sourceStreamIndex": 0,
+        "videoRange": "SDR",
+        "encoder": "hevc_nvenc",
+        "durationMs": 734000
       },
       {
         "id": "v1",
@@ -39,7 +42,10 @@
         "segments": 10,
         "targetDuration": 6,
         "dynamicRange": "sdr",
-        "sourceStreamIndex": 0
+        "sourceStreamIndex": 0,
+        "videoRange": "SDR",
+        "encoder": "hevc_nvenc",
+        "durationMs": 734000
       }
     ],
     "audio": [
@@ -59,7 +65,8 @@
         "purpose": "main",
         "purposeFrom": "assumed",
         "variant": null,
-        "original": true
+        "original": true,
+        "durationMs": 734000
       }
     ]
   },

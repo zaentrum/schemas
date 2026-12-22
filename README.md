@@ -477,9 +477,10 @@ to that and never taken for it. So the gate stays right however often the versio
 a version with an original and nothing packaged can still answer it. The only fact is a person's
 answer: `accepted` on an `original-deleted` event, named in essence terms (`surround`,
 `maxAudioChannels`, `subtitleLanguages:en`). It is a subset of the gate, and from 2026-12-23 on it names
-every loss, or the original stays. Four names are nobody's to accept: `closedCaptions` and `interlaced`
-(ADR-0015), `package` — no package that is whole, current and hashed stands for the original — and
-`records` — a record can't be read, or contradicts its probe or itself.
+every loss, or the original stays. Some names are nobody's to accept: `closedCaptions` and `interlaced`
+(ADR-0015), `package` — no package that is whole, current and hashed stands for the original —,
+`records` — a record can't be read, or contradicts its probe or itself — and `duration` — the package
+is not as long as the original, or doesn't say so.
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and
@@ -940,6 +941,25 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   **`package`, new, accepted by nobody**: no package, one without the `.complete` that names its record, one whose `state`
   is not `complete`, one whose checksums are pending or whose checksums file is not the one it names
   (`package_standing`).
+
+  **What is compared**, beside what the essences name: a loss the gate's list did not name went without a word. It is
+  named now, and what either side doesn't say is lost (`compared`):
+  - *length*: the package's `durationMs`, and `durationMs` of its top video rendition and of every rendition of a sound,
+    new, where the last segment ends. Each is as long as the original's picture or that sound, within a frame and 0.5 s,
+    or the original stays: `duration`, accepted by nobody;
+  - *the picture*: `frameRate`, at least the original's; `maxVideoWidth`, the width as shown, a rendition's
+    `sampleAspectRatio`, new, read with it; `videoRange`, PQ, HLG or SDR, by the original's transfer;
+  - *each stream by itself*: `audioTrack:<index>` and `audioChannels:<index>`, `subtitleTrack:<index>`, by the
+    `sourceStreamIndex` a rendition gives, in the same language, a subtitle of pictures as pictures. A subtitle made from a
+    file beside the original, or attached, stands for no stream. `attachment:<index>` for a cover and an attachment that is no
+    font, `dataStream:<index>` for data but an MP4's chapter track;
+  - *bytes after an MP4's movie*: a second movie joined to it is seen by no probe and no scan. A source's `container.endsAt`,
+    new, says where the movie's boxes end (`movie_end`); an MP4 that doesn't end there, or whose record doesn't say so, is
+    kept as one off the closed lists is. Of the other containers a scan reads on into what was joined, and counts more than
+    the picture is long.
+
+  **What is not compared**, and nothing names: how good the picture and the sound are, a bitrate or a codec, colours but for
+  range and depth, a track's title and flags, and whatever lies in a stream and no probe tells.
 
   **A flag is true or false.** Of an original anything else may be there, of a package anything else is not. A count or a
   list of languages that is none can't be told kept, and is lost.

@@ -11,8 +11,10 @@
   "accepted": [
     "surround",
     "maxAudioChannels",
+    "audioChannels:1",
     "subtitleLanguages:en",
-    "subtitleTracks"
+    "subtitleTracks",
+    "subtitleTrack:2"
   ],
   "captionsRead": {
     "windows": [

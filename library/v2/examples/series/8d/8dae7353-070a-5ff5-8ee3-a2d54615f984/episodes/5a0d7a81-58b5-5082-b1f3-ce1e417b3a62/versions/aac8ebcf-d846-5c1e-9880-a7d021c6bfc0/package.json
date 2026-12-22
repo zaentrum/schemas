@@ -76,7 +76,8 @@
             "captions": true
           }
         ],
-        "timestampOffset": 0.0
+        "timestampOffset": 0.0,
+        "durationMs": 2700000
       },
       {
         "id": "v1",
@@ -141,7 +142,8 @@
             "captions": true
           }
         ],
-        "timestampOffset": 0.0
+        "timestampOffset": 0.0,
+        "durationMs": 2700000
       }
     ],
     "audio": [
@@ -163,7 +165,8 @@
         "variant": null,
         "original": true,
         "group": "audio",
-        "name": "English"
+        "name": "English",
+        "durationMs": 2700000
       }
     ],
     "audioSurround": [
@@ -185,7 +188,8 @@
         "variant": null,
         "original": true,
         "group": "audio-surround",
-        "name": "English 5.1"
+        "name": "English 5.1",
+        "durationMs": 2700000
       }
     ]
   },

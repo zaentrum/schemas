@@ -403,7 +403,13 @@ def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_
                    subtitles=(), recipe=None, created=PACKAGED, record="version.json", originals=(),
                    folders=PACKAGE_DIRS, hls=None, scan=None):
     """The record and the package files must already be written: the checksums cover them. Closes
-    the chain: checksums, then package.json with their hash, then .complete with package.json's."""
+    the chain: checksums, then package.json with their hash, then .complete with package.json's. Every rendition says
+    that it lasts to the end, and every video one its range and what encoded it, which the deletion gate asks for."""
+    for v in ren["video"]:
+        v.setdefault("videoRange", "PQ" if v["hdr"] else "SDR")
+        v.setdefault("encoder", "hevc_nvenc")
+    for r in ren["video"] + ren["audio"] + ren.get("audioSurround", []):
+        r["durationMs"] = duration_ms
     doc = {
         "schema": "zaentrum.library.package/2", "packageId": pid, "createdAt": created,
         "packagedBy": "packager example", "state": "complete", "role": role, "durationMs": duration_ms,
@@ -525,7 +531,8 @@ def movie():
     # it, asked for because its deletion was considered, found no caption signature.
     event(mdir, DELETED, "original-deleted", sourceId=s1, versionId=v1, packageId=p1,
           reason="space on the archive volume",
-          accepted=["surround", "maxAudioChannels", "subtitleLanguages:en", "subtitleTracks"],
+          accepted=["surround", "maxAudioChannels", "audioChannels:1", "subtitleLanguages:en", "subtitleTracks",
+                    "subtitleTrack:2"],
           captionsRead={**caption_read(734.0, captions=False, counted=True),
                         "sizeBytes": src1["file"]["sizeBytes"], "qh1": src1["file"]["fixity"]["qh1"],
                         "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"]), "at": "2026-09-20T08:00:00Z"})
