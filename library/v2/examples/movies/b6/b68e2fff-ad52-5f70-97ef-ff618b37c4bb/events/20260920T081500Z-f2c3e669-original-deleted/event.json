@@ -76,6 +76,8 @@
       "end": 734.0
     },
     "gop": 2.0,
+    "sizeBytes": 6300000000,
+    "qh1": "sha256:f413f59d19fd01cc12f217d9aacad815be506f43dd298e761a06b50d5ac066cd",
     "scan": {
       "form": 1,
       "codec": "h264",

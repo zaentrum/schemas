@@ -92,6 +92,8 @@
         "span": { "$ref": "defs.schema.json#/$defs/captionSpan" },
         "gop": { "$ref": "defs.schema.json#/$defs/captionGop" },
         "scan": { "$ref": "defs.schema.json#/$defs/captionScan", "description": "The scan of every packet of the original, asked for when its deletion was considered. A read without it is one of windows alone, as every one before 2026-12-23 is: it tells no none, and from that day on allows no deletion." },
+        "sizeBytes": { "type": "integer", "minimum": 0, "description": "The size of the file the windows were read of, taken from the open file they were read of, before the first window and again after the last, never from its path. The gate takes the windows only where this and qh1 are the source record's (file.sizeBytes, file.fixity.qh1): a read without them, as every one before 2026-12-23, tells nothing." },
+        "qh1": { "$ref": "defs.schema.json#/$defs/sha256", "description": "The qh1 of the file the windows were read of, sha256(first 64 KiB || last 64 KiB || uint64be(size)), taken as sizeBytes is." },
         "ffprobe": { "type": "string", "minLength": 1, "description": "The release of the ffprobe the original was read with." },
         "at": { "$ref": "defs.schema.json#/$defs/timestamp", "description": "When it was read." }
       }

@@ -491,6 +491,7 @@ def movie():
           reason="space on the archive volume",
           accepted=["surround", "maxAudioChannels", "subtitleLanguages:en", "subtitleTracks"],
           captionsRead={**caption_read(734.0, captions=False, counted=True),
+                        "sizeBytes": src1["file"]["sizeBytes"], "qh1": src1["file"]["fixity"]["qh1"],
                         "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"]), "at": "2026-09-20T08:00:00Z"})
 
     # --- version two: the director's cut, in two files, both kept next to the package, each under the

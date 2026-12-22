@@ -826,7 +826,7 @@ def picture_span(path, probe, picture):
 
 
 def picture_end(path, picture, past):
-    """The end of the last video packet of the stream picture (a probe's stream) of the file at path, read from
+    """The end of the last video packet of the stream picture (a probe's stream) of the open file path (Opened), read from
     the last keyframe a seek to past (seconds, beyond the end the plan gives) lands on, no frame decoded, in
     seconds; None where that read fails or does not reach the file's end. An ffprobe that answers nothing
     within CAPTION_TIMEOUT raises CaptionsTimeout."""
@@ -847,7 +847,7 @@ def picture_end(path, picture, past):
 
 
 def picture_keys(path, picture, step):
-    """What the first CAPTION_GOP_PACKETS packets of the stream picture of the file at path, none decoded, listed in
+    """What the first CAPTION_GOP_PACKETS packets of the stream picture of the open file path (Opened), none decoded, listed in
     decode order with their times and flags, say of its keyframes: (gop, leading). gop, the longest run between two
     keyframes among them at the frame step step, in seconds: 0 where they list fewer than two keyframes, or the
     listing fails. leading, the stream's own leading pictures (the plan's wholeComplete): the packets before its
@@ -892,11 +892,27 @@ def read_bounds(bounds=None):
             pass
 
 
-def bounded_probe(args, path):
-    """ffprobe of the file at path with args, under the plan's bounds and CAPTION_TIMEOUT (raising
+class Opened:
+    """The file a caption read is made of: open once (open_original), and given to every ffprobe as that open file,
+    never by its path, which only names it in what is raised (str). form: ffprobe's -f, the container the probe found,
+    where the closed lists have it."""
+
+    def __init__(self, path, file, container):
+        self.path, self.file = path, file
+        self.form = ["-f", container.split(",")[0]] if container in CONTAINERS else []
+
+    def __str__(self):
+        return str(self.path)
+
+
+def bounded_probe(args, opened):
+    """ffprobe of an open file (Opened) with args, under the plan's bounds and CAPTION_TIMEOUT (raising
     subprocess.TimeoutExpired)."""
-    return subprocess.run(["ffprobe", "-v", "error", "-threads", str(CAPTION_BOUNDS["threads"]), *args, path],
-                          stdin=subprocess.DEVNULL, capture_output=True, timeout=CAPTION_TIMEOUT,
+    fd = opened.file.fileno()
+    opened.file.seek(0)  # /dev/fd may share the place the file is read at
+    return subprocess.run(["ffprobe", "-v", "error", "-threads", str(CAPTION_BOUNDS["threads"]), *opened.form, *args,
+                           f"/dev/fd/{fd}"],
+                          stdin=subprocess.DEVNULL, capture_output=True, timeout=CAPTION_TIMEOUT, pass_fds=(fd,),
                           preexec_fn=read_bounds if os.name == "posix" else None)
 
 
@@ -913,7 +929,7 @@ def frames_of(p):
 
 
 def keyframe_before(path, picture, first, place):
-    """Whether the packets of the stream picture of the file at path from a window's first frame (first, seconds)
+    """Whether the packets of the stream picture of the open file path (Opened) from a window's first frame (first, seconds)
     to its place, none decoded, show that frame's keyframe as the last one before its place: a keyframe where
     its frames begin (up to KEY_LEAD seconds after its first frame, past an open group's leading pictures), none
     between it and the place, and the packets reaching the place within KEY_LEAD. False where the listing fails.
@@ -950,7 +966,11 @@ def ffprobe_release():
 
 def caption_windows(path, probe):
     """The caption read of the picture of the file at path, by its stream index: {index: {windows, span, gop,
-    ffprobe}} - ffprobe the release of the ffprobe that read it (ffprobe_release), where it names one -
+    ffprobe, sizeBytes, qh1}} - ffprobe the release of the ffprobe that read it (ffprobe_release), where it names one;
+    sizeBytes and qh1 the file it read. The file is opened once, and every ffprobe reads that open file (Opened): its
+    size and its qh1 are taken of it before the first read and again after the last (file_identity), and are left out
+    where they are not the same, so that a file put at the path meanwhile is neither read nor named: a read that names
+    no file tells the gate nothing (windows_tell) -
     for the stream its essence reads (picture_stream), read by the plan (CAPTION_PLAN) over the plan's span the
     gate knows without reading (plan_of: the probe's start_time, duration and frame rate; of a probe that states
     no rate there is no plan, and nothing is read): gop, the longest run
@@ -967,15 +987,29 @@ def caption_windows(path, probe):
     not known. span is what the read measured: the first frame of its start to the end of the picture's last
     video packet (picture_end), left out where either can't be read; a span that is not the plan's within the
     tolerance tells nothing (windows_tell_none). Every read runs under the plan's bounds (bounded_probe).
-    Empty - nothing told - for a file without such a stream, without ffprobe, or of no plan. Nothing is
+    Empty - nothing told - for a file without such a stream, without ffprobe, of no plan, or at a path that can't be
+    read as a file (open_original). Nothing is
     written. An ffprobe that gives no answer within CAPTION_TIMEOUT seconds is killed, and CaptionsTimeout
     raised: what the picture carries can't be told."""
     v = picture_stream(probe)
     if v is None or not shutil.which("ffprobe"):
         return {}
     plan = plan_of(probe, record_duration_ms(probe))
-    if plan is None:
+    original = open_original(path) if plan is not None else None
+    if original is None:
         return {}
+    with original:
+        before = file_identity(original)
+        if before is None:
+            return {}
+        read = windows_open(Opened(path, original, (probe.get("format") or {}).get("format_name")), v, plan)
+        if file_identity(original) == before:
+            read.update(sizeBytes=before[2], qh1=before[4])
+    return {v["index"]: read}
+
+
+def windows_open(path, v, plan):
+    """caption_windows() of the picture v of the open file path (Opened) by its plan, without the file it is of."""
     tolerance = caption_tolerance(plan)
     gop, leading = picture_keys(path, v, plan["step"])
     end = picture_end(path, v, plan["end"] + 60)
@@ -1022,7 +1056,7 @@ def caption_windows(path, probe):
     read = {"windows": out, "gop": gop, **({"ffprobe": release} if (release := ffprobe_release()) else {})}
     if out[0]["frames"] and end is not None:
         read["span"] = {"start": out[0]["start"], "end": end}
-    return {v["index"]: read}
+    return read
 
 
 def picture_windows(record):
@@ -1233,9 +1267,9 @@ def scan_open(original, path, probe, v, codec):
 def norm_stream(s, head=None, captions=None, signature=None):
     """One stream of a probe as a record keeps it. head is an attachment's first bytes, where they were
     read (attachment_heads): what its role is told by when its MIME type and its name say nothing.
-    captions are a video stream's caption read, where it was read (caption_windows: {windows, span, gop}, or
-    its windows alone): the stream keeps its windows (captionWindows), the span it measured (captionSpan) and
-    its gop (captionGop), and carries closed captions when a window shows them; without them only a
+    captions are a video stream's caption read, where it was read (caption_windows: {windows, span, gop, sizeBytes,
+    qh1}, or its windows alone): the stream keeps its windows (captionWindows), the span it measured (captionSpan),
+    its gop (captionGop) and the file they were read of (captionSizeBytes, captionQh1), and carries closed captions when a window shows them; without them only a
     probe that decoded a frame of it says it carries them, and one that says none may not have looked.
     signature is the scan of its packets for a caption signature, where they were read for one (caption_scan), or
     only whether they carry one (caption_signature): it keeps the scan (captionScan) and what it says
@@ -1275,6 +1309,8 @@ def norm_stream(s, head=None, captions=None, signature=None):
                 base["captionGop"] = round(float(read["gop"]), 3)
             if isinstance(read.get("ffprobe"), str) and read["ffprobe"]:
                 base["captionFfprobe"] = read["ffprobe"]
+            if None not in file_told(read):
+                base["captionSizeBytes"], base["captionQh1"] = file_told(read)
         if isinstance(signature, bool):
             base["captionSignature"] = signature
         if scan is not None:
@@ -1898,10 +1934,11 @@ def whole_complete(w):
 
 def caption_read_of(picture):
     """A record's picture's caption read, as read_tells_none reads one: its windows (captionWindows), the span
-    the read measured (captionSpan), the gop it found (captionGop) and the scan of its packets (captionScan)."""
+    the read measured (captionSpan), the gop it found (captionGop), the file its windows were read of
+    (captionSizeBytes, captionQh1) and the scan of its packets (captionScan)."""
     picture = gate_dict(picture)
     return {"windows": picture.get("captionWindows"), "span": picture.get("captionSpan"), "gop": picture.get("captionGop"),
-            "scan": picture.get("captionScan")}
+            "sizeBytes": picture.get("captionSizeBytes"), "qh1": picture.get("captionQh1"), "scan": picture.get("captionScan")}
 
 
 def windows_tell_none(read, plan):
@@ -1950,6 +1987,14 @@ def windows_tell_none(read, plan):
                 or not window_lands(w["start"], place, gop, plan, w.get("keyframeBefore")):
             return False
     return all(b["start"] >= a["end"] and b["start"] > a["start"] for a, b in zip(ws, ws[1:]))
+
+
+def windows_tell(read, plan):
+    """Whether the windows of a read (windows_tell_none's) count for the gate: they tell none by the plan
+    (windows_tell_none), and name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
+    the record's (the plan's file). Windows that name no file, as every one read before 2026-12-23, tell nothing: what
+    they show none of may be another file's."""
+    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"]
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
@@ -2008,17 +2053,17 @@ def read_shows(read):
 
 def read_tells_none(read, plan):
     """Whether a read tells that its picture carries no closed captions, the one answer by which the gate may let an
-    original go: its windows show none, all of them read (windows_tell_none), AND a scan of every packet of the
-    picture tells none (scan_tells_none). Windows alone, six or the whole picture decoded, are not known."""
-    return windows_tell_none(read, plan) and scan_tells_none(read.get("scan"), plan)
+    original go: its windows show none, all of them read, of the record's own file (windows_tell), AND a scan of every
+    packet of the picture tells none (scan_tells_none). Windows alone, six or the whole picture decoded, are not known."""
+    return windows_tell(read, plan) and scan_tells_none(read.get("scan"), plan)
 
 
 def read_unclear(read, plan):
     """Whether a read was made and does not say clearly that its picture carries no closed captions: it is no
-    object, its windows don't tell none (windows_tell_none), or it carries a scan, null too, that doesn't
+    object, its windows don't tell none of the record's file (windows_tell), or it carries a scan, null too, that doesn't
     (scan_tells_none: one cut short, of another file, codec or form, too short). One of windows alone that tell none
     says less, not otherwise."""
-    return not isinstance(read, dict) or not windows_tell_none(read, plan) \
+    return not isinstance(read, dict) or not windows_tell(read, plan) \
         or "scan" in read and not scan_tells_none(read["scan"], plan)
 
 
@@ -2342,13 +2387,26 @@ def probe_of_another(record, probe):
     return None
 
 
-def contradicted(sources, packages=(), probes=()):
-    """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
-    gate_holds held it for before: a probe that is of another file than its record (probe_of_another), for both keys;
+def windows_of_another(record):
+    """Why the caption windows of a source record's picture are not of the file the record describes, or None: they name
+    a file (captionSizeBytes, captionQh1, either of them) that is not the record's (file_told). Windows that name none
+    are not said to be another's: they tell nothing (windows_tell)."""
+    record = gate_dict(record)
+    picture = picture_of(record.get("streams")) or {}
+    if ("captionSizeBytes" in picture or "captionQh1" in picture) \
+            and file_told(caption_read_of(picture)) != file_told(record.get("file")):
+        return "the caption windows of its record's picture were read of another file than its record's"
+    return None
+
+
+def held_since(sources, packages=(), probes=()):
+    """What holds an original since 2026-12-23 alone ({key: why}), beside what gate_holds held it for before: a probe
+    (probe_of_another), or caption windows (windows_of_another), of another file than its record, for both keys;
     a field anywhere that says there are closed captions (captions_said)."""
     out = {}
-    for s, p in zip(sources, probes):
-        why = probe_of_another(s, p)
+    probes = list(probes)
+    for i, s in enumerate(sources):
+        why = probe_of_another(s, probes[i] if i < len(probes) else None) or windows_of_another(s)
         if why:
             out.setdefault("closedCaptions", why)
             out.setdefault("interlaced", why)
@@ -2376,8 +2434,9 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
-    the scan its record lacks is the read's, then. And, last, what the records say against one another
-    (contradicted): any field of them that says closed captions keeps the original, whatever the rest says."""
+    the scan its record lacks is the read's, then, and so is the file its record's windows don't name. And, last, what
+    holds it since 2026-12-23 alone (held_since): a probe or windows of another file, any field that says closed
+    captions, whatever the rest says."""
     out = {}
 
     def both(why):
@@ -2449,7 +2508,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
             both("the read its deletion carries can't be read")
         elif "scan" in r and scan_of(r["scan"]) is None:
             out.setdefault("closedCaptions", "the scan of the read its deletion carries can't be read")
-    for key, why in contradicted(sources, packages, probes).items():
+    for key, why in held_since(sources, packages, probes).items():
         out.setdefault(key, why)
     return out
 
@@ -2728,8 +2787,8 @@ def source_record(source_id, name, size_bytes, *, taken_at, taken_by, library_pa
     is one in the record, and its stream says so (signature).
 
     captions are the original's picture's caption read, by stream index, as caption_windows() reads it, by
-    the plan: the stream keeps its windows (captionWindows), span (captionSpan) and gop (captionGop), and the
-    essence knows its captions where they tell them (closedCaptionsKnown). Without them, as the probe alone
+    the plan: the stream keeps its windows (captionWindows), span (captionSpan), gop (captionGop) and the file they
+    were read of (captionSizeBytes, captionQh1), and the essence knows its captions where they tell them (closedCaptionsKnown). Without them, as the probe alone
     says them — only one that decoded a frame says the stream carries them — the record can't tell none from
     not seen.
     signature is the scan of the picture's packets for a caption signature, by stream index, as caption_scan() reads

@@ -531,10 +531,11 @@ def whole_complete(w):
 
 def caption_read_of(picture):
     """A record's picture's caption read, as read_tells_none reads one: its windows (captionWindows), the span
-    the read measured (captionSpan), the gop it found (captionGop) and the scan of its packets (captionScan)."""
+    the read measured (captionSpan), the gop it found (captionGop), the file its windows were read of
+    (captionSizeBytes, captionQh1) and the scan of its packets (captionScan)."""
     picture = gate_dict(picture)
     return {"windows": picture.get("captionWindows"), "span": picture.get("captionSpan"), "gop": picture.get("captionGop"),
-            "scan": picture.get("captionScan")}
+            "sizeBytes": picture.get("captionSizeBytes"), "qh1": picture.get("captionQh1"), "scan": picture.get("captionScan")}
 
 
 def windows_tell_none(read, plan):
@@ -583,6 +584,14 @@ def windows_tell_none(read, plan):
                 or not window_lands(w["start"], place, gop, plan, w.get("keyframeBefore")):
             return False
     return all(b["start"] >= a["end"] and b["start"] > a["start"] for a, b in zip(ws, ws[1:]))
+
+
+def windows_tell(read, plan):
+    """Whether the windows of a read (windows_tell_none's) count for the gate: they tell none by the plan
+    (windows_tell_none), and name the file they were read of, by its size and its qh1 (sizeBytes, qh1: file_told), both
+    the record's (the plan's file). Windows that name no file, as every one read before 2026-12-23, tell nothing: what
+    they show none of may be another file's."""
+    return windows_tell_none(read, plan) and None not in plan["file"] and file_told(read) == plan["file"]
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
@@ -641,17 +650,17 @@ def read_shows(read):
 
 def read_tells_none(read, plan):
     """Whether a read tells that its picture carries no closed captions, the one answer by which the gate may let an
-    original go: its windows show none, all of them read (windows_tell_none), AND a scan of every packet of the
-    picture tells none (scan_tells_none). Windows alone, six or the whole picture decoded, are not known."""
-    return windows_tell_none(read, plan) and scan_tells_none(read.get("scan"), plan)
+    original go: its windows show none, all of them read, of the record's own file (windows_tell), AND a scan of every
+    packet of the picture tells none (scan_tells_none). Windows alone, six or the whole picture decoded, are not known."""
+    return windows_tell(read, plan) and scan_tells_none(read.get("scan"), plan)
 
 
 def read_unclear(read, plan):
     """Whether a read was made and does not say clearly that its picture carries no closed captions: it is no
-    object, its windows don't tell none (windows_tell_none), or it carries a scan, null too, that doesn't
+    object, its windows don't tell none of the record's file (windows_tell), or it carries a scan, null too, that doesn't
     (scan_tells_none: one cut short, of another file, codec or form, too short). One of windows alone that tell none
     says less, not otherwise."""
-    return not isinstance(read, dict) or not windows_tell_none(read, plan) \
+    return not isinstance(read, dict) or not windows_tell(read, plan) \
         or "scan" in read and not scan_tells_none(read["scan"], plan)
 
 
@@ -975,13 +984,26 @@ def probe_of_another(record, probe):
     return None
 
 
-def contradicted(sources, packages=(), probes=()):
-    """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
-    gate_holds held it for before: a probe that is of another file than its record (probe_of_another), for both keys;
+def windows_of_another(record):
+    """Why the caption windows of a source record's picture are not of the file the record describes, or None: they name
+    a file (captionSizeBytes, captionQh1, either of them) that is not the record's (file_told). Windows that name none
+    are not said to be another's: they tell nothing (windows_tell)."""
+    record = gate_dict(record)
+    picture = picture_of(record.get("streams")) or {}
+    if ("captionSizeBytes" in picture or "captionQh1" in picture) \
+            and file_told(caption_read_of(picture)) != file_told(record.get("file")):
+        return "the caption windows of its record's picture were read of another file than its record's"
+    return None
+
+
+def held_since(sources, packages=(), probes=()):
+    """What holds an original since 2026-12-23 alone ({key: why}), beside what gate_holds held it for before: a probe
+    (probe_of_another), or caption windows (windows_of_another), of another file than its record, for both keys;
     a field anywhere that says there are closed captions (captions_said)."""
     out = {}
-    for s, p in zip(sources, probes):
-        why = probe_of_another(s, p)
+    probes = list(probes)
+    for i, s in enumerate(sources):
+        why = probe_of_another(s, probes[i] if i < len(probes) else None) or windows_of_another(s)
         if why:
             out.setdefault("closedCaptions", why)
             out.setdefault("interlaced", why)
@@ -1009,8 +1031,9 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
-    the scan its record lacks is the read's, then. And, last, what the records say against one another
-    (contradicted): any field of them that says closed captions keeps the original, whatever the rest says."""
+    the scan its record lacks is the read's, then, and so is the file its record's windows don't name. And, last, what
+    holds it since 2026-12-23 alone (held_since): a probe or windows of another file, any field that says closed
+    captions, whatever the rest says."""
     out = {}
 
     def both(why):
@@ -1082,7 +1105,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
             both("the read its deletion carries can't be read")
         elif "scan" in r and scan_of(r["scan"]) is None:
             out.setdefault("closedCaptions", "the scan of the read its deletion carries can't be read")
-    for key, why in contradicted(sources, packages, probes).items():
+    for key, why in held_since(sources, packages, probes).items():
         out.setdefault(key, why)
     return out
 

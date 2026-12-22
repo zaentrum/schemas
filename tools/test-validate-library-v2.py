@@ -134,7 +134,7 @@ def windows(shows=(), failed=(), start=0.0, length=MOVIE_LENGTH):
     could not be read."""
     places = [0.0] + [min(f * length, length - 30) for f in PLACES[1:]]
     return [{"at": f, "start": round(start + p, 3), "end": round(start + p + (0 if f in failed else 2), 3),
-             "frames": 0 if f in failed else 48, "captions": f in shows and f not in failed}
+             "frames": 0 if f in failed else 48, "captions": f in shows and f not in failed, "interlacedFrames": 0}
             for f, p in zip(PLACES, places)]
 
 
@@ -144,20 +144,23 @@ def read_of(length=MOVIE_LENGTH, gop=2.0, **kw):
     return {"windows": windows(length=length, **kw), "span": {"start": 0.0, "end": length}, "gop": gop}
 
 
-def picture_read(length=MOVIE_LENGTH, gop=2.0, **kw):
-    """A record's picture's keys of a read by the plan (read_of): captionWindows, captionSpan, captionGop."""
-    r = read_of(length, gop, **kw)
-    return {"captionWindows": r["windows"], "captionSpan": r["span"], "captionGop": r["gop"]}
+def picture_read(length=MOVIE_LENGTH, gop=2.0, file=None, **kw):
+    """A record's picture's keys of a read by the plan (read_of): captionWindows, captionSpan, captionGop, and the file
+    it was read of (captionSizeBytes, captionQh1), the movie's deleted original by default."""
+    r, file = read_of(length, gop, **kw), file or MOVIE_FILE
+    return {"captionWindows": r["windows"], "captionSpan": r["span"], "captionGop": r["gop"],
+            "captionSizeBytes": file["sizeBytes"], "captionQh1": file["qh1"]}
 
 
 def knows_captions(path, has=False, shows=None):
     """A source record whose picture's caption read was made by the plan over the span its probe gives, every
     window read: they show captions (at the fractions shows names, or at all of them) or none."""
     def change(d):
-        r = read_of(d["container"]["durationMs"] / 1000, shows=shows if shows is not None else (PLACES if has else ()))
-        picture(d).update(closedCaptions=any(x["captions"] for x in r["windows"]), captionWindows=r["windows"],
-                          captionSpan=r["span"], captionGop=r["gop"])
-        d["essence"].update(closedCaptions=any(x["captions"] for x in r["windows"]), closedCaptionsKnown=True)
+        r = picture_read(d["container"]["durationMs"] / 1000, file=read_file(d),
+                         shows=shows if shows is not None else (PLACES if has else ()))
+        captions = any(x["captions"] for x in r["captionWindows"])
+        picture(d).update(closedCaptions=captions, **r)
+        d["essence"].update(closedCaptions=captions, closedCaptionsKnown=True)
     edit(path, change)
 
 
@@ -1132,7 +1135,7 @@ CASES = [
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose read is the whole picture decoded, without a scan", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: (d["captionsRead"].pop("scan"), d["captionsRead"].update(windows=[
-         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17616, "captions": False, "whole": True, "packets": 17616,
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17616, "captions": False, "interlacedFrames": 0, "whole": True, "packets": 17616,
           "leading": 0}])))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose read is of windows alone, made while they were enough: a note", True,
@@ -1160,6 +1163,18 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(
          qh1="sha256:" + "0" * 64)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose windows name no file, though its scan does", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: [d["captionsRead"].pop(k) for k in ("sizeBytes", "qh1")])),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose windows are of a file of another qh1 than its record's, its scan of its own", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(qh1="sha256:" + "0" * 64))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a source record whose windows were read of another file than the record's", False,
+     lambda r: edit(movie_source(r), lambda d: picture(d).update(**dict(picture_read(), captionSizeBytes=1))),
+     "the caption windows of its record's picture were read of another file than its record's: 1 bytes", []),
+    ("a source record whose windows name no file, its scan its own: not known to the gate, a note", True,
+     lambda r: (knows_none(movie_source(r)), edit(movie_source(r), lambda d: [picture(d).pop(k) for k in (
+         "captionSizeBytes", "captionQh1")])), "by windows that don't name the file they were read of", []),
     ("a complete scan that says no file it read", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(qh1=None))),
      "'qh1' is a required property", []),
@@ -1226,21 +1241,21 @@ CASES = [
           "repeatFrames": 0, "whole": True, "packets": 17616, "leading": 0}]))), "OK", []),
     ("a deletion after the rule whose whole read missed a packet", False,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(windows=[
-         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17615, "captions": False, "whole": True, "packets": 17616,
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17615, "captions": False, "interlacedFrames": 0, "whole": True, "packets": 17616,
           "leading": 0}]))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion after the rule whose whole read decoded every packet but the stream's two leading pictures", True,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(windows=[
-         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17614, "captions": False, "whole": True, "packets": 17616,
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17614, "captions": False, "interlacedFrames": 0, "whole": True, "packets": 17616,
           "leading": 2}]))), "OK", []),
     ("a deletion after the rule whose whole read decoded one fewer than every packet but its leading pictures", False,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(windows=[
-         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17613, "captions": False, "whole": True, "packets": 17616,
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17613, "captions": False, "interlacedFrames": 0, "whole": True, "packets": 17616,
           "leading": 2}]))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion after the rule whose whole read decoded its leading pictures too", True,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(windows=[
-         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17616, "captions": False, "whole": True, "packets": 17616,
+         {"at": 0, "start": 0.0, "end": 734.0, "frames": 17616, "captions": False, "interlacedFrames": 0, "whole": True, "packets": 17616,
           "leading": 2}]))), "OK", []),
     ("a deletion after the rule whose whole read gives no leading pictures", False,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].update(windows=[
