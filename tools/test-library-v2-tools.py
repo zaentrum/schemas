@@ -2665,6 +2665,23 @@ def test_unclear_read(t):
           for m in readers], [[False] + [True] * len(unclear)] * len(readers))
 
 
+def test_signature_beside_a_scan(t):
+    """captionSignature says in one word what the scan beside it says: any word but false, beside a clean scan, says
+    otherwise, and the captions are not known."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    plan = {"start": 0.0, "end": 1000.0, "step": 0.04, "codec": "h264", "pictures": 0, "file": rec.file_told(ORIGINAL)}
+    picture = {"index": 0, "type": "video", "codec": "h264", "dispositions": {}, "captionSpan": {"start": 0.0, "end": 1000.0},
+               "captionWindows": [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
+                                  for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))],
+               "captionGop": 1.0, "captionScan": clean_scan(1000.0)}
+    t.eq("beside clean windows and a clean scan, no captionSignature or false knows there are no closed captions; null, "
+         "0, a text and an empty one do not, though none of them says there are any; the same in all three copies",
+         [[m.captions_known([picture], [], plan)] + [m.captions_known([dict(picture, captionSignature=v)], [], plan)
+                                                     for v in (False, None, 0, "false", "")] for m in readers],
+         [[True, True, False, False, False, False]] * len(readers))
+
+
 def test_said_anywhere(t):
     """A field of any record of the title that says closed captions are there keeps the original, whatever the rest
     says: its windows, its scan and its deletion's read, all clean, among them."""
@@ -8608,6 +8625,7 @@ def main():
                         ("the caption plan and the shared gate", test_plan_and_gate),
                         ("a read that says nothing clearly", test_unclear_read),
                         ("closed captions said anywhere", test_said_anywhere),
+                        ("a signature beside a scan", test_signature_beside_a_scan),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),
