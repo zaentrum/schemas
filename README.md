@@ -935,10 +935,12 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   **Let go now:**
   - *a Matroska file whose sound runs on after the picture*, by up to 10 s (`soundTail` in `caption-windows.json`).
     Matroska gives a stream no duration, so the plan took the file's, and no read reached it. The picture ends where its own
-    `DURATION` tag says (`picture_ends`) where every such tag of it can be read and a sound's own tag says that the sound
-    ends with the file. The windows, the scan of every packet and the read-through of every frame are held to that end as
-    they were to the other, so a tag that is wrong keeps the original, and so does a file cut off or with a hole in it,
-    which holds less than its tags say. The package is held to the sound's end as before.
+    `DURATION` tag says (`picture_ends`) where every such tag of it can be read, it says more than a frame step and 0.5 s
+    before the file's end, and a sound's own tag says that the sound ends with the file. The windows and the read-through
+    of every frame are held to that end as they were to the other, and the scan of every packet more closely, to within one
+    frame step, as the package may be a frame step and 0.5 s short of it too. So a tag that is wrong keeps the original, and
+    so does a file cut off or with a hole in it, which holds less than its tags say. The package is held to the sound's end
+    as before.
   - *H.264 in a transport stream*, where a window's seek lands between two keyframes and the decoder gives nothing before
     the next. Such a window is read once more, a gop further (`again`), and the start's from the file's first packet. The
     gate asks the same of it as before: 24 frames, at its place, none with captions, none interlaced.
@@ -951,8 +953,15 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     a package of a fixed rate has them all;
   - *25 pictures a second coded as fields*: its decoder marks every frame as interlaced, as it does of a picture that is.
 
+  **Kept now, and not before:** a Matroska file whose picture does reach the end of the file, and whose own tag says that it
+  ends 0.6 to 10 s earlier. Its scan ends where the tag doesn't, and nothing says which of the two is right. So stays
+  one whose picture starts more than half a second after its sound, where the tags count from the picture's own start, as
+  `mkvmerge` writes them, with a sound that runs on or without.
+
   A record written before stays as it is. A window that failed so is read again when a deletion of the original is
-  considered, and its read is the deletion's.
+  considered, and its read is the deletion's. A record of logic 14 of a Matroska file whose sound runs on, and that keeps
+  its scan, is held on `records`: it says of its captions that they aren't known, and by the new end they are. It is
+  written again from its probe and its reads first.
 
 - **2026-12-22** — the deletion gate computes what it compares (record logic 14). It took both essences as the records
   state them: a source record that forgot a sound its own probe lists, or a package that claimed a surround it has no

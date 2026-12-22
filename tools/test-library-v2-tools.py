@@ -2484,7 +2484,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "74fb4ea4120ee82bf8b70e3875651dc418f84ff41ec6b128ee35de6dc9177903"
+PLAN_SHA256 = "da50153f4cba6ab03d52cd834a5894ba417046ccec7a8d8ae618ec4403a5cb8c"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -3152,7 +3152,7 @@ def test_signature_beside_a_scan(t):
     otherwise, and the captions are not known."""
     rec = load_tool(RECORDS)
     readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
-    plan = {"start": 0.0, "end": 1000.0, "step": 0.04, "codec": "h264", "pictures": 0, "file": rec.file_recorded(ORIGINAL), "sha256": []}
+    plan = {"start": 0.0, "end": 1000.0, "told": False, "step": 0.04, "codec": "h264", "pictures": 0, "file": rec.file_recorded(ORIGINAL), "sha256": []}
     picture = {"index": 0, "type": "video", "codec": "h264", "dispositions": {}, "captionSpan": {"start": 0.0, "end": 1000.0},
                "captionWindows": [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
                                   for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))],
@@ -3722,9 +3722,24 @@ def test_ordinary_files(t):
                  "DURATION": clock(1000.0), "DURATION-eng": None}), "a tag of 61 seconds": tailed(5.0, tags={"DURATION": "00:15:61.0"}),
              "a longer one beside it": tailed(5.0, tags={"DURATION": clock(1000.0), "DURATION-eng": clock(1004.0)}),
              "a sound that ends with the picture": tailed(5.0, sound=1000.0), "a sound without a tag": tailed(5.0, sound=False),
-             "a tag short of the picture": tailed(5.0, picture=998.0), "another container": tailed(5.0, more=in_ts)}
+             "a tag short of the picture": tailed(5.0, picture=998.0), "another container": tailed(5.0, more=in_ts),
+             "a picture with a duration of its own, the file's": tailed(5.0, more=lambda p: p["streams"][0].update(duration="1005.000000"))}
     t.eq("and stays where no tag tells, none can be read, no sound is known to run to the end, or it runs on for more than 10 s",
          {n: [k for k in alike(lambda m, x=x: gate_of(m, *x)) if k in held] for n, x in stays.items()}, dict.fromkeys(stays, held))
+
+    def shortened(title, video):
+        return title[0], title[1], changed(title[2], lambda k: k["renditions"]["video"][0].update(durationMs=round(video * 1000)))
+    # the picture is there to 1000 s, whatever its tag says: a package may lack one tolerance of it (0.54 s), never two
+    lacks = {"no tail, the tag right": (shortened(tailed(0.0), 999.47), []), "no tail, the tag right, more missing": (shortened(tailed(0.0), 999.4), ["duration"]),
+             "no tail, the tag 0.53 s short": (shortened(tailed(0.0, picture=999.47), 998.94), ["duration"]),
+             "no tail, the tag 0.53 s short, the package whole": (tailed(0.0, picture=999.47), []),
+             "a tail, the tag right": (shortened(tailed(3.0), 999.47), []), "a tail, the tag a frame short": (tailed(3.0, picture=999.96), []),
+             "a tail, the tag two frames short": (tailed(3.0, picture=999.92), ["closedCaptions"]),
+             "a tail, the tag 0.53 s short": (shortened(tailed(3.0, picture=999.47), 998.94), ["closedCaptions"]),
+             "a tail within the tolerance, the tag 0.5 s short": (shortened(tailed(0.0, picture=999.5), 998.96), ["duration"])}
+    t.eq("a tag that is short never lets a package lack more of the picture than one that is right: within a frame step and 0.5 s of the "
+         "file's end the file's counts, and further from it the scan has to end where the tag says, to a frame step",
+         {n: [k for k in alike(lambda m, x=x: gate_of(m, *x)) if k != "records"] for n, (x, _) in lacks.items()}, {n: want for n, (_, want) in lacks.items()})
     source, probe, package = tailed(5.0)
     scan_in = lambda s: rec.picture_of(s["streams"])["captionScan"]  # noqa: E731
     scanned = lambda **kw: changed(source, lambda s: scan_in(s).update(**kw))  # noqa: E731
@@ -3751,6 +3766,16 @@ def test_ordinary_files(t):
         made = [ff("-i", clips[n], "-c", "copy", p) for n, p in ts.items()]
         tail = os.path.join(tmp, "tail.mkv")
         made.append(ff("-i", clips["LONG"], "-f", "lavfi", "-i", "sine=duration=123", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", tail))
+        # a keyframe every 5 s and a sound between the pictures: a seek lands on neither, and 48 packets reach no keyframe
+        seldom, reads = os.path.join(tmp, "seldom.ts"), []
+        made.append(ff("-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=157", "-f", "lavfi", "-i", "sine=duration=157", "-c:v", "libx264",
+                       "-preset", "ultrafast", "-x264-params", "slices=1:keyint=125:min-keyint=125:scenecut=0", "-c:a", "aac", seldom))
+        asked = rec.bounded_probe
+
+        def counted(args, opened):
+            if "-show_frames" in args and "-read_intervals" in args:
+                reads.append(args[args.index("-read_intervals") + 1])
+            return asked(args, opened)
 
         def told(path):
             probe = rec.ffprobe(path)
@@ -3764,8 +3789,15 @@ def test_ordinary_files(t):
              "frames, and the start's begins at the first picture; what lies between two windows or after the last the scan sees; "
              "and a Matroska file whose sound runs on for 3 s tells none as well",
              (made, {n: told(p) for n, p in {**ts, "tail": tail}.items()}),
-             ([True] * 5, {"LONG": (6, True, False, False, True), "LONG_CC": (6, True, True, True, False),
+             ([True] * 6, {"LONG": (6, True, False, False, True), "LONG_CC": (6, True, True, True, False),
                            "BETWEEN": (6, True, False, True, False), "TAIL": (6, True, False, True, False), "tail": (6, True, False, False, True)}))
+        rec.bounded_probe = counted
+        said = told(seldom)
+        first = [x for x in reads if x.endswith(f"#{rec.CAPTION_PACKETS}")]
+        t.eq("one with a sound and a keyframe every 5 s tells none too, by windows the first read of which gave too few frames: each such is "
+             "read a second time, 48 packets and those of a gop",
+             (said, len(first), len(reads) > len(first), {x.rsplit("#", 1)[1] for x in reads if x not in first}),
+             ((6, True, False, False, True), 6, True, {str(rec.CAPTION_PACKETS + 125)}))
 
 
 def test_gate_film_and_counts(t):
@@ -3925,9 +3957,9 @@ def test_gate_film_and_counts(t):
          "read (N/A): only for 0/0",
          [rec.plan_of({"streams": [dict(film, duration="100.0", avg_frame_rate=r, r_frame_rate="25/1")]})
           for r in ("1/100", "1/1", "1/2", "0/1", "N/A", "0/0")],
-         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "index": 0, "file": (None, None), "sha256": [], "pictures": 0},
+         [None, {"start": 0.0, "end": 100.0, "told": False, "step": 1.0, "codec": "h264", "index": 0, "file": (None, None), "sha256": [], "pictures": 0},
           None, None, None,
-          {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "index": 0, "file": (None, None), "sha256": [], "pictures": 0}])
+          {"start": 0.0, "end": 100.0, "told": False, "step": 0.04, "codec": "h264", "index": 0, "file": (None, None), "sha256": [], "pictures": 0}])
     rates = [({"r_frame_rate": "25/1"}, None), ({"avg_frame_rate": None, "r_frame_rate": "25/1"}, None),
              ({"avg_frame_rate": 25, "r_frame_rate": "25/1"}, None), ({"avg_frame_rate": "25"}, None),
              ({"avg_frame_rate": " 25/1"}, None), ({"avg_frame_rate": "+25/1"}, None),

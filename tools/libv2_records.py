@@ -1571,7 +1571,7 @@ CAPTION_PLAN_JSON = r'''{
   "shortReach": {"packets": 48, "gop": true, "s": 0.5, "words": "packets x frameStep + gop + 0.5"},
   "wholeLeadingMax": 16,
   "again": {"gop": true, "words": "a window that decoded fewer frames than it needs (packetsShare, minFrames) is read once more, packets and the packets of a gop (gop / frameStep) from the same place, the start's from the file's first packet: in a transport stream a seek lands between two keyframes, and a decoder gives nothing before the next. What the second read decoded is the window where it is more; it counts by the same rules"},
-  "soundTail": {"maxS": 10, "words": "where the stored probe is Matroska and gives the picture no duration, its picture may end up to maxS before the file: where every tag of the picture that starts DURATION is a time h:mm:ss.f, the longest of them is that, and a sound's own such tag ends within endTolerance of the file's end. Any other picture ends where the file does, and is held where it doesn't"},
+  "soundTail": {"maxS": 10, "frameSteps": 1, "words": "where the stored probe is Matroska and gives the picture no duration, its picture may end up to maxS before the file: where every tag of the picture that starts DURATION is a time h:mm:ss.f, the longest of them is where it ends, that is more than endTolerance and at most maxS before the file's end, and a sound's own such tag ends within endTolerance of the file's end. The scan of its packets then ends within frameSteps of that tag, to a millisecond, not within endTolerance: a tag that is short would else let a package be short by as much again. Any other picture ends where the file does, and is held where it doesn't; so is one that runs on past such a tag, or starts late in a file whose tags count from its own start"},
   "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 600, "timeoutS": 180},
   "scan": {
     "form": 2,
@@ -1796,8 +1796,9 @@ def frame_counts(st):
 
 
 def plan_of(probe, duration_ms=None, file=None):
-    """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step,
-    codec, index, file, sha256, pictures}, codec its picture's codec_name, index its stream's, file the size and the qh1 of the
+    """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, told, step,
+    codec, index, file, sha256, pictures}, told whether its own tag gave the end (picture_ends), codec its picture's
+    codec_name, index its stream's, file the size and the qh1 of the
     record's file (its file block, file: file_recorded), sha256 what its fixity gives for one, in a list, empty where
     it gives none, and pictures how many pictures the container says it holds - the
     most any of its counts says (frame_counts), 0 where it gives none, None where one of them can't be read -, what a
@@ -1827,8 +1828,8 @@ def plan_of(probe, duration_ms=None, file=None):
     end = start + length
     told = picture_ends(probe, picture, end, step)
     counts = frame_counts(picture)
-    return {"start": start, "end": end if told is None else told, "step": step, "codec": picture.get("codec_name"),
-            "index": gate_count(picture.get("index")), "file": file_recorded(file),
+    return {"start": start, "end": end if told is None else told, "told": told is not None, "step": step,
+            "codec": picture.get("codec_name"), "index": gate_count(picture.get("index")), "file": file_recorded(file),
             "sha256": [v for k, v in gate_dict(gate_dict(file).get("fixity")).items() if k == "sha256"],
             "pictures": None if None in counts else max(counts, default=0)}
 
@@ -1848,14 +1849,16 @@ def picture_ends(probe, picture, end, step):
     """Where the picture of a Matroska file ends whose sound runs on after it, in seconds, or None where that isn't told
     and the picture ends where the file does (end, seconds; the plan's soundTail): Matroska gives a stream no
     duration, so the file's is all a probe says of it but for a tag. The picture has no duration of its own, its tags
-    say that it ends before the file, by soundTail's maxS at most, and a sound's own tag says that it is the sound
-    that ends there, within a frame step and 0.5 s. That the picture does end where the tag says, the reads of the file
-    bear out: the scan of every packet, the read-through of every frame and the windows are held to the plan's end, and
-    a file cut off, or one with a hole in it, holds less than its tags say."""
+    say that it ends before the file, by more than the tolerance (caption_tolerance: within it the file's end does as
+    well, and a tag that is short would be one more tolerance a package may lack) and by soundTail's maxS at most, and a
+    sound's own tag says that it is the sound that ends there, within the tolerance. That the picture does end where the
+    tag says, the reads of the file bear out: the scan of every packet ends within one frame step of it
+    (scan_tells_none), the read-through of every frame and the windows are held to the plan's end, and a file cut off, or
+    one with a hole in it, holds less than its tags say."""
     if gate_dict(probe.get("format")).get("format_name") != CONTAINERS[0] or gate_seconds(picture.get("duration")) is not None:
         return None
     told, slack = tag_end(picture), caption_tolerance({"step": step})
-    if told is None or told <= 0 or not 0 < end - told <= CAPTION_PLAN["soundTail"]["maxS"]:
+    if told is None or told <= 0 or not slack < end - told <= CAPTION_PLAN["soundTail"]["maxS"]:
         return None
     sounds = [tag_end(x) for x in probe["streams"] if isinstance(x, dict) and x.get("codec_type") == "audio"]
     return told if any(x is not None and abs(x - end) <= slack for x in sounds) else None
@@ -2038,8 +2041,10 @@ def scan_tells_none(scan, plan):
             or plan["pictures"] is None or scan["packets"] < plan["pictures"]:
         return False
     tol = caption_tolerance(plan)
+    # an end the picture's own tag gave is not the file's: every packet read has to end there, but for its rounding
+    at_end = CAPTION_PLAN["soundTail"]["frameSteps"] * plan["step"] + 0.001 if plan["told"] else tol
     return (scan["packets"] * plan["step"] >= plan["end"] - plan["start"] - tol
-            and abs(scan["span"]["start"] - plan["start"]) <= tol and abs(scan["span"]["end"] - plan["end"]) <= tol)
+            and abs(scan["span"]["start"] - plan["start"]) <= tol and abs(scan["span"]["end"] - plan["end"]) <= at_end)
 
 
 def scan_outdated(scan):
