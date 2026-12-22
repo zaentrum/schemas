@@ -74,6 +74,30 @@
     "gridRows": 10
   },
   "trailers": [],
+  "scan": {
+    "found": "progressive",
+    "done": "none",
+    "judgedBy": "pictures",
+    "fieldOrder": "progressive",
+    "order": null,
+    "orderBy": null,
+    "orderSeen": null,
+    "frameRate": "24/1",
+    "filter": null,
+    "verified": {
+      "ok": true,
+      "complete": true,
+      "why": null,
+      "sampleDone": "none",
+      "sampleFound": "progressive",
+      "frames": 17616,
+      "packets": 17616,
+      "leading": 0,
+      "chunksInFields": 0,
+      "sizeBytes": 6300000000,
+      "qh1": "sha256:f413f59d19fd01cc12f217d9aacad815be506f43dd298e761a06b50d5ac066cd"
+    }
+  },
   "sizeBytes": 734000000,
   "peakBandwidthBps": 8192000,
   "fidelity": {
@@ -119,7 +143,8 @@
     "audioDescriptionTracks": 0,
     "sdhSubtitleLanguages": [],
     "forcedSubtitleLanguages": [],
-    "closedCaptions": false
+    "closedCaptions": false,
+    "scan": "none"
   },
   "checksums": {
     "file": "checksums.sha256",

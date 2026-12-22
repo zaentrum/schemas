@@ -232,22 +232,25 @@ class CaptionsTimeout(Exception):
 # to make a source over left as they are (fields-left), nothing to do (none), or an examination that
 # told nothing (unexamined) — and what the picture was found to be (found): the words the transcoder
 # says them in. A word not known here is kept as it is. The deletion
-# gate does not read done: no word of it lets an original in fields go. It reads found: any word but
-# progressive, one not known here among them, says the original is in fields (in_fields).
+# gate lets no original in fields go by a word of done. It reads found: any word but progressive, one not
+# known here among them, says the original is in fields (in_fields); and progressive proves that it is not
+# only by a read-through of that very original (frames_proven).
 SCAN_DONE = ("inverse-telecine", "progressive", "deinterlaced-field", "deinterlaced-frame", "fields-kept",
              "field-matched", "fields-left", "none", "unexamined")
 SCAN_FOUND = ("fields", "film", "telecine", "mixed", "progressive", "unknown", "field-pictures", "unexamined")
 # The words of a scan a record keeps beside done and found; the counts of the examination of a sample
 # (idet: as the frames are, after fieldmatch, the 3:2 blocks, and its windows by what each saw); and what
-# the read-through of the whole title found (verified), as the transcoder writes them. Each is kept
-# where it is one, and left out where not.
+# the read-through of the whole title found (verified), as the transcoder writes them, with the size and the
+# qh1 of the file it read (sizeBytes, qh1), which no writer gives yet. Each is kept where it is one, and left
+# out where not.
 SCAN_WORDS = ("judgedBy", "fieldOrder", "order", "orderBy", "frameRate", "filter")
 SCAN_COUNTS = ("frames", "tff", "bff", "progressive", "undetermined", "repeatedTop", "repeatedBottom",
                "matchedCombed", "matchedDetermined", "matchedRun", "cadenceBlocks", "otherBlocks", "blindBlocks")
 SCAN_WINDOWS = ("film", "video", "whole", "unsure", "detail")
 VERIFIED_WORDS = ("why", "sampleDone", "sampleFound")
 VERIFIED_COUNTS = ("frames", "chunksInFields", "otherOrder", "offCadence", "repeats", "matchedUnsure", "combedOut",
-                   "combedOutRun", "droppedDistinct", "uncertainCycles", "seen", "blindRun", "leading", "packets")
+                   "combedOutRun", "droppedDistinct", "uncertainCycles", "seen", "blindRun", "leading", "packets",
+                   "sizeBytes")
 VERIFIED_FLAGS = ("ok", "complete")
 
 
@@ -1440,7 +1443,7 @@ def scan_block(scan):
     or null, and whether the examination saw that order (orderSeen, or null); the counts of the
     examination (idet: SCAN_COUNTS, and its windows, SCAN_WINDOWS), left out where it gives none; and
     what the read-through of the whole title found (verified: VERIFIED_FLAGS, VERIFIED_WORDS and
-    VERIFIED_COUNTS),
+    VERIFIED_COUNTS, and the qh1 of the file it read, where it is one),
     left out where none ran. None for a manifest without one: no object, or one that says neither what
     was done nor what was found. One that says what was done and not what was found was found unknown,
     and one that says what was found and not what was done did nothing it names (done null)."""
@@ -1461,7 +1464,8 @@ def scan_block(scan):
     if isinstance(verified, dict):
         out["verified"] = {**{k: verified[k] if isinstance(verified.get(k), bool) else None for k in VERIFIED_FLAGS},
                            **{k: text(verified.get(k)) for k in VERIFIED_WORDS},
-                           **counts_of(verified, VERIFIED_COUNTS)}
+                           **counts_of(verified, VERIFIED_COUNTS),
+                           **({"qh1": verified["qh1"]} if "qh1" in verified and file_told(verified)[1] else {})}
     return out
 
 
@@ -2120,17 +2124,18 @@ def field_order_word(order):
 def read_through(verified):
     """Whether a scan's read-through of the whole title (verified) bore out whole frames and read all of it: ok
     and complete true, and its counts adding up - it read every packet of the stream but its leading pictures,
-    frames = packets - leading, no other slack. One without leading (a scan from before that rule), or without
-    packets, is never complete."""
+    frames = packets - leading, no other slack, and at most the plan's wholeLeadingMax of them. One without leading (a
+    scan from before that rule), or without packets, is never complete."""
     if not isinstance(verified, dict) or verified.get("ok") is not True or verified.get("complete") is not True:
         return False
-    frames, packets, leading = (gate_count(verified.get(k)) for k in ("frames", "packets", "leading"))
+    frames, packets = gate_count(verified.get("frames")), gate_count(verified.get("packets"))
+    leading = gate_count(verified.get("leading"), CAPTION_PLAN["wholeLeadingMax"])
     return None not in (frames, packets, leading) and frames == packets - leading
 
 
 def scan_holds(pkg):
-    """Why the scan of the package record pkg keeps its title's originals in fields, or None where it says
-    nothing (a package without a scan) or lets them go the ordinary way: one whose found is exactly progressive,
+    """Why the scan of the package record pkg keeps its title's originals in fields, or None where the package has
+    none, which proves nothing (frames_proven), or where it says no fields: one whose found is exactly progressive,
     whose read-through of the whole title is ok and complete (read_through), whose done is progressive or none,
     and whose own counts don't say otherwise: its read-through counted no chunk in fields (chunksInFields), and
     its examination (idet), where it gives one, no more top- and bottom-field pictures than whole frames. A record
@@ -2174,7 +2179,8 @@ def in_fields(sources, packages=(), probes=(), reads=()):
     otherwise, none given, since ffprobe's JSON leaves an unknown one out); a caption window of a picture or of
     a read that counted interlaced frames, or a count that can't be read (windows_count_fields); a read that is
     no object or has no windows; or the scan of any package of the title that doesn't let it go (scan_holds).
-    A package without a scan says nothing. No word of what a scan says was done lets an original go."""
+    None is no proof that there are no fields: windows are samples, and a package without a scan says nothing; what
+    proves it is asked beside this (frames_proven, held_since). No word of what a scan says was done lets an original go."""
     for s in sources:
         if not isinstance(s, dict):
             return "a source record of it can't be read"
@@ -2401,17 +2407,45 @@ def windows_of_another(record):
     return None
 
 
+def frames_proven(pkg, plan):
+    """Whether the package record pkg proves that the picture of an original has no fields, over the plan's span of the
+    original (plan_of) and its file: its scan says so (scan_holds: found and done, a read-through of the whole title,
+    ok, complete, every packet but the leading pictures) and its read-through (verified)
+    - was of the very original: the size and the qh1 of the file it read (sizeBytes, qh1: file_told) are both the
+      record's. A scan that names no file, as every one before 2026-12-23, may be of another original, or of a package;
+    - counted no chunk in fields, and says so (chunksInFields 0, not left out);
+    - read as many packets at least as the container says the original holds pictures, and enough at the frame step to
+      cover the plan's span within the tolerance (caption_tolerance);
+    and the field order it was marked with, where the scan gives one (fieldOrder), is progressive. What the examination
+    of a sample found (idet) proves nothing, and neither does a package without a scan."""
+    if plan is None or None in plan["file"] or plan["pictures"] is None or scan_holds(pkg) is not None:
+        return False
+    scan = gate_dict(pkg.get("scan"))
+    verified = gate_dict(scan.get("verified"))
+    packets = gate_count(verified.get("packets"))
+    return (packets is not None and file_told(verified) == plan["file"] and gate_count(verified.get("chunksInFields")) == 0
+            and (scan.get("fieldOrder") is None or scan["fieldOrder"] == WHOLE_FRAMES) and packets >= plan["pictures"]
+            and packets * plan["step"] >= plan["end"] - plan["start"] - caption_tolerance(plan))
+
+
 def held_since(sources, packages=(), probes=()):
     """What holds an original since 2026-12-23 alone ({key: why}), beside what gate_holds held it for before: a probe
     (probe_of_another), or caption windows (windows_of_another), of another file than its record, for both keys;
-    a field anywhere that says there are closed captions (captions_said)."""
+    a field anywhere that says there are closed captions (captions_said); and, for interlaced, that no package of the
+    title proves the picture of each source to have no fields (frames_proven), windows being samples."""
     out = {}
     probes = list(probes)
     for i, s in enumerate(sources):
-        why = probe_of_another(s, probes[i] if i < len(probes) else None) or windows_of_another(s)
+        probe = probes[i] if i < len(probes) else None
+        why = probe_of_another(s, probe) or windows_of_another(s)
         if why:
             out.setdefault("closedCaptions", why)
             out.setdefault("interlaced", why)
+        s = gate_dict(s)
+        plan = plan_of(probe, gate_dict(s.get("container")).get("durationMs"), s.get("file"))
+        if not any(frames_proven(k, plan) for k in packages):
+            out.setdefault("interlaced", "no scan of a package of the title read every frame of this very file and found "
+                                         "it progressive")
     why = captions_said(sources, packages, probes)
     if why:
         out.setdefault("closedCaptions", why)
@@ -2438,7 +2472,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
     the scan its record lacks is the read's, then, and so is the file its record's windows don't name. And, last, what
     holds it since 2026-12-23 alone (held_since): a probe or windows of another file, any field that says closed
-    captions, whatever the rest says."""
+    captions, whatever the rest says, and a picture no read-through of the very file proved to have no fields."""
     out = {}
 
     def both(why):

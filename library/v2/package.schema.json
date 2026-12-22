@@ -65,7 +65,7 @@
     },
     "scan": {
       "type": "object",
-      "description": "What the package's picture is as far as fields go, as the transcoder's contract says it and the packager's manifest keeps it (libv2_records.scan_block): what was done (done) and what the picture was found to be (found), in the words the transcoder says them in, and how it was judged and done, the examination's counts (idet) and what the read-through of the whole title found (verified). A word the record does not know is kept as it is. Left out where the manifest says nothing of it. Its essence carries done (scan). The deletion gate does not read done: no word of it lets an original in fields go. A scan keeps the original in fields unless its found is exactly progressive, its read-through (verified) is ok and complete with frames = packets - leading, and its done is progressive or none (libv2_records.scan_holds).",
+      "description": "What the package's picture is as far as fields go, as the transcoder's contract says it and the packager's manifest keeps it (libv2_records.scan_block): what was done (done) and what the picture was found to be (found), in the words the transcoder says them in, and how it was judged and done, the examination's counts (idet) and what the read-through of the whole title found (verified). A word the record does not know is kept as it is. Left out where the manifest says nothing of it. Its essence carries done (scan). No word of done lets an original in fields go. A scan keeps the original in fields unless its found is exactly progressive, its read-through (verified) is ok and complete with frames = packets - leading, and its done is progressive or none (libv2_records.scan_holds). And it is what lets one go: an original whose title has no package with such a scan, of a read-through of that very file (verified.sizeBytes, verified.qh1) that counted no chunk in fields and read as many packets as the picture has, is kept as one whose fields are not known (libv2_records.frames_proven).",
       "required": [
         "found",
         "done",
@@ -90,7 +90,7 @@
             "null"
           ],
           "minLength": 1,
-          "description": "What was done to the picture as far as fields go: inverse-telecine, progressive, deinterlaced-field, deinterlaced-frame, fields-kept, field-matched, fields-left, none or unexamined, or a word not known here, kept as it is; null where the manifest says what was found alone. Not read by the deletion gate."
+          "description": "What was done to the picture as far as fields go: inverse-telecine, progressive, deinterlaced-field, deinterlaced-frame, fields-kept, field-matched, fields-left, none or unexamined, or a word not known here, kept as it is; null where the manifest says what was found alone. No word of it lets an original in fields go; any but none or progressive keeps the original by the deletion gate."
         },
         "judgedBy": {
           "type": [
@@ -248,6 +248,15 @@
               "minimum": 0,
               "description": "The stream's packets the read-through counted."
             },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The size of the file the read-through read, the original itself and never the package, taken from the open file before the first packet and again after the last. The deletion gate takes the read-through as proof that a picture has no fields only where this and qh1 are the original's own (its source record's file.sizeBytes, file.fixity.qh1). Left out where the writer names no file, as every one before 2026-12-23: it proves nothing then, and the original is kept."
+            },
+            "qh1": {
+              "$ref": "defs.schema.json#/$defs/sha256",
+              "description": "The qh1 of the file the read-through read, sha256(first 64 KiB || last 64 KiB || uint64be(size)), taken as sizeBytes is."
+            },
             "ok": {
               "type": [
                 "boolean",
@@ -284,7 +293,8 @@
             },
             "chunksInFields": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "How many chunks of the title were in fields, 0 written as 0: a read-through that leaves it out proves nothing to the deletion gate."
             },
             "otherOrder": {
               "type": "integer",

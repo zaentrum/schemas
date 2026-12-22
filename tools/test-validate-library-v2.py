@@ -1172,6 +1172,23 @@ CASES = [
     ("a deletion one of whose windows does not count its interlaced frames", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"]["windows"][4].pop("interlacedFrames"))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    # fields between two windows are seen by a read-through of every frame alone
+    ("a deletion of an original no package's scan read through", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: (d.pop("scan"), d["essence"].pop("scan")))),
+     "deletes an original the gate keeps (interlaced: no scan of a package of the title read every frame of this very "
+     "file and found it progressive)", []),
+    ("a deletion of an original whose package's read-through names no file", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: [d["scan"]["verified"].pop(k) for k in ("sizeBytes", "qh1")])),
+     "deletes an original the gate keeps (interlaced: no scan of a package of the title read every frame", []),
+    ("a deletion of an original whose package's read-through was of another file", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["scan"]["verified"].update(qh1="sha256:" + "0" * 64))),
+     "deletes an original the gate keeps (interlaced: no scan of a package of the title read every frame", []),
+    ("a deletion of an original no package's scan read through, made while windows were enough: a note", True,
+     lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"].pop("scan")),
+                edit(pkg(gone(r)), lambda d: (d.pop("scan"), d["essence"].pop("scan")))),
+     "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
+    ("a read-through whose qh1 is no hash", False,
+     lambda r: edit(pkg(gone(r)), lambda d: d["scan"]["verified"].update(qh1="0" * 64)), "does not match", []),
     ("a source record whose windows were read of another file than the record's", False,
      lambda r: edit(movie_source(r), lambda d: picture(d).update(**dict(picture_read(), captionSizeBytes=1))),
      "the caption windows of its record's picture were read of another file than its record's: 1 bytes", []),
@@ -1337,7 +1354,7 @@ CASES = [
     ("a deletion after the rule whose record's probe gives no frame rate to place the windows by", False,
      lambda r: (later(r), [reprobe(p, lambda d: [next(x for x in d["streams"] if x["codec_type"] == "video").pop(k)
                                                 for k in ("avg_frame_rate", "r_frame_rate")]) for p in gone_sources(r)]),
-     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known; interlaced: no scan", []),
     ("a deletion after the rule whose read has a seventh window past the plan's six", False,
      lambda r: (later(r), edit(deletion(r), lambda d: d["captionsRead"]["windows"].append(
          dict(d["captionsRead"]["windows"][-1], at=0.95, start=700.0, end=702.0)))),

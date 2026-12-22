@@ -193,6 +193,18 @@ def packet_scan(duration_s, codec, file):
             "qh1": file["fixity"]["qh1"]}
 
 
+def frames_scan(duration_s, file):
+    """The scan of a package whose original, duration_s seconds at 24 a second, was read through to its last packet and
+    has no fields: the read-through (verified) names the file it read (file, a source record's file block), which is
+    what proves it to the deletion gate."""
+    packets = int(duration_s * 24)
+    return {"found": "progressive", "done": "none", "judgedBy": "pictures", "fieldOrder": "progressive", "order": None,
+            "orderBy": None, "orderSeen": None, "frameRate": "24/1", "filter": None,
+            "verified": {"ok": True, "complete": True, "why": None, "sampleDone": "none", "sampleFound": "progressive",
+                         "frames": packets, "packets": packets, "leading": 0, "chunksInFields": 0,
+                         "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"]}}
+
+
 def picture_read(duration_s, captions=True, counted=False):
     """A record's picture's keys of its caption read (caption_read): captionWindows, captionSpan, captionGop."""
     read = caption_read(duration_s, captions, counted)
@@ -367,7 +379,7 @@ def version_record(vdir, vid, edition, presentation, runtime_ms, source_ids, ori
 
 def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_bytes,
                    subtitles=(), recipe=None, created=PACKAGED, record="version.json", originals=(),
-                   folders=PACKAGE_DIRS, hls=None):
+                   folders=PACKAGE_DIRS, hls=None, scan=None):
     """The record and the package files must already be written: the checksums cover them. Closes
     the chain: checksums, then package.json with their hash, then .complete with package.json's."""
     doc = {
@@ -375,12 +387,13 @@ def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_
         "packagedBy": "packager example", "state": "complete", "role": role, "durationMs": duration_ms,
         "recipe": recipe or {"video": "hevc re-encode", "audio": "aac-lc 2ch 192k", "subtitles": None},
         "renditions": ren, "subtitles": list(subtitles), "trickplay": dict(TRICKPLAY), **({"hls": hls} if hls else {}),
-        "trailers": [],
+        "trailers": [], **({"scan": scan} if scan else {}),
         "sizeBytes": size_bytes, "peakBandwidthBps": 8192000,
         "fidelity": {"lossless": not losses, "losses": list(losses),
                      "droppedSourceStreams": sorted({l["sourceStreamIndex"] for l in losses
                                                      if l["kind"].endswith("-dropped") and l["sourceStreamIndex"] is not None})},
-        "essence": pkg_essence, "checksums": checksums(vdir, record, originals, folders),
+        "essence": dict(pkg_essence, **({"scan": scan["done"]} if scan else {})),
+        "checksums": checksums(vdir, record, originals, folders),
     }
     data = write(os.path.join(vdir, "package.json"), doc)
     write(os.path.join(vdir, ".complete"), (sha(data) + "\n").encode())
@@ -481,7 +494,8 @@ def movie():
                     {"kind": "subtitle-dropped", "detail": "1 of 1 source subtitle track(s) not packaged",
                      "sourceStreamIndex": 2}],
                    734000000,
-                   recipe={"video": "hevc re-encode, 800p and 533p", "audio": "aac-lc 2ch 192k", "subtitles": None})
+                   recipe={"video": "hevc re-encode, 800p and 533p", "audio": "aac-lc 2ch 192k", "subtitles": None},
+                   scan=frames_scan(734.0, src1["file"]))  # every frame of the original read through: it has no fields
     # The original is gone. What the package failed to carry stays computable from the records
     # beside it; what a person agreed to lose is only ever here.
     # Its record keeps no read of its closed captions; the catalog's read that allowed the deletion, window

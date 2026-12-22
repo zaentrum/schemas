@@ -904,7 +904,7 @@ def test_records(t):
                                                                                "title": "No commentary"},
          "disposition": {}}]}, captions={0: {"windows": [{"at": 0, "start": 0.0, "end": 1.0, "frames": 24, "captions": False,
                                                         "interlacedFrames": 0, "whole": True, "packets": 24, "leading": 0}],
-                                           "span": {"start": 0.0, "end": 1.0}, "gop": 0.0}},
+                                           "span": {"start": 0.0, "end": 1.0}, "gop": 0.0, **READ_OF}},
         signature={0: clean_scan(1.0, "hevc", packets=24)}, file=ORIGINAL)
     renditions = {"video": [{"height": 1080}],
                   "audio": [rec.audio_rendition({"language": "ger", "title": x["title"], "channels": 2}, i)
@@ -1196,6 +1196,18 @@ def clean_scan(end, codec="h264", start=0.0, **more):
     found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise."""
     return dict({"form": 1, "codec": codec, "complete": True, "packets": round((end - start) * 25),
                  "span": {"start": start, "end": end}, "captions": False, **READ_OF}, **more)
+
+
+def proven(file=None, packets=25000, more=(), **verified):
+    """A package of a title whose scan proves that an original has no fields (frames_proven): a read-through of the
+    file a record describes (file, its file block; ORIGINAL's by default) that read packets pictures, by default those
+    of 1000 s at 25 a second, and found it progressive; more, what its scan says otherwise, and verified, what its
+    read-through does."""
+    file = file or ORIGINAL
+    return {"scan": dict({"found": "progressive", "done": "none", "fieldOrder": "progressive", "verified": dict({
+        "ok": True, "complete": True, "why": None, "sampleDone": "none", "sampleFound": "progressive", "frames": packets,
+        "packets": packets, "leading": 0, "chunksInFields": 0, "sizeBytes": file["sizeBytes"],
+        "qh1": file["fixity"]["qh1"]}, **verified)}, **dict(more))}
 
 
 def captioned_clips(tmp):
@@ -1559,7 +1571,7 @@ def test_captions_and_fields(t):
                 t.eq("the gate keeps a file off the list for its captions and its fields alike, one with a "
                      "caption track of its own for its captions, and one whose picture carries them - the program "
                      "stream of the captioned MPEG-2 picture - for its captions, whatever its essence says",
-                     {n: sorted(rec.gate_holds([r], (), [probed[n]])) for n, r in records.items()},
+                     {n: sorted(rec.gate_holds([r], [proven(r["file"])], [probed[n]])) for n, r in records.items()},
                      {"PS": ["closedCaptions"], "C608": ["closedCaptions"], "FIELDS": ["interlaced"],
                       "FLV": ["closedCaptions", "interlaced"], "MPEG4": ["closedCaptions", "interlaced"],
                       "TMCD": []})
@@ -2130,14 +2142,14 @@ else:
     old_record = {"container": {"format": "mov,mp4,m4a,3gp,3g2,mj2"}, "essence": {"closedCaptions": False},
                   "streams": [dict(tracks[2]["streams"][0]), {"index": 1, "type": "subtitle", "codec": "eia_608",
                                                               "dispositions": {}}]}
+    of_captions = lambda held: {k: why for k, why in held.items() if k == "closedCaptions"}
     t.eq("and the gate keeps an original whose record, written before it said so, or whose probe has such a stream",
-         [rec.gate_holds([old_record]), rec.gate_holds([dict(old_record, streams=old_record["streams"][:1])],
-                                                      probes=[{"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
-                                                               "streams": [{"index": 0, "codec_type": "video",
-                                                                            "codec_name": "h264", "disposition": {},
-                                                                            "field_order": "progressive"},
-                                                                           {"codec_type": "data",
-                                                                            "codec_tag_string": "c708"}]}])],
+         [of_captions(rec.gate_holds([old_record])),
+          of_captions(rec.gate_holds([dict(old_record, streams=old_record["streams"][:1])],
+                                     probes=[{"format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
+                                              "streams": [{"index": 0, "codec_type": "video", "codec_name": "h264",
+                                                           "disposition": {}, "field_order": "progressive"},
+                                                          {"codec_type": "data", "codec_tag_string": "c708"}]}]))],
          [{"closedCaptions": "a stream of its record is closed captions of its own"},
           {"closedCaptions": "a stream of its probe is closed captions of its own"}])
     counted = rec.probed(picture, file=ORIGINAL, captions={0: planned(("windows", [dict(planned()["windows"][0], interlacedFrames=3),
@@ -2174,7 +2186,7 @@ else:
     hevc_plan = rec.plan_of(hevc, 1000000, ORIGINAL)
     gone = lambda probe, record, r, over: sorted(
         k for k in rec.deletion_gate([rec.essence_as_read(record["essence"], r, over)], {},
-                                     rec.gate_holds([record], probes=[probe], reads=[r]))
+                                     rec.gate_holds([record], packages=[proven()], probes=[probe], reads=[r]))
         if k in ("closedCaptions", "interlaced"))
     keeps = ["closedCaptions"]
     taken = lambda p, **more: dict(rec.probed(p, file=ORIGINAL, **more), file=ORIGINAL)
@@ -2350,12 +2362,10 @@ else:
               **({} if o is None else {"field_order": o})}]})["essence"]["interlaced"]
           for o in ("tt", "bb", "tb", "bt", "progressive", "unknown", None)],
          [True, True, True, True, False, False, False])
-    t.eq("an unmarked original of progressive pictures goes the ordinary way where no package has a scan, and is "
-         "kept where one found fields in it, whatever that package did, and where one found progressive without "
-         "the whole title read through",
+    t.eq("an unmarked original of progressive pictures is kept where one package found fields in it, whatever that "
+         "package did, where one found progressive without the whole title read through, and where no package has a scan",
          [held(rec.deletion_gate, [whole["essence"]], r["essence"], rec.gate_holds([whole], [r])) for r in records],
-         [["interlaced"], ["interlaced"], ["interlaced"], ["interlaced"], ["interlaced"], ["interlaced"], ["interlaced"],
-          ["interlaced"], []])
+         [["interlaced"]] * 9)
     readers = ([validator] if validator else []) + [rebuild]
     probes_now = [{"format": {"format_name": f}, "streams": [dict(picture["streams"][0], codec_name=c), *more]}
                   for f, c, more in (("asf", "h264", ()), ("matroska,webm", "vc1", ()), ("mpegts", "h264", (data,)),
@@ -2697,7 +2707,7 @@ def test_unclear_read(t):
                "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
                "that is null": None}
     keeps = lambda m, r, *reads: "closedCaptions" in m.deletion_gate(
-        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], (), [probe], list(reads)))
+        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], [proven()], [probe], list(reads)))
     t.eq("an original whose record knows by its windows and its scan that it has no closed captions goes, with no read of "
          "its deletion, with a clean one, and with one of windows alone that tell none; the same in all three copies",
          [[keeps(m, knows), keeps(m, knows, of(scan=clean)), keeps(m, knows, of())] for m in readers],
@@ -2737,7 +2747,7 @@ def test_windows_of_the_file(t):
         "essence": {"closedCaptions": False, "interlaced": False, **({"closedCaptionsKnown": True} if known else {})}}
     read = lambda **more: dict({"windows": six, "span": span, "gop": 1.0, "scan": clean}, **more)
     lost = lambda m, r, *reads: [k for k in m.deletion_gate(
-        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], (), [probe], list(reads)))
+        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], [proven()], [probe], list(reads)))
         if k in ("closedCaptions", "interlaced")]
     another = "sha256:" + "5b" * 32
     files = {"its own": READ_OF, "none": {}, "of another size": dict(READ_OF, sizeBytes=READ_OF["sizeBytes"] + 1),
@@ -2774,6 +2784,70 @@ def test_windows_of_the_file(t):
          [{n: (lost(m, record(**dict(named, captionWindows=w))), lost(m, record(False), read(windows=w, **READ_OF)))
            for n, w in counts.items()} for m in readers],
          [{n: ([], []) if n in ("in every window", "in a whole read") else (captions, captions) for n in counts}] * len(readers))
+
+
+def test_frames_of_the_file(t):
+    """An original goes only where a package of its title carries the scan of a read-through of that very file, every
+    frame of it, that found it progressive: fields between two windows are seen by nothing else."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    film = {"index": 0, "codec_type": "video", "codec_name": "h264", "field_order": "progressive", "disposition": {},
+            "start_time": "0.000000", "avg_frame_rate": "25/1"}
+    probe = lambda **more: {"format": {"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"},
+                            "streams": [dict(film, **more)]}
+    record = lambda file=ORIGINAL: {
+        "file": file, "offList": [], "container": {"durationMs": 1000000},
+        "streams": [{"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive", "dispositions": {}}],
+        "essence": {"closedCaptions": False, "interlaced": False}}
+    without = lambda *keys: {"scan": dict(proven()["scan"], verified={
+        k: v for k, v in proven()["scan"]["verified"].items() if k not in keys})}
+    another = "sha256:" + "5b" * 32
+    goes = {"a read-through of every frame of it": [proven()], "beside a package without a scan": [{}, proven()],
+            "two leading pictures": [proven(packets=25002, frames=25000, leading=2)],
+            "16 of them": [proven(packets=25016, frames=25000, leading=16)], "whole frames as found": [proven(more={"done": "progressive"})],
+            "no field order given": [proven(more={"fieldOrder": None})],
+            "packets that cover the picture within the tolerance": [proven(packets=24987)],
+            "beside one of another file": [proven(sizeBytes=1), proven()]}
+    kept = {"no package": [], "a package without a scan": [{"essence": {}}], "a scan that is null": [{"scan": None}],
+            "no read-through": [{"scan": {"found": "progressive", "done": "none"}}],
+            "a sample alone": [{"scan": {"found": "progressive", "done": "none", "verified": None,
+                                         "idet": {"tff": 0, "bff": 0, "progressive": 1000}}}],
+            "no file named": [without("sizeBytes", "qh1")], "its size alone": [without("qh1")], "its qh1 alone": [without("sizeBytes")],
+            "of another size": [proven(sizeBytes=ORIGINAL["sizeBytes"] + 1)], "of another qh1": [proven(qh1=another)],
+            "a size as a text": [proven(sizeBytes=str(ORIGINAL["sizeBytes"]))],
+            "chunks in fields not said": [without("chunksInFields")], "null of them": [proven(chunksInFields=None)],
+            "false of them": [proven(chunksInFields=False)], "one of them": [proven(chunksInFields=1)],
+            "one packet too few for the picture": [proven(packets=24986)], "a picture not decoded": [proven(frames=24999)],
+            "17 leading pictures": [proven(packets=25017, frames=25000, leading=17)], "cut short": [proven(complete=False)],
+            "not borne out": [proven(ok=False)], "deinterlaced": [proven(more={"done": "deinterlaced-frame"})],
+            "a film made whole": [proven(more={"done": "inverse-telecine"})], "marked in fields": [proven(more={"fieldOrder": "tt"})],
+            "found otherwise": [proven(more={"found": "mixed"})],
+            "beside one that found fields": [proven(), proven(more={"found": "fields"})],
+            "two halves of a proof": [without("qh1"), without("sizeBytes")]}
+    holds = lambda m, packages, p=probe(), sources=(record(),), probes=None: "interlaced" in m.gate_holds(
+        list(sources), packages, probes or [p] * len(sources))
+    t.eq("fields let an original go where a package of the title carries the scan of a read-through of that very file "
+         "that found it progressive to its last packet; the same in all three copies",
+         [{n: holds(m, x) for n, x in goes.items()} for m in readers], [dict.fromkeys(goes, False)] * len(readers))
+    t.eq("and keep it where none does: no scan, a sample alone, a file it doesn't name or another's, fewer packets than "
+         "the picture has, chunks in fields it counted or doesn't say, or a source made over; the same in all three copies",
+         [{n: holds(m, x) for n, x in kept.items()} for m in readers], [dict.fromkeys(kept, True)] * len(readers))
+    counts = {"25000": False, "25001": True, "N/A": True}
+    t.eq("a read-through of fewer packets than the container says it holds pictures did not read them all, and one of a "
+         "count that can't be read can't be held to it; nor is there a proof for an original without a plan, or whose "
+         "record gives no qh1; the same in all three copies",
+         [({n: holds(m, [proven()], probe(nb_frames=n)) for n in counts}, holds(m, [proven()], probe(avg_frame_rate="N/A")),
+           holds(m, [proven()], sources=[record(dict(ORIGINAL, fixity={}))])) for m in readers],
+         [(counts, True, True)] * len(readers))
+    second = dict(ORIGINAL, sizeBytes=5 << 30, fixity={"qh1": another})
+    t.eq("each source of a version needs its own: one of two proven keeps both, and both proven, by two packages, go; "
+         "the same in all three copies",
+         [[holds(m, packages, sources=[record(), record(second)]) for packages in (
+             [proven()], [proven(second)], [proven(), proven(second)])] for m in readers], [[True, True, False]] * len(readers))
+    kept_of = lambda **more: {k: v for k, v in rec.scan_block(proven(**more)["scan"])["verified"].items() if k in ("sizeBytes", "qh1")}
+    t.eq("a package's record keeps the size and the qh1 its manifest's read-through names, and leaves out what is none",
+         [kept_of(), kept_of(qh1=None), kept_of(qh1="5b" * 32), kept_of(sizeBytes="1"), kept_of(sizeBytes=-1, qh1=["x"])],
+         [READ_OF, {"sizeBytes": READ_OF["sizeBytes"]}, {"sizeBytes": READ_OF["sizeBytes"]}, {"qh1": READ_OF["qh1"]}, {}])
 
 
 def test_signature_beside_a_scan(t):
@@ -2837,7 +2911,7 @@ def test_said_anywhere(t):
             "a package's rendition's window": (record(), probe(), [package({"captionWindows": [dict(six[0], captions=True)]})])}
     read = {"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": clean}
     keeps = lambda m, r, p, packages, *reads: m.deletion_gate(
-        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], packages, [p], list(reads)))
+        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], [*packages, proven()], [p], list(reads)))
     t.eq("an original of clean windows and a clean scan goes where no field of its record, its probe or its title's "
          "packages says closed captions; the same in all three copies",
          [{n: (keeps(m, *x), keeps(m, *x, read)) for n, x in silent.items()} for m in readers],
@@ -2869,12 +2943,13 @@ def test_another_probe(t):
              ("one that can't be read", probe(size="N/A"), both), ("another container on the lists", probe(format_name="mpegts"), both)]
     t.eq("a probe whose size or container is not its record's is of another file, and keeps the original for both of the "
          "gate's own keys; the same in all three copies",
-         [[(n, sorted(m.gate_holds([record], (), [p]))) for n, p, _ in cases] for m in readers],
+         [[(n, sorted(m.gate_holds([record], [proven()], [p]))) for n, p, _ in cases] for m in readers],
          [[(n, want) for n, _, want in cases]] * len(readers))
     with tempfile.TemporaryDirectory() as tmp:
         sid = str(uuid.uuid4())
         path = os.path.join(tmp, "sources", sid, "ffprobe.json")
         jwrite(path, probe())
+        jwrite(os.path.join(tmp, "versions", str(uuid.uuid4()), "package.json"), proven())
         of = dict(record, sourceId=sid, probe={"sha256": "sha256:" + digest(path)})
         said = lambda: [(sorted(m.title_holds(tmp, [of])), m.plan_for(tmp, of) == plan, m.plan_for(tmp, of)) for m in readers[1:]]
         before = said()
@@ -2920,7 +2995,7 @@ def test_gate_film_and_counts(t):
          "record's picture is the film, a cover before it or not; of an H.264 film the probe alone marks attached_pic, "
          "field order tt, its fields; of a probe whose one video stream is a cover, both; and of a record whose "
          "picture says HEVC over an H.264 film, the captions all the same; the same in all three copies",
-         [[sorted(m.gate_holds([r], (), [p])) for r, p in cases] for m in readers],
+         [[sorted(m.gate_holds([r], [proven()], [p])) for r, p in cases] for m in readers],
          [[[], ["closedCaptions"], ["closedCaptions", "interlaced"], ["closedCaptions", "interlaced"],
            ["closedCaptions", "interlaced"], [], ["interlaced"], ["closedCaptions", "interlaced"],
            ["closedCaptions"]]] * len(readers))
@@ -2961,7 +3036,7 @@ def test_gate_film_and_counts(t):
     t.eq("a record whose picture says HEVC, over an H.264 film, its essence not knowing its captions and a read "
          "telling none, keeps its captions by its own word; the same in all three copies",
          [sorted(m.deletion_gate([m.essence_as_read(hevc_record["essence"], [clean], plan)], {},
-                                 m.gate_holds([hevc_record], (), [probe()], [clean]))) for m in readers],
+                                 m.gate_holds([hevc_record], [proven()], [probe()], [clean]))) for m in readers],
          [["closedCaptions"]] * len(readers))
     nan, inf = float("nan"), float("inf")
     read = lambda **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}, **more)
@@ -8782,6 +8857,7 @@ def main():
                         ("a read that says nothing clearly", test_unclear_read),
                         ("closed captions said anywhere", test_said_anywhere),
                         ("windows of the file they name", test_windows_of_the_file),
+                        ("every frame of the file, or its fields are not known", test_frames_of_the_file),
                         ("a signature beside a scan", test_signature_beside_a_scan),
                         ("a probe of another file", test_another_probe),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
