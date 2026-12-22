@@ -3707,6 +3707,10 @@ def test_told_of_the_original(t):
     t.eq("the source record says how", [picture(whole_title(rec, p)[0])["stereo3d"] for p in (views["side data without a type"][0], views["of a type"][0], views["two views by number"][0], views["a tag Stereo_Mode"][0], one["a tag of one view"])],
          ["unknown", "top and bottom", "multiview", "left_right", None])
 
+    t.eq("HDR10+ a probe lists is lost by its own name alone, by the word of a stream and by that of a frame", {x: lost(side(x)) for x in (
+        "HDR10+ Dynamic Metadata (SMPTE 2094-40)", "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)")}, dict.fromkeys(
+            ("HDR10+ Dynamic Metadata (SMPTE 2094-40)", "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"), ["hdr10Plus"]))
+
     # what no package keeps of a picture and of a file
     seen = {"a crop": (side("Frame Cropping", crop_top=140, crop_bottom=140), "pictureMetadata"), "a sphere": (side("Spherical Mapping", projection="equirectangular"), "pictureMetadata"), "HDR Vivid": (side("HDR Dynamic Metadata CUVA 005.1 2021 (Vivid)"), "pictureMetadata"),
             "the light of a room": (side("Ambient viewing environment"), "pictureMetadata"), "one no one knows": (side("A new thing"), "pictureMetadata"), "one without a name": (film(side_data_list=[{}]), "pictureMetadata"),

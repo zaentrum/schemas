@@ -1492,7 +1492,7 @@ def stereo3d(st):
 # the metadata of HDR10 (hdr10Metadata), HDR10+ (hdr10Plus), Dolby Vision (dolbyVision), two views (stereo3d); a buffer's size;
 # and how the picture is turned, which the README leaves out. Any other is named (pictureMetadata).
 PICTURE_SIDE_DATA = ("Mastering display metadata", "Content light level metadata", "DOVI configuration record", "Stereo 3D",
-                     "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)", "CPB properties", "Display Matrix")
+                     "HDR10+ Dynamic Metadata (SMPTE 2094-40)", "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)", "CPB properties", "Display Matrix")
 # The pix_fmt of a picture that has no transparency. One that is not of these has it (yuva420p, rgba), or isn't known.
 OPAQUE = re.compile(r"(yuvj?4(00|10|11|20|22|40|44)p|yuyv422|uyvy422|gray|gbrp|nv(12|16|20|21|24)|p[024]1[026]|x2(rgb|bgr)10|(rgb|bgr)(24|48))(9|1[0246])?(le|be)?")
 
