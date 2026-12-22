@@ -482,7 +482,7 @@ every loss, or the original stays. Some names are nobody's to accept: `closedCap
 `records` — a record can't be read, or contradicts its probe or itself —, `duration` — the package
 is not as long as the original, or doesn't say so —, `copiedPicture` — its picture is no encode of a
 known encoder, and nothing proves a copy whole — and `sources` — it is not known to be made of every
-original of its version.
+original of its version, or its picture not of their film.
 
 The gate reads no file, and what it went by may be hours old. Whoever deletes an original asks
 `deletion_problems` right before it, and deletes only where it answers with nothing:
@@ -501,6 +501,24 @@ The gate reads no file, and what it went by may be hours old. Whoever deletes an
 - nothing in the folder is a symbolic link, and neither is the folder (`links_in`): what one leads to is read
   and hashed as any file, and may be the original that goes. Links above the folder are the library's own
   business, and a hard link keeps its bytes.
+
+**What the gate does not compare**, on purpose, and so never names. Everything else a package has less of is a key of
+its own, or keeps the original:
+
+| Left out | Why |
+|---|---|
+| how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
+| colours, but for range and depth | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
+| metadata of a scene's light, but for HDR10+ and Dolby Vision | A player shows the picture without it, and no rendition's record states it |
+| a picture turned by its display matrix | A package may have turned the picture or lost the mark; no field tells which |
+| a rung below the top one | Nothing is lost with it that the top one has |
+| a track's title and flags | The source record keeps them, and the probe beside it |
+| the times and titles of the chapters | They are in the version's record; that it has as many as the originals is asked (`chapters`) |
+| whether a subtitle has all its lines | An empty one is an ordinary thing: a stream without a cue |
+| whether a sound's own tag of its length is out of date | It is what the file says; a sound that says nothing is as long as the file |
+| what lies in a stream, or in a cluster or an AVI's list of data, and no probe tells | A reader skips it, so nothing says what it was. What lies outside of them is asked (`contents_end`) |
+| whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number the folder is held to (`files_lacking`) |
+| whether another package has taken the version's place | Whoever deletes asks with the package that stands for the version now |
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and
@@ -944,6 +962,42 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-22** — the last known gaps of the deletion gate, and two kinds of ordinary files it kept for ever (record logic
+  16). Each let an original go whose package was less than it, with nothing named.
+
+  **Right before a deletion** (`deletion_problems`):
+  - *the folder holds what `package.json` names* (`files_lacking`): checksums that are whole round a package without its
+    sound or its subtitles proved it whole. Every rendition has its folder with a playlist, an init and its number of
+    segments, and every subtitle, script, font, thumbnail list and trailer its file;
+  - *no link* in the package's folder, nor in its place (`links_in`): it may lead to the original;
+  - *the original is hashed, always*: the same inode, size and time were enough, and a time can be set back.
+
+  **In what the scan reads** (`contents_end`, form 3 of the plan's scan; it is given the probe now):
+  - *a Matroska file's attachments and cues are looked into*. It has as many attached files as the probe lists, so one that
+    lies behind the clusters and in no index is found; what is none of them, or lies beside the data in one, counts towards
+    the 64 KiB, and more than 1 MiB of cues can't be told;
+  - *room kept for an index*, a void before the first cluster, is nothing where every byte of it was read and is zero, up to
+    16 MiB in all. Such a file was kept for ever;
+  - *zeros behind an MP4's last box*, the same, up to 16 MiB, where its tables name no more data than the file has. A file
+    cut short and filled up with zeros stays.
+
+  **In what is compared** (`compared`):
+  - *several originals*: a sound and a subtitle say which of them they are of (`sourceIds` of an audio rendition and of a
+    subtitle, new), as a script and a font do, or stand for none. Two originals each with a subtitle of the same index
+    went with one of the two. Of one original nothing changes;
+  - *samples that are not square*: the top rendition states its `sampleAspectRatio`, `1:1` where they were made square, and is
+    no wider than its height allows, or the original stays (`maxVideoWidth`). A square original needs none stated;
+  - *Dolby Vision by the codec's tag alone* (`dvh1`, `dvhe`, `dva1`, `dvav`, `dav1`; `dolby_vision`): some files list no
+    configuration record. The source record says so too (`hdr.format`), its `dolbyVision` null;
+  - *the picture's stream*: the top rendition's `sourceStreamIndex` is the original's film, or `sources`. Originals of one
+    version whose films have different indexes stay, as a rendition names one;
+  - *a frame rate above the original's*, not only below it: `frameRate`.
+
+  A record written before stays valid. A scan of form 2 that found no captions counts as no scan, and its original is scanned
+  again when its deletion is considered. The source record of a file with Dolby Vision by its tag alone is held on
+  `records`, and is written again from its probe first. No record gets a new required field; an original whose samples are
+  not square, and one of several, stay until the packager states the ratio and the sources.
+
 - **2026-12-22** — two kinds of ordinary files the gate kept for ever, and three it still keeps (record logic 15).
 
   **Let go now:**
@@ -1043,13 +1097,7 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   **A count that was not made is left out**, never 0: the schema says it of `seen` and `blindRun` too, which only a title of
   whole frames has.
 
-  **What is not compared**, and nothing names: how good the picture and the sound are, a bitrate or a codec, colours but for
-  range and depth, a track's title and flags, metadata of a scene's light other than HDR10+ and Dolby Vision, and whatever
-  lies in a stream and no probe tells. A picture turned by its display matrix, which a package may have turned or lost;
-  whether a subtitle has all its lines; at which times the kept chapters lie; a rung below the top one. A sound is as long
-  as its own tag says, one that is out of date too. A cluster of a Matroska file or an AVI's list of data is taken to hold
-  what its reader reads, and a part of it a reader skips is not found. Nor does the gate ask whether another package has
-  taken the version's place, or whether a rendition's `segments` and `targetDuration` make its `durationMs`.
+  **What is not compared**, and nothing names, is one list now: "What the gate does not compare", above.
 
   **A flag is true or false.** Of an original anything else may be there, of a package anything else is not. A count or a
   list of languages that is none can't be told kept, and is lost.
