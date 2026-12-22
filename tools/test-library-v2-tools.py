@@ -4372,6 +4372,21 @@ def test_whole_and_parts(t):
                             damage("original.mkv")(), os.symlink(path, os.path.join(folder, "original.mkv"))))}
         t.eq("and nothing else is left out for it", {n: len(x) for n, x in not_left_out.items()}, dict.fromkeys(not_left_out, 1))
 
+        # the path to delete is an original's, not a file's of the package itself
+        def itself(name, **kw):
+            k = packaged(files=own, **kw)
+            return rec.deletion_problems(os.path.join(folder, name), "sha256:" + digest(os.path.join(folder, name)), folder, k)
+        its_own = {n: itself(n, originals=["original.mkv"]) for n in ("hls/v0/seg-00001.m4s", "subs/0.vtt", "hls/master.m3u8", "package.json", "version.json", rec.SUMS)}
+        its_own.update({"a file it names an original": itself("hls/v0/seg-00001.m4s", originals=["hls/v0/seg-00001.m4s"], listed=["hls/v0/seg-00001.m4s"]),
+                        "its record, named one": itself("version.json", originals=["version.json"], listed=["version.json"]),
+                        "a file of the folder it doesn't name": itself("original.mkv")})
+        packaged()
+        os.link(os.path.join(folder, "hls/v0/seg-00001.m4s"), os.path.join(tmp, "by another name"))
+        its_own["one by another name"] = rec.deletion_problems(os.path.join(tmp, "by another name"), "sha256:" + digest(os.path.join(tmp, "by another name")), folder, asked_with)
+        t.eq("a file of the package itself is no original, whatever says it is, by whatever name: it is refused",
+             {n: [x for x in said if x.startswith("the file to delete is ")] != [] for n, said in its_own.items()}, dict.fromkeys(its_own, True))
+        t.eq("and the original that lies beside them, and is named one, is", itself("original.mkv", originals=["original.mkv"]), [])
+
         # a folder that can't be listed may hold a link
         packaged()
         os.mkdir(os.path.join(folder, "notes"))

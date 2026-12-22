@@ -1543,6 +1543,20 @@ def links_in(folder):
     return sorted(out)
 
 
+def of_package(original, folder, kept):
+    """The path, relative to a version's folder, by which the file original (its os.stat) lies there, or None. An original the version
+    keeps there itself doesn't count: it lies at the top, by a name of kept (its originalFiles) that is no record's. OSError where a
+    folder can't be listed."""
+    def fail(e):
+        raise e
+    for base, dirs, files in os.walk(folder, onerror=fail):
+        for n in files:
+            its_own = os.path.samefile(base, folder) and n in kept and n not in ("package.json", "version.json", ".complete", SUMS)
+            if not its_own and os.path.samestat(os.lstat(os.path.join(base, n)), original):
+                return os.path.relpath(os.path.join(base, n), folder)
+    return None
+
+
 NO_BYTES = hashlib.sha256(b"").hexdigest()
 
 
@@ -1680,19 +1694,24 @@ def deletion_problems(original, sha256, folder, package):
     the record names (files_lacking), and nothing in the folder may be a symbolic link (links_in): the bytes behind one lie
     elsewhere, in the very original that goes perhaps, and are read as well as any today. It reads the original once,
     and every file its checksums list. An original the version keeps in this folder is none of them, and nothing is wrong with that: a
-    version's checksums are of its record and its package. One they do list is held to them."""
-    out = []
+    version's checksums are of its record and its package. One they do list is held to them. Any other file of the folder is no
+    original, whatever its bytes: one of the package's own is refused (of_package)."""
+    out, itself = [], None
     f = open_original(original)
     if f is None:
         out.append("the original can't be opened as a file")
     else:
         with f:
+            itself = os.fstat(f.fileno())
             if not still_the_file(f, sha256):
                 out.append("the original is not the file its scan and its read-through read")
     try:
         out += [f"{rel} is a link: what it leads to is no part of the package" for rel in links_in(folder)]
         with open(os.path.join(folder, "version.json"), encoding="utf-8") as g:
             kept = json.load(g).get("originalFiles") or []
+        where = of_package(itself, folder, kept) if itself else None
+        if where:
+            out.append(f"the file to delete is {where} of the version's own folder, and no original it keeps")
         listed = read_sums(os.path.join(folder, SUMS))[0]
         with open(os.path.join(folder, "package.json"), encoding="utf-8") as g:
             now = json.load(g)
