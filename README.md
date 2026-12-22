@@ -494,6 +494,14 @@ transfer, and primaries or a matrix of another range than SDR (`videoRange`). An
 name too: `pictureMetadata`, side data of the picture that is on no list (`PICTURE_SIDE_DATA`), as a crop, a sphere or another
 maker's metadata of its light; `alpha`, a transparent picture; `programs`, a file of more than one programme.
 
+Two things a scan of the packets tells beside the probe. A probe gives the colours a container writes, and the stream may say
+others, so the scan keeps what the first decoded frame says of its colours and its side data (`firstFrame`): the wider range of
+the two counts, and a range one of them leaves open, or no `firstFrame` at all, is not known (`videoRange`). HDR10 metadata,
+Dolby Vision, HDR10+, a second view and side data on no list (`FRAME_SIDE_DATA`) are lost by their names where the frame alone
+has them. And a Matroska file may hold more chapters than its probe lists: those of a second edition, those in a chapter, the
+second of two at one time. The scan counts them (`chapters`), and another number than the probe's, or none, is a loss by the name
+`chapters`, which a person may accept.
+
 The gate is only as true as the numbers of the streams. The packager finds a rendition's stream by its place among those
 of its kind and codec in the encode it packages, which keeps the original's order, and writes that stream's index in the
 original (`sourceStreamIndex`); nothing in a record proves that the sound or the text in it is that stream's.
@@ -533,7 +541,8 @@ its own, or keeps the original:
 |---|---|
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
 | colours, but for range and depth | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
-| metadata of a scene's light that lies in the packets alone, but for HDR10+ | No probe lists it. What one does list is asked (`pictureMetadata`) |
+| metadata of a scene's light behind the first frame, but for HDR10+ | No probe lists it, and one frame is decoded. What the probe or that frame has is asked (`pictureMetadata`) |
+| a range that changes behind the first frame | One frame is decoded, and it stands for the picture |
 | a picture turned by its display matrix | A package may have turned the picture or lost the mark; no field tells which |
 | a rung below the top one | Nothing is lost with it that the top one has |
 | a track's title and flags | The source record keeps them, and the probe beside it |
@@ -541,7 +550,12 @@ its own, or keeps the original:
 | whether a subtitle has all its lines | An empty one is an ordinary thing: a stream without a cue |
 | whether a sound's own tag of its length is out of date | It is what the file says; a sound that says nothing is as long as the file |
 | what lies in a stream, or in a cluster or an AVI's list of data, and no probe tells | A reader skips it, so nothing says what it was. What lies outside of them is asked (`contents_end`) |
-| a picture of 10 bits that names no transfer, no primaries and no matrix | Most of them are SDR, and nothing in the file says otherwise |
+| a picture of 10 bits of which neither the probe nor the first frame names a transfer, primaries or a matrix | Most of them are SDR, and nothing in the file says otherwise |
+| a void in a cluster, of whatever size it states | It is in the cluster, so nothing says what it was: a film of any size there goes |
+| null packets of an MPEG transport stream | They fill it up to its rate, and there may be as many as packets of the film. What lies in them is not read |
+| ffprobe's stream groups | They say how streams belong together, as the tiles of one picture or the parts of one sound. Each stream is asked by itself |
+| what lies beside the samples of an IMA ADPCM sound in QuickTime | Its table of sizes may give another size than its description, and so name more of the data than the sound has. Those bytes count as the sound's |
+| an alpha layer of HEVC, to an ffprobe of 7.1 | It has no word for one, and the picture's `pix_fmt` is that of the layer below. A later one may list it |
 | side data of a sound | Its loudness and the samples to skip at its ends: the encode has its own |
 | whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number its playlist is held to (`playlist_lacks`) |
 | whether another package has taken the version's place | Whoever deletes asks with the package that stands for the version now |
@@ -997,15 +1011,24 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *a table is as long as it says*, and says no more entries than the track has samples. What stands behind them, and any box
     among the tables that is none, counts towards the 64 KiB no reader looks at. A film in a free box there went as a table;
   - *an AVI's index is entries of its data* (`no_index`), each behind the one before; it could be of any size, and anything;
-  - *a Matroska file has as many chapters as the probe lists*, those of every edition and those in a chapter counted, or where it
-    ends can't be told; and a tag's binary, a font perhaps, counts towards the 64 KiB.
+  - *an MP4's lists of chunks end at their count*: an entry behind the last one named data no reader reads;
+  - *a Matroska file has as many tracks as the probe lists streams* that are neither an attached file nor a cover, over all its
+    lists of tracks, or where it ends can't be told: a track of a kind no reader knows is in no probe. And a tag's binary, a font
+    perhaps, counts towards the 64 KiB.
+
+  **In what the scan says beside** (`captionScan`, two new fields of form 4):
+  - *how many chapters a Matroska file holds* (`chapters`, `chapters_in`), those of every edition and those in a chapter counted.
+    Another number than its probe lists is a loss by the name `chapters`;
+  - *what the first frame says of its light* (`firstFrame`, `first_frame`). A picture in PQ whose container says BT.709 went with a
+    package in SDR. The wider range of the two counts, and one that isn't told keeps the original (`videoRange`).
 
   **In what the probe says**, all told in "The deletion gate" above:
   - *a probe that can't say it* (`probe_unsure`): an error, streams it counts and doesn't list, an ffprobe before 7.1. `records`;
   - *HDR10 metadata it doesn't list*, of a picture in PQ: `hdr10Metadata`;
   - *sound that is lossless*: every `pcm_*` but alaw and mulaw, `s302m`, `wmalossless`, `mp4als`, `tak`; and sound that is on no
     list, which may be: `losslessAudio`;
-  - *the range of a picture that names no transfer* is SDR only where its primaries and its matrix are SDR's, or untold;
+  - *the range of a picture that names no transfer* is SDR only where its primaries and its matrix are SDR's, or untold, and it
+    has no HDR10 metadata;
   - *Dolby Vision by a transport stream's tag* (`DOVI`), two views by the numbers its codec lists (`view_ids_available`), by a
     Stereo 3D entry without a type and by a `stereo_mode` tag in any case;
   - *the shape of a picture of square samples*, which was held to its width alone, and of one whose probe says it is shown in
@@ -1015,7 +1038,7 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   **Right before a deletion** (`deletion_problems`): *the file to delete is an original's*. A file of the package itself was
   hashed, was the one it was said to be, and could go.
 
-  Every record stays valid, and no field is new. A source record whose sound, second view or Dolby Vision is told now and was
+  Every record stays valid. A source record whose sound, second view or Dolby Vision is told now and was
   not is held on `records` until it is written again from its probe, and so is one of an older ffprobe until its original is
   probed again. A scan of form 3 that found no captions counts as no scan. An original in PQ goes only where the packager says
   `hdr10Metadata` of every rendition in PQ; one that has none can't be told from one whose metadata nobody read, and stays until a
