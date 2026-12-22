@@ -205,10 +205,11 @@ SPAN_PACKETS = 2000
 KEY_LEAD = 1.0
 CAPTION_SIDE_DATA = "ATSC A53 Part 4 Closed Captions"
 # What says a picture's packets carry closed captions is the plan's (its scan's signatures, caption_scan): of an
-# MPEG-1 or MPEG-2 picture, user data after its start code with A53 (GA94, type 3), DVD (CC 0x01 0xF8) or SCTE-20
-# (type 3, 0x01) captions, the three ffmpeg's MPEG-2 decoder exports; of H.264, HEVC and AV1, A53 in an ITU-T T.35
-# message (country 0xB5, provider 0x0031, GA94, type 3). caption_scan reads every packet of the picture
-# SIGNATURE_CHUNK bytes at a time.
+# MPEG-1 or MPEG-2 picture, user data after its start code with A53 (GA94, type 3), DVD (CC 0x01 0xF8), SCTE-20
+# (type 3, 0x01) or Dish Network (type 5, 0x02) captions - all four forms an ffmpeg's MPEG-2 decoder reads; its
+# releases 4.4 and 7.1 read the first three alone, 9.0 the fourth too, so what a decoded window shows of them hangs
+# on the release, and the scan does not -; of H.264, HEVC and AV1, A53 in an ITU-T T.35 message (country 0xB5,
+# provider 0x0031, GA94, type 3). caption_scan reads every packet of the picture SIGNATURE_CHUNK bytes at a time.
 SIGNATURE_CHUNK = 8 << 20
 
 
@@ -1569,10 +1570,10 @@ CAPTION_PLAN_JSON = r'''{
   "scan": {
     "form": 1,
     "codecs": {"h264": "t35", "hevc": "t35", "av1": "t35", "mpeg1video": "userData", "mpeg2video": "userData"},
-    "signatures": {"t35": ["b500314741393403"], "userData": ["000001b24741393403", "000001b2434301f8", "000001b20301", "000001b20381"]},
+    "signatures": {"t35": ["b500314741393403"], "userData": ["000001b24741393403", "000001b2434301f8", "000001b20301", "000001b20381", "000001b20502"]},
     "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
     "words": {
-      "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures (hex) of its codec's kind (codecs), across the packets' borders too: t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as H.264, HEVC and AV1 carry it, prefix or suffix; userData, A53, DVD and SCTE-20 captions in an MPEG-1 or MPEG-2 picture's user data. A picture of a codec that is not in codecs is not scanned, and is not known",
+      "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures (hex) of its codec's kind (codecs), across the packets' borders too: t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as H.264, HEVC and AV1 carry it, prefix or suffix; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it. A picture of a codec that is not in codecs is not scanned, and is not known",
       "record": "{form, codec, complete, packets, span, captions, sizeBytes, qh1}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file. The windows of the same read are of that open file too: a writer that puts windows read earlier beside a scan first holds the size and the qh1 of the file they were read of to the scan's",
       "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"

@@ -1276,6 +1276,50 @@ def captioned_clips(tmp):
     return clips if all(os.path.isfile(p) for p in clips.values()) else None
 
 
+# The first bytes of the user data of an MPEG-1 or MPEG-2 picture that carries closed captions, by who wrote it so,
+# and of what lies in the same place and is none: active format description, bar data, a 3D signal, nothing known.
+USER_DATA = {"A53": b"GA94\x03\x42\xff", "DVD": b"CC\x01\xf8\x9e\xff", "SCTE-20": b"\x03\x01\x0b", "SCTE-20, marked": b"\x03\x81\x0b",
+             "Dish Network": b"\x05\x02\x02\x04"}
+NO_USER_DATA = {"active format": b"DTG1\x41\xf8", "bar data": b"GA94\x06\x0f", "3D": b"JP3D\x03", "an encoder's own": b"x264 - core"}
+
+
+def spliced(source, target, data, unit, first=30, end=33):
+    """The stream at source again at target with data before the first slice of each picture from the first-th to the
+    end-th: one whose bytes are a start code 00 00 01 and a unit that matches (a slice's)."""
+    raw, made, pos, picture = open(source, "rb").read(), bytearray(), 0, 0
+    for m in re.finditer(rb"\x00\x00\x01(.)", raw, re.DOTALL):
+        if unit(m.group(1)[0]):
+            if first <= picture < end:
+                made += raw[pos:m.start()] + data
+                pos = m.start()
+            picture += 1
+    with open(target, "wb") as f:
+        f.write(bytes(made + raw[pos:]))
+
+
+def scans_of_forms(rec, tmp, clips, forms):
+    """What a scan says of a clip with each of forms (name: the bytes put into its 31st to 33rd picture) in it: of an
+    MPEG-2 picture in a program stream its user data, by the name alone; of an H.264 one in Matroska an SEI NAL unit, by
+    a name that starts H.264. {name: its captions}; None where ffmpeg makes no such clip."""
+    ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *a],
+                                   capture_output=True).returncode == 0
+    plain, avc = os.path.join(tmp, "forms.m2v"), os.path.join(tmp, "forms.h264")
+    if not (ff("-i", clips["PLAIN"], "-c:v", "mpeg2video", "-q:v", "4", plain)
+            and ff("-i", clips["PLAIN"], "-c:v", "libx264", "-preset", "ultrafast", "-x264-params", "slices=1", "-f", "h264", avc)):
+        return None
+    out = {}
+    for i, (name, data) in enumerate(forms.items()):
+        h264 = name.startswith("H.264")
+        raw, clip = os.path.join(tmp, f"form{i}.{'h264' if h264 else 'm2v'}"), os.path.join(tmp, f"form{i}.{'mkv' if h264 else 'mpg'}")
+        spliced(avc if h264 else plain, raw, (b"\x00\x00\x01\x06" + data + b"\x80") if h264 else b"\x00\x00\x01\xb2" + data,
+                (lambda b: b & 0x1F in (1, 5)) if h264 else (lambda b: b == 1))
+        if not ff("-fflags", "+genpts", "-framerate", "25", "-i", raw, "-c", "copy", *([] if h264 else ["-f", "vob"]), clip):
+            return None
+        scan = next(iter(rec.caption_scan(clip, rec.ffprobe(clip)).values()), {})
+        out[name] = (scan.get("captions"), scan.get("complete"))
+    return out
+
+
 def carried_clips(tmp, clips):
     """Made with ffmpeg from captioned_clips' clips, as the closed list of how captions and fields are carried
     reads them: PS, the MPEG-2 picture in an MPEG program stream (on the list); C608, H.264 without A53 in
@@ -1430,6 +1474,11 @@ def test_captions_and_fields(t):
             t.eq("a scan speaks for the file it read alone: the read of a picture without captions, given for another file "
                  "of the same length, codec, rate and pictures that has them, in its deletion or in its record, tells "
                  "nothing of it; given for its own it does", of_other, {"BETWEEN": [False, False], "LONG": [True, True]})
+            t.eq("a scan finds closed captions in an MPEG-2 picture's user data in every form a release of ffmpeg's "
+                 "decoder reads, A53, DVD, SCTE-20 and Dish Network's, in three of its pictures alone; and none in what "
+                 "user data carries beside them",
+                 scans_of_forms(rec, tmp, clips, {**USER_DATA, **NO_USER_DATA}),
+                 {**dict.fromkeys(USER_DATA, (True, False)), **dict.fromkeys(NO_USER_DATA, (False, True))})
             windows, rec.CAPTION_WINDOWS = rec.CAPTION_WINDOWS, (0.0,)
             try:
                 first = rec.caption_windows(clips["LATE"], probes["LATE"])
@@ -1598,8 +1647,8 @@ def test_captions_and_fields(t):
                         "assert '-xerror' in a and a.count('-copyinkf') == 2 and a[a.index('-threads') + 1] == '1', a\n"
                         f"assert ('-ignore_editlist' in a) is {of['format'].get('format_name') == rec.CHAPTER_CONTAINER}, a\n"
                         "assert a[a.index('-i') + 1].startswith('/dev/fd/'), a\n"
-                        f"assert a[a.index('-copyts') - 2:a.index('-copyts')] == ['-f', '{of['format']['format_name'].split(',')[0]}'] "
-                        f"or {of['format']['format_name']!r} not in {rec.CONTAINERS!r}, a\n"
+                        f"assert a[a.index('-copyts') - 2:a.index('-copyts')] == ['-f', {str(of['format'].get('format_name')).split(',')[0]!r}] "
+                        f"or {of['format'].get('format_name')!r} not in {rec.CONTAINERS!r}, a\n"
                         f"os.write(int(a[-1].split(':')[1]), {listing_!r}.encode())\n"
                         f"sys.stdout.buffer.write({out!r}); sys.stdout.flush()\n{body}\n"
                         f"sys.stderr.write({err!r})\nsys.exit({code})\n")
@@ -2267,7 +2316,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "b3f55187ff365a0a9700ccf410444880e94c634eefd531ef7300eb81ce0c055b"
+PLAN_SHA256 = "ed96906ddf98d92dcf7976ffe48759d368945e0164419a614ec5a3db1c848a1d"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2307,7 +2356,7 @@ def test_plan_and_gate(t):
          (True, 1, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
           {**dict.fromkeys(("h264", "hevc", "av1"), ["b500314741393403"]),
            **dict.fromkeys(("mpeg1video", "mpeg2video"), ["000001b24741393403", "000001b2434301f8", "000001b20301",
-                                                          "000001b20381"])},
+                                                          "000001b20381", "000001b20502"])},
           {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600}))
     stream = {"codec_type": "video", "disposition": {}, "start_time": "2.5", "duration": "100.0",
               "avg_frame_rate": "25/1", "r_frame_rate": "50/1"}
