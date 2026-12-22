@@ -3828,6 +3828,8 @@ def test_contents_end(t):
                 "stco": lambda s: (box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)), box(b"stco", words(0, 1, s, s + 9))), "co64": lambda s: (box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)), box(b"co64", words(0, 1, 0, s, 0, s + 9))),
                 "stsc": lambda s: (box(b"stsc", words(0, 1, 1, 1, 1, 2, 2, 1)), box(b"stco", words(0, 2, s, s + 9)))}.items()},
             "the same entries, all of them its own": (film(picture, lambda s: about(b"mp4a") + table(9, 9, big) + box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)) + box(b"stco", words(0, 2, s + 2 * big, s + 2 * big + 9)), data=media + 18), "all"),
+            **{f"{n} behind the head of a table of one size": (film(lambda s, more=more: about(b"avc1") + box(b"stsz", words(0, 3, big) + more) + box(b"stsc", words(0, 1, 1, big, 1)) + box(b"stco", words(0, 1, s)), data=3 * big), end)
+               for n, more, end in (("a film", fill(big), None), ("small junk", fill(small), "all"), ("nothing", b"", "all"))},
             "a film as the entries of one": (beside(box(b"stss", words(0, big // 4) + fill(big))), None), "tables of every kind": (long_of(20000, box(b"ctts", words(0, 20000) + fill(160000)), box(b"stss", words(0, 20000) + fill(80000)),
                 box(b"sdtp", words(0) + fill(20000)), box(b"sbgp", words(1 << 24, 1, 0, 20000) + fill(160000)), box(b"stsh", words(0, 20000) + fill(160000)), box(b"stps", words(0, 20000) + fill(80000)), *(box(n, fill(small)) for n in (b"sgpd", b"cslg", b"subs", b"saiz", b"stdp", b"padb"))), "all"),
             "fragments": (mp4 + box(b"moof", fill(small)) + box(b"mdat", fill(big)), None),
