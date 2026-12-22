@@ -1914,7 +1914,7 @@ def test_captions_and_fields(t):
              f"bounds and no larger: one thread, {rec.CAPTION_BOUNDS['cpuS']} s of CPU, "
              f"{rec.CAPTION_BOUNDS['addressSpaceMiB']} MiB of address space where the platform takes it (Linux; "
              "macOS takes none); the release asked of ffprobe (-version) under the same bounds",
-             len(reads_made) == 6 * 4 + 9
+             len(reads_made) == 6 * 4 + 16
              and all(c["args"][c["args"].index("-threads") + 1] == "1" for c in reads_made)
              and all(c["cpu"] == [rec.CAPTION_BOUNDS["cpuS"]] * 2
                      and (c["space"] == space or not sys.platform.startswith("linux")) for c in calls_made)
@@ -1922,6 +1922,10 @@ def test_captions_and_fields(t):
              == [2, 2, 2, 2, 2, 2, 0]
              and [sum(1 for c in r if c["args"] == ["-version"]) for r in runs] == [1] * 7,
              runs)
+        t.eq("a window that decodes too few frames is read once more, 48 packets and the 50 of a gop from its place, the start's "
+             "from the file's first packet, and no window a third time",
+             [c["args"][c["args"].index("-read_intervals") + 1] for c in runs[-1] if "-show_frames" in c["args"]],
+             [x for at in (0.0, 20.0, 60.0, 100.0, 140.0, 170.0) for x in (f"{at:.3f}%+#48", f"{f'{at:.3f}' if at else ''}%+#98")])
         # a long picture whose windows land 15 s before their places, past the slack of a gop of 2 s: they count
         # where the packets listed from each show its keyframe as the last before its place
         listing = os.path.join(tmp, "listing-mode")
