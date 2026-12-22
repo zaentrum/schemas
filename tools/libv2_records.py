@@ -1430,20 +1430,59 @@ def links_in(folder):
 NO_BYTES = hashlib.sha256(b"").hexdigest()
 
 
-def files_lacking(package, listed):
-    """What a package record names that the checksums beside it (listed: {path: hex sha256}, read_sums) don't hold, [why]:
-    checksums that list what there is close a chain round a package without its sound as well.
+def movie_part(path, *kinds):
+    """Whether the file at path is boxes of an MP4 from its first byte to its last, of each of kinds one at least that is not
+    empty: a segment of a rendition (moof, mdat) or its init (moov) is, and one that was cut short is not."""
+    with open(path, "rb", buffering=0) as f:
+        size, end, found = os.fstat(f.fileno()).st_size, 0, set()
+        for kind, at, head, length in boxes(f, 0, size):
+            end = at + length
+            found |= {kind} if length > head else set()
+        return end == size and found >= set(kinds)
 
-    The folder of each rendition (dir) holds, not deeper, a playlist, the init its segments need (init.*), and as many files
-    beside those as the rendition says it has segments, at least one; a subtitle's file is listed, of vobsub the .sub
-    beside its .idx too, and so are its script (styled), its own rendition's playlist (hls), every font, the master playlist, the
+
+def playlist_lacks(folder, path, listed, segments=None):
+    """Why the media playlist of a rendition's folder (path, relative to the version's folder) is not that of a whole one, or
+    None. Its name is playlist.m3u8. It ends (EXT-X-ENDLIST, the last line and no other), has one duration (EXTINF) for each segment it
+    names, none of them twice or said to be missing (EXT-X-GAP), and every file it names, a segment or by a tag's URI, lies in
+    its own folder, not deeper, and is listed with bytes. Of a picture or a sound segments is how many the record says there are: as many it
+    names, and an init too (EXT-X-MAP), each a part of a movie to its last byte (movie_part)."""
+    name = f"{path}/playlist.m3u8"
+    if listed.get(name) in (None, NO_BYTES):
+        return "has no playlist.m3u8 its checksums list"
+    with open(os.path.join(folder, name), encoding="utf-8", newline="") as f:
+        lines = [x for x in (raw.strip(" \t\r") for raw in f.read().split("\n")) if x]
+    parts = [x for x in lines if x[0] != "#"]
+    of_tags = [(x, uri) for x in lines if x[0] == "#" for uri in re.findall(r'[:,]URI="([^"]*)"', x)]
+    inits = [uri for x, uri in of_tags if x.startswith("#EXT-X-MAP:")]
+    if not lines or lines[0] != "#EXTM3U" or lines[-1] != "#EXT-X-ENDLIST" or lines.count("#EXT-X-ENDLIST") != 1:
+        return "has a playlist without a beginning or an end"
+    timed = sum(x.startswith("#EXTINF:") for x in lines)
+    if not parts or timed != len(parts) or len(set(parts)) != len(parts) or any(x.startswith("#EXT-X-GAP") for x in lines):
+        return f"has a playlist of {len(parts)} segments, {len(set(parts))} of them others, and {timed} durations"
+    for uri in [*parts, *(uri for _, uri in of_tags)]:
+        if not re.fullmatch(r"[^/\\:?#%]+", uri) or listed.get(f"{path}/{uri}") in (None, NO_BYTES):
+            return f"has a playlist that names {uri!r}, which is no file of it its checksums list, or an empty one"
+    if segments is None:
+        return None
+    if timed != segments or not inits or sum(x.startswith("#EXT-X-MAP:") for x in lines) != len(inits):
+        return f"has a playlist of {timed} segments and {len(inits)} inits, and its record says {segments!r}"
+    for uri, kinds in [*((x, (b"moov",)) for x in inits), *((x, (b"moof", b"mdat")) for x in parts)]:
+        if not movie_part(os.path.join(folder, path, uri), *kinds):
+            return f"has {uri!r}, which is no whole part of a movie"
+    return None
+
+
+def files_lacking(package, listed, folder):
+    """What a package record names that the checksums beside it (listed: {path: hex sha256}, read_sums) don't hold, [why]:
+    checksums that list what there is close a chain round a package without its sound as well. folder is where they lie.
+
+    The folder of each rendition (dir) holds a playlist and all it names, as many segments as the rendition says it has, at
+    least one, and their init (playlist_lacks); a subtitle's file is listed, of vobsub the .sub
+    beside its .idx too, and so are its script (styled), its own rendition (hls), every font, the master playlist, the
     trickplay's thumbnails and each trailer's manifest. A file of no bytes is none, but a subtitle's: a stream without a
     cue makes one. No two of them are one folder or one file: what one of them has would be said of both. A part of the record that can't be read is lacking."""
-    out, taken, inside = [], set(), {}
-    for path, digest in listed.items():
-        base, _, name = path.rpartition("/")
-        if digest != NO_BYTES:
-            inside.setdefault(base, []).append(name)
+    out, taken = [], set()
 
     def rows(of, key, what):
         value = of.get(key)
@@ -1463,12 +1502,9 @@ def files_lacking(package, listed):
             taken.add(path)
 
     def need_folder(what, path, segments=None):
-        names = inside.get(path, []) if isinstance(path, str) and path else []
-        lists, inits = ([n for n in names if hit(n)] for hit in (lambda n: n.endswith(".m3u8"), lambda n: n.startswith("init.")))
-        if not lists or segments is not None and (not inits or not gate_count(segments)
-                                                  or len(names) - len(lists) - len(inits) < segments):
-            out.append(f"{what}, {path!r}, does not hold what it is made of: {len(names) - len(lists) - len(inits)} segments of {segments!r}, "
-                       f"{len(inits)} init, {len(lists)} playlists")
+        why = playlist_lacks(folder, path, listed, segments) if isinstance(path, str) and path else "is none"
+        if why:
+            out.append(f"{what}, {path!r}, {why}")
         elif path in taken:
             out.append(f"{what}, {path!r}, is another's too")
         else:
@@ -1511,7 +1547,8 @@ def deletion_problems(original, sha256, folder, package):
     with the bytes it was hashed with (chain_problems, full), none of its checksums pending. The checksums have to list what
     the record names (files_lacking), and nothing in the folder may be a symbolic link (links_in): the bytes behind one lie
     elsewhere, in the very original that goes perhaps, and are read as well as any today. It reads the original once,
-    and every file of the folder; an original the folder keeps is one of those."""
+    and every file its checksums list. An original the version keeps in this folder is none of them, and nothing is wrong with that: a
+    version's checksums are of its record and its package. One they do list is held to them."""
     out = []
     f = open_original(original)
     if f is None:
@@ -1524,6 +1561,7 @@ def deletion_problems(original, sha256, folder, package):
         out += [f"{rel} is a link: what it leads to is no part of the package" for rel in links_in(folder)]
         with open(os.path.join(folder, "version.json"), encoding="utf-8") as g:
             kept = json.load(g).get("originalFiles") or []
+        listed = read_sums(os.path.join(folder, SUMS))[0]
         with open(os.path.join(folder, "package.json"), encoding="utf-8") as g:
             now = json.load(g)
         if not isinstance(package, dict) or not gate_same(now, package):
@@ -1531,8 +1569,8 @@ def deletion_problems(original, sha256, folder, package):
         if package_standing(now, sha_file(os.path.join(folder, "package.json")), sha_file(os.path.join(folder, "package.json")),
                             sha_file(os.path.join(folder, SUMS))):
             out.append("the package does not stand: it is not complete, or its checksums are pending or not the ones it names")
-        out += chain_problems(folder, kept=kept, full=True)
-        out += files_lacking(now, read_sums(os.path.join(folder, SUMS))[0])
+        out += chain_problems(folder, kept=[n for n in kept if n in listed], full=True)
+        out += files_lacking(now, listed, folder)
     except (OSError, ValueError, AttributeError, TypeError) as e:
         out.append(f"the package can't be read: {type(e).__name__}")
     return out

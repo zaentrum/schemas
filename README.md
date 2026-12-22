@@ -492,12 +492,18 @@ The gate reads no file, and what it went by may be hours old. Whoever deletes an
   was set back has the same inode, size and time;
 - the package that stands for it is still there and whole: `package.json` is the record the gate was asked
   with, and every file its checksums list is in the folder with the bytes it was hashed with
-  (`chain_problems` with `full`). A segment lost since then would be lost with the original;
+  (`chain_problems` with `full`). A segment lost since then would be lost with the original. An original the
+  version keeps in its own folder is none of these files, as its checksums don't list it, and that is no
+  reason to keep it; where they do list one, it is held to them;
 - the checksums list what `package.json` names (`files_lacking`), as they are whole round a package without its
-  sound, too: in the folder of each rendition (`dir`) a playlist, an init and as many files as it says it has
-  segments, none of them empty; the file of every subtitle, of a VobSub both, its script and its own rendition;
-  every font; the master playlist, the thumbnails and each trailer's manifest. No two of them are one folder or
-  one file. A subtitle's file alone may be empty, as one of a stream without a cue is;
+  sound, too: the file of every subtitle, of a VobSub both, its script; every font; the master playlist, the
+  thumbnails and each trailer's manifest; and what each rendition's folder (`dir`, a subtitle's `hls`) is made of. No
+  two of them are one folder or one file. A subtitle's file alone may be empty, as one of a stream without a cue is;
+- each rendition's `playlist.m3u8` is that of a whole one (`playlist_lacks`): it begins with `#EXTM3U` and ends with
+  `#EXT-X-ENDLIST`, has one duration for each segment, names none twice and none as missing, and every file it names,
+  an init or a key too, lies in its own folder, is listed and is not empty. Of a picture and of a sound it has as many
+  segments as the record says, and an init, and each of those is boxes of an MP4 from its first byte to its last.
+  Whatever else lies in the folder stands for none of them;
 - nothing in the folder is a symbolic link, and neither is the folder (`links_in`): what one leads to is read
   and hashed as any file, and may be the original that goes. Links above the folder are the library's own
   business, and a hard link keeps its bytes.
@@ -517,7 +523,7 @@ its own, or keeps the original:
 | whether a subtitle has all its lines | An empty one is an ordinary thing: a stream without a cue |
 | whether a sound's own tag of its length is out of date | It is what the file says; a sound that says nothing is as long as the file |
 | what lies in a stream, or in a cluster or an AVI's list of data, and no probe tells | A reader skips it, so nothing says what it was. What lies outside of them is asked (`contents_end`) |
-| whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number the folder is held to (`files_lacking`) |
+| whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number its playlist is held to (`playlist_lacks`) |
 | whether another package has taken the version's place | Whoever deletes asks with the package that stands for the version now |
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
@@ -962,15 +968,17 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
-- **2026-12-22** — the last known gaps of the deletion gate, and two kinds of ordinary files it kept for ever (record logic
+- **2026-12-22** — gaps of the deletion gate, and three kinds of ordinary originals it kept for ever (record logic
   16). Each let an original go whose package was less than it, with nothing named.
 
   **Right before a deletion** (`deletion_problems`):
   - *the folder holds what `package.json` names* (`files_lacking`): checksums that are whole round a package without its
-    sound or its subtitles proved it whole. Every rendition has its folder with a playlist, an init and its number of
-    segments, and every subtitle, script, font, thumbnail list and trailer its file;
+    sound or its subtitles proved it whole. Every subtitle, script, font, thumbnail list and trailer has its file, and every
+    rendition a folder with all its playlist names, as many whole segments as the record says among it (`playlist_lacks`);
   - *no link* in the package's folder, nor in its place (`links_in`): it may lead to the original;
-  - *the original is hashed, always*: the same inode, size and time were enough, and a time can be set back.
+  - *the original is hashed, always*: the same inode, size and time were enough, and a time can be set back;
+  - *an original in its version's own folder can go*. It was kept for ever, for not being in `checksums.sha256`, which lists
+    a version's record and its package and never an original.
 
   **In what the scan reads** (`contents_end`, form 3 of the plan's scan; it is given the probe now):
   - *a Matroska file's attachments and cues are looked into*. It has as many attached files as the probe lists, so one that
