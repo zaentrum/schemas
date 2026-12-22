@@ -744,8 +744,8 @@ def read_through(verified):
 # What the values of a scan have to be for it to prove that an original has no fields (frames_proven), beside those that
 # have to be 0. Each value's one meaning is written in library/v2/package.schema.json (scan), with these limits, and form
 # is the number of those meanings: a writer that measures otherwise writes another. The schema says when a frame combs
-# (verified); the limits are those the transcoder's own read-through takes, but for determinedShare and windowEdges,
-# which are the gate's:
+# (verified); the limits are those the transcoder's own sample and read-through take, but for determinedShare and
+# windowEdges, which are the gate's:
 #   combedFrames, combedShare, combedRun  frames that comb, each alone, a misreading of fine detail: at most 2, or 0.2 %
 #                      of the frames determined, never two in a row - woven fields come in runs;
 #   repeatShare        frames one of whose fields is the one before's: at most 0.5 % of them; a pulldown repeats one in
@@ -753,10 +753,17 @@ def read_through(verified):
 #   blindRun           a stretch, not black, of which no frame was determined, so nobody judged it: under 50 frames;
 #   determinedShare    of all frames, those determined: half at least - video of little motion, most of whose frames
 #                      can't be told, looks whole in the few that can;
+#   windows, windowFrames  the sample: five windows at most, of 200 frames each;
+#   windowCombed       a window is whole where fewer than 10 of its frames comb, as they are and after the field matching:
+#                      so in the whole sample at most 9 for each of the five windows do, 45, either way. The same holds
+#                      of the frames that repeat a field: whole frames repeat none, but for a misreading here and there,
+#                      a 3:2 pulldown repeats 80 in a window and the slowest, one field in every 12 frames, 16: fewer than
+#                      10 are no pulldown. These caps are of the sample alone, whatever the length of the title: a share
+#                      of a long one is more than its whole sample;
 #   windowEdges        a window of the sample has a first and a last frame judged without a neighbour: so many frames
 #                      a window may comb in the sample, or repeat a field, beyond what the read-through of them all saw.
 FIELDS_PROOF = {"form": 1, "combedFrames": 2, "combedShare": 0.002, "combedRun": 1, "repeatShare": 0.005, "blindRun": 49,
-                "determinedShare": 0.5, "windowEdges": 2}
+                "determinedShare": 0.5, "windows": 5, "windowFrames": 200, "windowCombed": 9, "windowEdges": 2}
 # How far two frame rates may lie apart and be one, as a share: 23.976 is 24000/1001, 24 is not.
 RATE_SLACK = 1e-4
 # The filters a picture of whole frames may have gone through: none (null), or the mark that its frames are whole, which
@@ -768,9 +775,10 @@ def proof_values(scan):
     """What the values of a scan that found progressive say of whole frames, {name: True, False or None}: True, it is
     given and agrees, by the meaning and the limit package.schema.json gives it (FIELDS_PROOF); False, it is given and
     says otherwise, or can't be read; None, it isn't given, or is of another form of these meanings. A value that says
-    nothing of fields where frames are whole (offCadence and the 3:2 blocks, of every such frame; matchedCombed,
-    matchedDetermined and matchedRun, of a field matching that was not done) is here only where it can't be what it is
-    said to be. Which file and which stream were read, and how far, is frames_proven's to hold to the original."""
+    nothing of fields where frames are whole (offCadence and the 3:2 blocks, of every such frame; matchedDetermined and
+    matchedRun, which matchedCombed says enough of) is here only where it can't be what it is said to be: a block on a
+    3:2 cadence repeats a field, so a sample has no more of those blocks than of the frames that repeat one. Which file
+    and which stream were read, and how far, is frames_proven's to hold to the original."""
     v, i = gate_dict(scan.get("verified")), scan.get("idet")
     out = {}
 
@@ -814,20 +822,24 @@ def proof_values(scan):
         out["idet"] = False
         return out
     told = {k: gate_count(i.get(k)) for k in ("frames", "tff", "bff", "progressive", "undetermined", "repeatedTop",
-                                              "repeatedBottom")}
+                                              "repeatedBottom", "matchedCombed")}
     windows = gate_dict(i.get("windows"))
     kinds = {k: gate_count(windows.get(k)) for k in ("film", "video", "whole", "unsure", "detail")}
     if any(k in i and n is None for k, n in told.items()) or any(k in windows and n is None for k, n in kinds.items()) \
             or "windows" in i and not isinstance(i["windows"], dict) \
-            or any(k in i and gate_count(i[k]) is None for k in ("matchedCombed", "matchedDetermined", "matchedRun",
-                                                                 "cadenceBlocks", "otherBlocks", "blindBlocks")) \
+            or any(k in i and gate_count(i[k]) is None for k in ("matchedDetermined", "matchedRun", "cadenceBlocks",
+                                                                 "otherBlocks", "blindBlocks")) \
             or any(kinds[k] for k in ("film", "video", "unsure", "detail")):
         out["idet"] = False
         return out
     edges = FIELDS_PROOF["windowEdges"] * (kinds["whole"] or 0)
-    more = (told["tff"] or 0) + (told["bff"] or 0) > (few if combed is None else combed) + edges \
-        or (told["repeatedTop"] or 0) + (told["repeatedBottom"] or 0) \
-        > (FIELDS_PROOF["repeatShare"] * frames if repeats is None else repeats) + edges
+    cap = FIELDS_PROOF["windows"] * FIELDS_PROOF["windowCombed"]
+    again = (told["repeatedTop"] or 0) + (told["repeatedBottom"] or 0)
+    more = (told["tff"] or 0) + (told["bff"] or 0) > min(cap, (few if combed is None else combed) + edges) \
+        or again > min(cap, (FIELDS_PROOF["repeatShare"] * frames if repeats is None else repeats) + edges) \
+        or (told["matchedCombed"] or 0) > cap or (gate_count(i.get("cadenceBlocks")) or 0) > again \
+        or (told["frames"] or 0) > FIELDS_PROOF["windows"] * FIELDS_PROOF["windowFrames"] \
+        or (kinds["whole"] or 0) > FIELDS_PROOF["windows"]
     if None in told.values() or None in kinds.values():
         out["idet"] = False if more else None
         return out
@@ -1129,8 +1141,9 @@ def frames_proven(pkg, plan):
     - was of the very original: the size and the qh1 of the file it read (sizeBytes, qh1: file_told) are both the
       record's. A scan that names no file, as every one before 2026-12-23, may be of another original, or of a package;
     - was of its picture: the index and the codec of the stream it read (streamIndex, codec) are the probe's film's;
-    - read as many packets at least as the container says the original holds pictures, and enough at the frame step to
-      cover the plan's span within the tolerance (caption_tolerance);
+    - read as many packets at least as the container says the original holds pictures, and as many at the frame step as the
+      plan's span is long, within the tolerance (caption_tolerance): too few leave a part unread, and too many are not
+      this original's;
     and the package has the original's frame rate (frameRate), as whole frames nothing was done to have. One value that
     is missing, null where a value is meant, or of another type, and there is no proof; so is a package without a scan."""
     if plan is None or None in plan["file"] or plan["pictures"] is None or plan["index"] is None or scan_holds(pkg) is not None:
@@ -1142,7 +1155,7 @@ def frames_proven(pkg, plan):
             and gate_count(verified.get("streamIndex")) == plan["index"] and verified.get("codec") == plan["codec"]
             and isinstance(plan["codec"], str) and step is not None and abs(step - plan["step"]) <= RATE_SLACK * plan["step"]
             and packets is not None and packets >= plan["pictures"]
-            and packets * plan["step"] >= plan["end"] - plan["start"] - caption_tolerance(plan))
+            and abs(packets * plan["step"] - (plan["end"] - plan["start"])) <= caption_tolerance(plan))
 
 
 def held_since(sources, packages=(), probes=()):

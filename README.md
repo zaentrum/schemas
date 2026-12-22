@@ -933,7 +933,7 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *what was read*: `verified.sizeBytes` and `verified.qh1` are the source record's; `verified.streamIndex` and
     `verified.codec`, new, the probe's film's; `packets - leading <= frames <= packets`, at most 16 leading, the one range
     a caption read of the whole picture has too (`frames_complete`); packets as many as the container says it holds
-    pictures and enough for the plan's span;
+    pictures, and at the frame rate as long as the plan's span, neither shorter nor longer than its tolerance;
   - *what it saw*: `chunksInFields`, `otherOrder`, `matchedUnsure`, `seen`, `droppedDistinct`, `uncertainCycles` and the new
     `interlacedFrames`, the frames the decoder itself marks, are 0; `blindRun`, a stretch nobody judged, is at most 49
     frames; `determined`, new, is half of the frames at least; `combedOut` is at most 2 or 0.2 % of those, never two in a
@@ -941,20 +941,29 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *what was done*: nothing. `sampleFound` is `progressive`, `sampleDone` is `done`, `why` is null, `judgedBy` is
     `pictures`, `fieldOrder` is `progressive`, `order` and `orderBy` are null, `orderSeen` is false, `filter` is null or
     `setfield=prog`, and `frameRate` is the original's;
-  - *the sample*, `idet`, is there, adds up, has whole windows and no other, and counts no more combed or repeated frames
-    than the read-through of them all did, but for two at the edges of each window.
+  - *the sample*, `idet`, is there, adds up, has 1 to 5 whole windows and no other, at most 1000 frames, and counts no more
+    combed or repeated frames than the read-through of them all did, but for two at the edges of each window. And at most
+    45 of its frames comb, 45 comb after the field matching every sample gets (`matchedCombed`), and 45 repeat a field:
+    fewer than 10 in each of five windows, the limit by which a window is whole. A share of the title is no limit for the
+    sample: 0.2 % of a long title is more than half of the sample.
 
   **What is no part of it**, as it says nothing of whole frames: `offCadence` and the sample's blocks - a block of moving
-  whole frames keeps no 3:2 cadence, so nearly every block of an ordinary film is counted there - and `matchedCombed`,
-  `matchedDetermined` and `matchedRun`, of a field matching whole frames don't get.
+  whole frames keeps no 3:2 cadence, so nearly every block of an ordinary film is counted there - and `matchedDetermined`
+  and `matchedRun`. A sample of more blocks on the cadence than frames that repeat a field contradicts itself, and keeps
+  the title.
 
-  **What no proof sees**: slow video coded at a low rate can lose its combing to the coding, and pass for whole frames.
-  `interlacedFrames` sees it where it is coded as fields; where it is not, nothing does. And the values are the writer's
-  word: the gate holds them to each other and to the original's record, not to the film.
+  **What no proof sees**, a known limit: slow interlaced video coded as whole frames at a very low quality (x264 at a crf
+  of 42, say) can lose its combing to the coding, and look whole in every count. `interlacedFrames` sees it where it is
+  coded as fields; where it is not, nothing does. And the values are the writer's word: the gate holds them to each other
+  and to the original's record, not to the film.
 
-  **Missing is not wrong.** A value that is left out, or null where one is meant, is no proof, and another package's proof
-  stands beside it. A value that says otherwise, or can't be read, keeps the title's originals whatever another package
-  proves (`scan_against`).
+  **Missing is not wrong.** A value that is left out, or a word that is null where one is meant, is no proof, and another
+  package's proof stands beside it. So is one that says another thing was read: `form`, `streamIndex`, `codec`,
+  `sizeBytes`, `qh1`, `frameRate`, or packets too few or too many for the original. Any other value that says otherwise,
+  or that can't be read - a count that is null, a text or no whole number -, keeps the title's originals whatever another
+  package proves (`scan_against`). A manifest's value that can't be read is not left out in silence: `scan_block`, which
+  can't keep it, writes the read-through's `ok` as null, and one whose `scan` is no object, or says neither what was done
+  nor what was found, gives a record that found `unknown`; both keep the title.
 
   **Records that exist** stay valid: the new values are optional, no value got a new limit in the schema, and a scan
   without them proves nothing, as before. The package's record (`scan_block`) keeps the new values where the manifest gives
@@ -962,10 +971,12 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   before 2026-12-23 stays the note it was.
 
   **What is let go that was kept**: a read-through whose decoder gave out some or all of the leading pictures too. That
-  range was a caption read's already, and no frame goes unread by it.
+  range was a caption read's already. It leaves room for as many damaged packets, 16 at most, as there are leading
+  pictures: a decoder can swallow one without a frame, and the counts don't show which. So a read in which the decoder
+  reports any error is not `complete`, which the writer has to see to.
 
   **No writer gives a proof yet**, so the gate keeps every original for `interlaced`: the transcoder has to write the
-  values above, and the packager to keep its scan as it is.
+  values above, and `complete: false` for any error of the decoder, and the packager to keep its scan as it is.
 
 - **2026-12-22** — "no closed captions" is said of the whole picture, or not at all (record logic 12, plan
   `zaentrum.library.caption-windows/2`). The six windows are samples: captions only past the last one, or only
