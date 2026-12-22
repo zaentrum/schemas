@@ -1523,6 +1523,9 @@ class Rebuild:
                 "storage": len(self.storage)}
         try:
             read(d)
+            for key, name in (("items", "id"), ("people", "id"), ("extras", "itemId"), ("extras", "id"), ("storage", "itemId")):
+                if any(not isinstance(r.get(name), str) for r in getattr(self, key)[rows[key]:]):
+                    raise ValueError(f"an id of its {key} is no text")
         except Exception as e:  # noqa: BLE001 - whatever a malformed record raises
             for key, n in rows.items():
                 del getattr(self, key)[n:]

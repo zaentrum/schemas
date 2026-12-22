@@ -3278,6 +3278,13 @@ def test_misshapen(t):
         t.ok("an item whose record can't be read makes no row, and every version of it lost both of the gate's own keys",
              lost and all(x == ["closedCaptions", "interlaced"] for x in lost)
              and os.path.basename(movie) not in {r["id"] for r in jload(out)["items"]}, lost)
+        people = [p["id"] for p in jload(out)["people"]]
+        person = next(p for p in files if os.path.basename(p) == "person.json")
+        jwrite(person, dict(jload(person), personId=0.5))
+        code, text = run(REBUILD, root, "--out", out)
+        t.eq("a person whose personId is a number makes no row and ends nothing: the others are written, in their order",
+             (code, [p["id"] for p in jload(out)["people"]]),
+             (0, [x for x in people if x != os.path.basename(os.path.dirname(person))]))
         code, text = run(REBUILD, root, "--compare", os.path.join(movie, "item.json"))
         jwrite(os.path.join(tmp, "export.json"), [1])
         t.ok("an export that is no export is an answer of exit 2, not a traceback, and never one that agrees",
