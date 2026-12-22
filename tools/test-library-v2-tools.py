@@ -1456,7 +1456,8 @@ def test_captions_and_fields(t):
                 record, scanned = source(probes[n], read[n]), source(probes[n], read[n], scans[n])
                 old = json.loads(json.dumps(record))
                 old["essence"]["closedCaptionsKnown"] = True  # as record logic before 12 wrote it
-                plan, unread = rec.plan_of(probes[n], record["container"]["durationMs"]), {"closedCaptions": False}
+                plan = rec.plan_of(probes[n], record["container"]["durationMs"], record["file"])
+                unread = {"closedCaptions": False}
                 windows_read = read[n][0]
                 whole_read = dict(windows_read, scan=scans[n][0])
                 keeps = lambda r, *reads: "closedCaptions" in rec.deletion_gate(
@@ -2618,6 +2619,50 @@ def test_plan_and_gate(t):
            goes(m, [claims([scanned(captionScan=ended)])], of_read(clean)), goes(m, [new], of_read(ended)),
            goes(m, [new], of_read({"complete": True}))] for m in readers],
          [[True, True, True, False, False, True] + [False] * 7] * len(readers))
+
+
+def test_unclear_read(t):
+    """A read that was made and does not say clearly that there are no closed captions takes "known" away, whatever
+    the record and every other read say; and so does a scan its record keeps."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    probe = {"format": {"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"},
+             "streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "field_order": "progressive",
+                          "disposition": {}, "start_time": "0.000000", "avg_frame_rate": "25/1"}]}
+    plan, clean = rec.plan_of(probe, 1000000, ORIGINAL), clean_scan(1000.0)
+    six = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
+           for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
+    record = lambda known, **more: {
+        "file": ORIGINAL, "offList": [], "container": {"durationMs": 1000000},
+        "streams": [dict({"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive", "dispositions": {},
+                          "captionWindows": six, "captionSpan": {"start": 0.0, "end": 1000.0}, "captionGop": 1.0}, **more)],
+        "essence": {"closedCaptions": False, "interlaced": False, **({"closedCaptionsKnown": True} if known else {})}}
+    knows, unasked = record(True, captionScan=clean, captionSignature=False), record(False)
+    of = lambda **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0}, **more)
+    ended = {"form": 1, "codec": "h264", "complete": False, "captions": False}
+    unclear = {"cut short": ended, "of 100 s": clean_scan(100.0), "of too few packets": dict(clean, packets=24000),
+               "as another codec": clean_scan(1000.0, "hevc"), "of another form": dict(clean, form=2),
+               "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
+               "that is null": None}
+    keeps = lambda m, r, *reads: "closedCaptions" in m.deletion_gate(
+        [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], (), [probe], list(reads)))
+    t.eq("an original whose record knows by its windows and its scan that it has no closed captions goes, with no read of "
+         "its deletion, with a clean one, and with one of windows alone that tell none; the same in all three copies",
+         [[keeps(m, knows), keeps(m, knows, of(scan=clean)), keeps(m, knows, of())] for m in readers],
+         [[False] * 3] * len(readers))
+    t.eq("it is kept where the deletion's own scan did not say so clearly, alone, beside a clean read, before it or after "
+         "it; the same in all three copies",
+         [{n: (keeps(m, knows, of(scan=s)), keeps(m, knows, of(scan=clean), of(scan=s)), keeps(m, knows, of(scan=s), of(scan=clean)))
+           for n, s in unclear.items()} for m in readers], [dict.fromkeys(unclear, (True,) * 3)] * len(readers))
+    said = lambda *reads: rec.essence_as_read(knows["essence"], list(reads), plan).get("closedCaptionsKnown")
+    t.eq("and the essence such a read leaves knows nothing, by itself: that is what a reader of the essences alone goes by",
+         [said(of(scan=clean)), said(of()), *(said(of(scan=clean), of(scan=s)) for s in unclear.values()),
+          said(of(windows=six[:5])), said(of(windows=[dict(six[0], frames=0, end=0.0), *six[1:]], scan=clean)), said({}), said(None, of())],
+         [True, True] + [None] * (len(unclear) + 4))
+    t.eq("a scan the record itself keeps that did not end clearly holds its original too, though a deletion's read is clean "
+         "and its essence claims nothing; one whose record was never scanned goes by that read; the same in all three copies",
+         [[keeps(m, unasked, of(scan=clean)), *(keeps(m, record(False, captionScan=s), of(scan=clean)) for s in unclear.values())]
+          for m in readers], [[False] + [True] * len(unclear)] * len(readers))
 
 
 def test_gate_film_and_counts(t):
@@ -8507,6 +8552,7 @@ def main():
     for section, fn in (("the pieces", test_pieces), ("the records the packager writes", test_records),
                         ("closed captions and fields", test_captions_and_fields),
                         ("the caption plan and the shared gate", test_plan_and_gate),
+                        ("a read that says nothing clearly", test_unclear_read),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

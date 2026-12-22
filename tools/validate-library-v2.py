@@ -649,6 +649,15 @@ def read_tells_none(read, plan):
     return windows_tell_none(read, plan) and scan_tells_none(read.get("scan"), plan)
 
 
+def read_unclear(read, plan):
+    """Whether a read was made and does not say clearly that its picture carries no closed captions: it is no
+    object, its windows don't tell none (windows_tell_none), or it carries a scan, null too, that doesn't
+    (scan_tells_none: one cut short, of another file, codec or form, too short). One of windows alone that tell none
+    says less, not otherwise."""
+    return not isinstance(read, dict) or not windows_tell_none(read, plan) \
+        or "scan" in read and not scan_tells_none(read["scan"], plan)
+
+
 def windows_count_fields(windows):
     """Whether windows (as given) put their picture in fields: a window counted interlaced frames, or says a
     count it can't be read for (no whole number from 0 to its frames, or one of an entry that is no window);
@@ -935,7 +944,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
     (caption_stream), as of records written before they said so; a record's picture that says it carries them
     (a caption signature found, a scan or windows that show them), whatever its essence says; a captionSignature
     that is no boolean, or a scan - the record's, or a read's - that can't be read (scan_of); a record's picture of
-    another codec than its probe's film; an essence that says it
+    another codec than its probe's film; a scan the record keeps that doesn't tell none (scan_tells_none), whatever a
+    deletion's read says; an essence that says it
     knows its captions where its record's streams and its probe's plan don't bear that out (captions_known), as one
     of a record written before record logic 12 by its windows alone - but where those do tell none by the plan
     (windows_tell_none), it is the only source and every read given tells none over its plan (read_tells_none):
@@ -993,6 +1003,9 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
         if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
             out.setdefault("closedCaptions", "its essence says it knows its closed captions, which its record's "
                                              "streams don't bear out")
+        if "captionScan" in picture and not scan_tells_none(picture["captionScan"], plan):
+            out.setdefault("closedCaptions", "its record's scan of its picture's packets does not tell that there are "
+                                             "no closed captions, whatever another read says")
     for p in probes:
         why = probe_shape(p)
         if why:
@@ -1015,9 +1028,10 @@ def essence_as_read(essence, reads, plan):
     """The essence of a source as the reads its deletion events carry (captionsRead: {windows, span, gop, scan, at};
     one, or a list of them) tell it over the plan's span of its stored probe (plan_of), the worst deciding:
     where one of them shows captions, it carries them, known; where every one tells none (read_tells_none, by
-    the plan: its windows and a scan of every packet), it knows its captions, carried where its record says so; where one counted interlaced frames, or
-    a count of it can't be read, its picture is in fields. Any other read tells nothing more: the essence as its
-    record says it. Whether the file is on the closed lists is its record's and its probe's to say
+    the plan: its windows and a scan of every packet), it knows its captions, carried where its record says so; where
+    one is unclear (read_unclear), its captions are not known, whatever its record and the other reads say; where one
+    counted interlaced frames, or a count of it can't be read, its picture is in fields. A read of windows alone that
+    tell none says nothing more: the essence as its record says it. Whether the file is on the closed lists is its record's and its probe's to say
     (gate_holds), not a read's."""
     essence = gate_dict(essence)
     reads = [] if reads is None else list(reads) if isinstance(reads, (list, tuple)) else [reads]
@@ -1029,6 +1043,8 @@ def essence_as_read(essence, reads, plan):
         out.update(closedCaptions=True, closedCaptionsKnown=True)
     elif all(read_tells_none(r, plan) for r in reads):
         out.update(closedCaptions=essence.get("closedCaptions") is not False, closedCaptionsKnown=True)
+    elif any(read_unclear(r, plan) for r in reads):
+        out.pop("closedCaptionsKnown", None)
     if any(windows_count_fields(w) for w in windows):
         out["interlaced"] = True
     return out
