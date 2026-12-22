@@ -227,6 +227,8 @@ CAPTION_PLAN_JSON = r'''{
   "placeSlack": {"s": 10, "gopPlus": 0.5, "backS": 30, "words": "a window's first frame lies within max(10 s, gop + 0.5 s) of its place, before or after it; or up to backS before it where the packets from its seek show no keyframe between its first frame and its place (keyframeBefore); of a gop of 0 a window counts only at its own place, within endTolerance"},
   "shortReach": {"packets": 48, "gop": true, "s": 0.5, "words": "packets x frameStep + gop + 0.5"},
   "wholeLeadingMax": 16,
+  "again": {"gop": true, "words": "a window that decoded fewer frames than it needs (packetsShare, minFrames) is read once more, packets and the packets of a gop (gop / frameStep) from the same place, the start's from the file's first packet: in a transport stream a seek lands between two keyframes, and a decoder gives nothing before the next. What the second read decoded is the window where it is more; it counts by the same rules"},
+  "soundTail": {"maxS": 10, "words": "where the stored probe is Matroska and gives the picture no duration, its picture may end up to maxS before the file: where every tag of the picture that starts DURATION is a time h:mm:ss.f, the longest of them is that, and a sound's own such tag ends within endTolerance of the file's end. Any other picture ends where the file does, and is held where it doesn't"},
   "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 600, "timeoutS": 180},
   "scan": {
     "form": 2,
@@ -244,11 +246,11 @@ CAPTION_PLAN_JSON = r'''{
   },
   "words": {
     "picture": "the stored probe's film: its one video stream that is no cover by the closed lists' rule, a cover being all of these - marked as an attachment (the attached_pic disposition as the number 1 or true, or both a filename and a mimetype tag, never one alone), of a cover's codec (mjpeg, png, bmp; its mimetype, where it has one, image/*, and never in the codec's stead), of at most one frame by every count it is given (nb_frames, a tag that starts NUMBER_OF_FRAMES), each in digits alone - a count that is there but can't be read is no cover's - and of no length of its own (no tag that starts DURATION) -, wherever a cover lies; any other video stream may be the picture: where none is, or two could each be it, there is no plan",
-    "end": "the stored probe's picture start_time + duration; the format's start_time where the picture gives none; where it gives no duration, the record's container.durationMs, and the format's duration only where the record gives none",
+    "end": "the stored probe's picture start_time + duration; the format's start_time where the picture gives none; where it gives no duration, the record's container.durationMs, and the format's duration only where the record gives none; but for a Matroska file whose sound runs on after the picture, the end its own tag gives the picture (soundTail)",
     "frameStep": "one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly the text 0/0, each a ratio num/den of digits alone (no space, sign or point): what the gate can know without reading; an avg_frame_rate that is missing or no such ratio gives no plan, with no fallback to r_frame_rate, and so does a stated rate below minRate frames a second (0/1 among them); without a plan the read is not known; no reader measures a frame step of its own, which the gate could not check",
     "wholeComplete": "packets - leading <= frames <= packets: leading the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax; a decoder that outputs the leading pictures too is complete as well; a read that gives no leading is not complete; every picture it decoded has a time; and its packets at frameStep cover the plan's span within endTolerance (packets x frameStep >= end - start - endTolerance)"
   },
-  "rule": "The picture is the stored probe's film by the closed lists' cover rule (picture); where two streams could each be it there is no plan. The plan's span is what the gate knows without reading: from the stored probe's picture start_time (the format's where the picture gives none) to that plus its duration (where the picture gives none, the record's container.durationMs, and the format's duration only where the record gives none); frameStep is one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly 0/0 (frameStep); where avg_frame_rate is missing or no ratio, or the probe states a rate below minRate frames a second, there is no plan, and the read is not known. A number that is NaN or Infinity is no number stated. A read places six windows on it: the start, at the start itself, never capped by the tail; then each of at, at start + at x (end - start), at most tailS short of the end and never before the start - never half the span or any other share of it. A reader measures the end of the picture's last video packet, and the first frame of its start: a read whose measured span does not lie with both its start and its end within endTolerance of the plan's start and end fails, and tells nothing; it reports its span beside the file's length (duration), and a validator holds the span a read reports to its record's plan within endTolerance. gop is the longest run between two keyframes among the picture's first gopPackets packets, at frameStep, and 0 where they list fewer than two keyframes; a read reports it, and one whose gop is above gopPackets x frameStep is not known. Each window decodes packets packets from the keyframe its seek lands on, and counts only where it decoded at least packetsShare of them and at least minFrames frames, and its first frame lies at its place by placeSlack. The six tell none only where all six are such windows, one at each place, none shows captions, and their spans, in the order of their places, are disjoint and rise: a file whose gop is 0 never tells none of windows that overlap or don't start at their own places. Where two of the places lie closer than shortReach (packets x frameStep + gop + 0.5 s), as on a span too short for six disjoint windows at most tailS short of its end, the read is the whole picture, every packet decoded: one window at 0, whole: true, with its frames, its packets and its leading pictures (leading) counted. It stands for the six, and tells none only where it is complete by wholeComplete - it decoded every packet but the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax, or those too -, none shows captions, and its first frame and its end lie within endTolerance of the plan's start and end. A record tells the two apart by their shape: six windows, or one whole window alone; a picture whose places lie closer than shortReach tells none by a whole read alone, and a whole read of a picture long enough for six windows is accepted too: it is the stronger proof. Every read, a window's, the keyframe listings, the end's and the short picture's whole read alike, runs under the same bounds, on every side: threads decoding threads, addressSpaceMiB of address space, cpuS of CPU time and timeoutS seconds of wall time for each read; a bound that is hit means not known, never none. The scan of every packet (scan) is not bound by these: it has bounds of its own. Windows are samples, and any decoded read shows only what its decoder exports: captions that lie only between two windows, before the first keyframe, after the last window or in an SEI the decoder does not export are not seen. So windows, or a whole read, that show captions are enough to say them, and never say none alone: none is told, of any codec, only where the read tells none as above and a scan of every packet of the picture tells none too (scan, none). Any other read is not known, and the original is kept."
+  "rule": "The picture is the stored probe's film by the closed lists' cover rule (picture); where two streams could each be it there is no plan. The plan's span is what the gate knows without reading: from the stored probe's picture start_time (the format's where the picture gives none) to that plus its duration (where the picture gives none, the record's container.durationMs, and the format's duration only where the record gives none; of a Matroska file whose sound runs on, the end its tag gives the picture, soundTail); frameStep is one over the stored probe's picture avg_frame_rate, or its r_frame_rate only where avg_frame_rate is exactly 0/0 (frameStep); where avg_frame_rate is missing or no ratio, or the probe states a rate below minRate frames a second, there is no plan, and the read is not known. A number that is NaN or Infinity is no number stated. A read places six windows on it: the start, at the start itself, never capped by the tail; then each of at, at start + at x (end - start), at most tailS short of the end and never before the start - never half the span or any other share of it. A reader measures the end of the picture's last video packet, and the first frame of its start: a read whose measured span does not lie with both its start and its end within endTolerance of the plan's start and end fails, and tells nothing; it reports its span beside the file's length (duration), and a validator holds the span a read reports to its record's plan within endTolerance. gop is the longest run between two keyframes among the picture's first gopPackets packets, at frameStep, and 0 where they list fewer than two keyframes; a read reports it, and one whose gop is above gopPackets x frameStep is not known. Each window decodes packets packets from the keyframe its seek lands on, once more and further where they gave too few frames (again), and counts only where it decoded at least packetsShare of them and at least minFrames frames, and its first frame lies at its place by placeSlack. The six tell none only where all six are such windows, one at each place, none shows captions, and their spans, in the order of their places, are disjoint and rise: a file whose gop is 0 never tells none of windows that overlap or don't start at their own places. Where two of the places lie closer than shortReach (packets x frameStep + gop + 0.5 s), as on a span too short for six disjoint windows at most tailS short of its end, the read is the whole picture, every packet decoded: one window at 0, whole: true, with its frames, its packets and its leading pictures (leading) counted. It stands for the six, and tells none only where it is complete by wholeComplete - it decoded every packet but the stream's own leading pictures, the packets before its first keyframe in decode order and the first gop's packets timed before that keyframe, at most wholeLeadingMax, or those too -, none shows captions, and its first frame and its end lie within endTolerance of the plan's start and end. A record tells the two apart by their shape: six windows, or one whole window alone; a picture whose places lie closer than shortReach tells none by a whole read alone, and a whole read of a picture long enough for six windows is accepted too: it is the stronger proof. Every read, a window's, the keyframe listings, the end's and the short picture's whole read alike, runs under the same bounds, on every side: threads decoding threads, addressSpaceMiB of address space, cpuS of CPU time and timeoutS seconds of wall time for each read; a bound that is hit means not known, never none. The scan of every packet (scan) is not bound by these: it has bounds of its own. Windows are samples, and any decoded read shows only what its decoder exports: captions that lie only between two windows, before the first keyframe, after the last window or in an SEI the decoder does not export are not seen. So windows, or a whole read, that show captions are enough to say them, and never say none alone: none is told, of any codec, only where the read tells none as above and a scan of every packet of the picture tells none too (scan, none). Any other read is not known, and the original is kept."
 }
 '''
 CAPTION_PLAN = json.loads(CAPTION_PLAN_JSON)
@@ -458,7 +460,8 @@ def plan_of(probe, duration_ms=None, file=None):
     most any of its counts says (frame_counts), 0 where it gives none, None where one of them can't be read -, what a
     scan of its packets (scan_tells_none) and a read-through of its frames (frames_proven) are held to; start its picture's start_time (the format's where the picture gives none), end that plus its duration -
     where the picture gives none, the record's container.durationMs (duration_ms), and the format's duration
-    only where the record gives none -, step its frame step (frame_step_of); its picture the probe's film
+    only where the record gives none; or the end its own tag gives it, where the sound of a Matroska file runs on after
+    it (picture_ends) -, step its frame step (frame_step_of); its picture the probe's film
     (film_of). None where the probe is no probe, has no film or more than one, or gives no start, length or
     frame rate: where the probe states no rate there is no plan,
     and no reader measures one of its own, which the gate could not check."""
@@ -478,11 +481,41 @@ def plan_of(probe, duration_ms=None, file=None):
     step = frame_step_of(picture)
     if start is None or length is None or length <= 0 or step is None:
         return None
+    end = start + length
+    told = picture_ends(probe, picture, end, step)
     counts = frame_counts(picture)
-    return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name"),
+    return {"start": start, "end": end if told is None else told, "step": step, "codec": picture.get("codec_name"),
             "index": gate_count(picture.get("index")), "file": file_recorded(file),
             "sha256": [v for k, v in gate_dict(gate_dict(file).get("fixity")).items() if k == "sha256"],
             "pictures": None if None in counts else max(counts, default=0)}
+
+
+def tag_end(st):
+    """The end Matroska's tags give a stream of a probe, in seconds from the start of the file: the longest of its tags
+    that start DURATION, each a time h:mm:ss.f as a text; None where it has none, or one that is no such time."""
+    ends = []
+    for k, v in gate_dict(st.get("tags")).items():
+        if str(k).upper().startswith("DURATION"):
+            m = re.fullmatch(r"([0-9]{1,6}):([0-5][0-9]):([0-5][0-9](?:\.[0-9]{1,12})?)", v) if isinstance(v, str) else None
+            ends.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None)
+    return None if None in ends else max(ends, default=None)
+
+
+def picture_ends(probe, picture, end, step):
+    """Where the picture of a Matroska file ends whose sound runs on after it, in seconds, or None where that isn't told
+    and the picture ends where the file does (end, seconds; the plan's soundTail): Matroska gives a stream no
+    duration, so the file's is all a probe says of it but for a tag. The picture has no duration of its own, its tags
+    say that it ends before the file, by soundTail's maxS at most, and a sound's own tag says that it is the sound
+    that ends there, within a frame step and 0.5 s. That the picture does end where the tag says, the reads of the file
+    bear out: the scan of every packet, the read-through of every frame and the windows are held to the plan's end, and
+    a file cut off, or one with a hole in it, holds less than its tags say."""
+    if gate_dict(probe.get("format")).get("format_name") != CONTAINERS[0] or gate_seconds(picture.get("duration")) is not None:
+        return None
+    told, slack = tag_end(picture), caption_tolerance({"step": step})
+    if told is None or told <= 0 or not 0 < end - told <= CAPTION_PLAN["soundTail"]["maxS"]:
+        return None
+    sounds = [tag_end(x) for x in probe["streams"] if isinstance(x, dict) and x.get("codec_type") == "audio"]
+    return told if any(x is not None and abs(x - end) <= slack for x in sounds) else None
 
 
 def film_of(probe):
@@ -1742,13 +1775,7 @@ def sound_length(st, plan):
     if length is not None and length > 0:
         start = gate_seconds(st.get("start_time"))
         return (plan["start"] if start is None else start) + length - plan["start"]
-    ends = []
-    for k, v in gate_dict(st.get("tags")).items():
-        if str(k).lower().startswith("duration"):
-            m = re.fullmatch(r"([0-9]{1,6}):([0-9]{2}):([0-9]{2}(?:\.[0-9]{1,12})?)", v) if isinstance(v, str) else None
-            if m:
-                ends.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)))
-    return max(ends, default=None)
+    return tag_end(st)
 
 
 def lengths_of(record, probe):

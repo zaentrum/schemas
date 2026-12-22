@@ -930,6 +930,30 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-22** — two kinds of ordinary files the gate kept for ever, and three it still keeps (record logic 15).
+
+  **Let go now:**
+  - *a Matroska file whose sound runs on after the picture*, by up to 10 s (`soundTail` in `caption-windows.json`).
+    Matroska gives a stream no duration, so the plan took the file's, and no read reached it. The picture ends where its own
+    `DURATION` tag says (`picture_ends`) where every such tag of it can be read and a sound's own tag says that the sound
+    ends with the file. The windows, the scan of every packet and the read-through of every frame are held to that end as
+    they were to the other, so a tag that is wrong keeps the original, and so does a file cut off or with a hole in it,
+    which holds less than its tags say. The package is held to the sound's end as before.
+  - *H.264 in a transport stream*, where a window's seek lands between two keyframes and the decoder gives nothing before
+    the next. Such a window is read once more, a gop further (`again`), and the start's from the file's first packet. The
+    gate asks the same of it as before: 24 frames, at its place, none with captions, none interlaced.
+
+  **Kept still**, as nothing in the file or the reads of it makes up for what is missing:
+  - *HEVC without a field order*, as `mkvmerge` writes it. It drops the word also of a file that said it was in fields, and
+    the picture's own headers call such a picture progressive. That leaves the read-through alone to tell, and slow video in
+    fields, coded as whole frames at a very low quality, can look whole to it (see the entry of record logic 13);
+  - *a variable frame rate*: nothing says how many frames there should be, so a hole in the file would not show, nor whether
+    a package of a fixed rate has them all;
+  - *25 pictures a second coded as fields*: its decoder marks every frame as interlaced, as it does of a picture that is.
+
+  A record written before stays as it is. A window that failed so is read again when a deletion of the original is
+  considered, and its read is the deletion's.
+
 - **2026-12-22** — the deletion gate computes what it compares (record logic 14). It took both essences as the records
   state them: a source record that forgot a sound its own probe lists, or a package that claimed a surround it has no
   rendition of, let the original go with nothing named. And only the validator's own rules asked whether there is a
@@ -1162,14 +1186,16 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   DURATION tag), wherever a cover lies; where two streams could each be it there is no plan. The plan's span is what the gate knows without reading
   (`plan_of`): the stored probe's picture `start_time` (the format's where the picture gives none) to that plus its `duration`
   (where the picture gives none, the record's `container.durationMs`, and the format's duration only where
-  the record gives none); its frame step (`frameStep`) is one over the probe's picture `avg_frame_rate`,
+  the record gives none; of a Matroska file whose sound runs on for up to 10 s, the end the picture's own tag gives,
+  `picture_ends`); its frame step (`frameStep`) is one over the probe's picture `avg_frame_rate`,
   or its `r_frame_rate` only where `avg_frame_rate` is exactly `"0/0"`, each a ratio of digits alone, which
   the gate knows without reading too; an `avg_frame_rate` that is missing or no such ratio gives no plan,
   with no fallback, and so does a stated rate below one frame a second (0/1 included); without a plan the
   read is not known - no reader measures a frame step of its own, which the gate could not check. Six windows on it (`plan_places`): the start, at the start itself and never capped
   by the tail, then 10, 30, 50, 70 and 90 % of the span, each at most 30 s short of its end - never half
   the span or any other share of it -, each the 48 packets decoded from the keyframe its seek lands on, at
-  least half of them and 24 frames (`packetsShare`, `minFrames`). A reader measures the first frame
+  least half of them and 24 frames (`packetsShare`, `minFrames`); one that decodes fewer is read once more, a gop
+  further (`again`). A reader measures the first frame
   of its start and the end of the picture's last video packet, and reports that span beside the file's
   length: a read whose measured span does not lie with both its start and its end within one frame step
   and 0.5 s (`endTolerance`) of the plan's start and end fails and tells nothing. It reports its gop too: the longest run

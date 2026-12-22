@@ -2480,7 +2480,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "3b972a766f95633742068a4bf1a32d504bbbc82b9ce3db4c4b737b966ba37b9c"
+PLAN_SHA256 = "74fb4ea4120ee82bf8b70e3875651dc418f84ff41ec6b128ee35de6dc9177903"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -3678,6 +3678,90 @@ def test_whole_and_parts(t):
     t.eq("a package record names the sources its manifest does, and none where that gives no list of ids",
          [rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", {"sourceIds": x}, [])[0].get("sourceIds") for x in (ids, "x", [], ["x"], ids[:1] * 2)],
          [ids, None, None, None, None])
+
+
+def test_ordinary_files(t):
+    """A Matroska file whose sound runs on after the picture, and a transport stream whose seeks land between two keyframes:
+    each goes where every read of it says so, and is kept with captions, a hole or an end cut off."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+
+    def alike(ask):
+        said = [ask(m) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+    clock = lambda s: f"{int(s) // 3600:02d}:{int(s) // 60 % 60:02d}:{s % 60:012.9f}"  # noqa: E731
+
+    def tailed(tail, picture=1000.0, sound=None, tags=None, more=None):
+        """whole_title in Matroska with a sound tail seconds longer than its picture, each saying its end by its tag."""
+        ends = 1000.0 + tail
+
+        def of_probe(p):
+            p["format"].update(duration=f"{ends:.6f}")
+            p["streams"][0]["tags"].update({"DURATION": clock(picture)} if tags is None else tags)
+            p["streams"][1]["tags"].update({"DURATION": clock(ends if sound is None else sound)} if sound is not False else {})
+            if more:
+                more(p)
+
+        def of_manifest(m):
+            m.update(durationMs=round(ends * 1000))
+            m["renditions"]["audio"][0].update(durationMs=round(ends * 1000))
+        return whole_title(rec, of_probe, of_manifest)
+    held = ["closedCaptions", "interlaced"]
+    goes = {f"{x} s": tailed(x) for x in (0.3, 0.6, 1.0, 5.0, 10.0)}
+    goes["mkvmerge's tag, of a language"] = tailed(1.0, tags={"DURATION-eng": clock(1000.0), "NUMBER_OF_FRAMES": "25000"})
+    t.eq("a Matroska original whose sound runs on after its picture goes: the picture ends where its own tag says, which "
+         "the scan and the read-through bear out", {n: alike(lambda m, x=x: gate_of(m, *x)) for n, x in goes.items()}, dict.fromkeys(goes, []))
+    in_ts = lambda p: p["format"].update(format_name="mpegts")  # noqa: E731
+    of_text = lambda p: p["streams"][2]["tags"].update(DURATION=clock(1005.0))  # noqa: E731
+    stays = {"a subtitle that runs to the end, and no sound": tailed(5.0, sound=False, more=of_text), "a tail of more than 10 s": tailed(10.2), "a picture without a tag": tailed(5.0, tags={}),
+             "a tag that is no time": tailed(5.0, tags={"DURATION": "16:40"}), "one of two that is none": tailed(5.0, tags={
+                 "DURATION": clock(1000.0), "DURATION-eng": None}), "a tag of 61 seconds": tailed(5.0, tags={"DURATION": "00:15:61.0"}),
+             "a longer one beside it": tailed(5.0, tags={"DURATION": clock(1000.0), "DURATION-eng": clock(1004.0)}),
+             "a sound that ends with the picture": tailed(5.0, sound=1000.0), "a sound without a tag": tailed(5.0, sound=False),
+             "a tag short of the picture": tailed(5.0, picture=998.0), "another container": tailed(5.0, more=in_ts)}
+    t.eq("and stays where no tag tells, none can be read, no sound is known to run to the end, or it runs on for more than 10 s",
+         {n: [k for k in alike(lambda m, x=x: gate_of(m, *x)) if k in held] for n, x in stays.items()}, dict.fromkeys(stays, held))
+    source, probe, package = tailed(5.0)
+    scan_in = lambda s: rec.picture_of(s["streams"])["captionScan"]  # noqa: E731
+    scanned = lambda **kw: changed(source, lambda s: scan_in(s).update(**kw))  # noqa: E731
+    through = lambda **kw: changed(package, lambda k: k["scan"]["verified"].update(**kw))  # noqa: E731
+    seen = {"captions in its tail": (scanned(captions=True), package, ["closedCaptions"]),
+            "a scan that ends at 60 %": (scanned(packets=15000, span={"start": 0.0, "end": 600.0}), package, ["closedCaptions"]),
+            "a scan to the end that counts too few": (scanned(packets=24900), package, ["closedCaptions"]),
+            "a scan cut short": (changed(source, lambda s: rec.picture_of(s["streams"]).update(captionScan={
+                "form": 2, "codec": "h264", "complete": False, "captions": False})), package, ["closedCaptions"]),
+            "a read-through that ends at 60 %": (source, through(frames=15000, packets=15000, determined=14000, offCadence=3000), ["interlaced"]),
+            "one that saw fields": (source, through(chunksInFields=1), ["interlaced"]),
+            "a sound that ends with the picture in the package": (source, changed(package, lambda k: k["renditions"]["audio"][0].update(
+                durationMs=1000000)), ["duration"])}
+    t.eq("and so does one with captions, with fields, cut off or with a hole in it, whatever its tags say, and one whose package "
+         "ends its sound with the picture", {n: [k for k in alike(lambda m, s=s, k=k: gate_of(m, s, probe, k)) if k != "records"]
+                                             for n, (s, k, _) in seen.items()}, {n: want for n, (_, _, want) in seen.items()})
+    with tempfile.TemporaryDirectory() as tmp:
+        clips = captioned_clips(tmp)
+        if clips is None:
+            t.skip("windows of a transport stream, and of a Matroska file whose sound runs on", "no ffmpeg here that makes the clips")
+            return
+        ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *a], capture_output=True).returncode == 0  # noqa: E731
+        ts = {n: os.path.join(tmp, n + ".ts") for n in ("LONG", "LONG_CC", "BETWEEN", "TAIL")}
+        made = [ff("-i", clips[n], "-c", "copy", p) for n, p in ts.items()]
+        tail = os.path.join(tmp, "tail.mkv")
+        made.append(ff("-i", clips["LONG"], "-f", "lavfi", "-i", "sine=duration=123", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", tail))
+
+        def told(path):
+            probe = rec.ffprobe(path)
+            index = rec.film_of(probe)["index"]
+            read = dict(rec.caption_windows(path, probe)[index], scan=rec.caption_scan(path, probe)[index])
+            size, qh1 = os.path.getsize(path), rec.qh1(path)
+            plan = rec.plan_of(probe, rec.record_duration_ms(probe), {"sizeBytes": size, "fixity": {"qh1": qh1}})
+            return (len(read["windows"]), all(w["frames"] >= rec.CAPTION_MIN_FRAMES for w in read["windows"]),
+                    rec.windows_show(read["windows"]), rec.scan_shows(read["scan"]), rec.read_tells_none(read, plan))
+        t.eq("a window of a transport stream is read on to the next keyframe where its seek lands off one, so all six have their "
+             "frames, and the start's begins at the first picture; what lies between two windows or after the last the scan sees; "
+             "and a Matroska file whose sound runs on for 3 s tells none as well",
+             (made, {n: told(p) for n, p in {**ts, "tail": tail}.items()}),
+             ([True] * 5, {"LONG": (6, True, False, False, True), "LONG_CC": (6, True, True, True, False),
+                           "BETWEEN": (6, True, False, True, False), "TAIL": (6, True, False, True, False), "tail": (6, True, False, False, True)}))
 
 
 def test_gate_film_and_counts(t):
@@ -9586,6 +9670,7 @@ def main():
                         ("the essence is computed, not taken", test_essence_computed),
                         ("what a package has less of, one by one", test_compared_one_by_one),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
+                        ("ordinary files", test_ordinary_files),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),
