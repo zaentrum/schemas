@@ -1324,6 +1324,11 @@ CASES = [
     ("a source record whose scan read another file than the record's", False,
      lambda r: (knows_none(movie_source(r), clean_scan(sizeBytes=1)), edit(movie_source(r), lambda d: d["essence"].pop(
          "closedCaptionsKnown"))), "the scan of the picture's packets read another file than the record's: 1 bytes", []),
+    ("a source record whose scan read other bytes than its fixity says the file has", False,
+     lambda r: (knows_none(movie_source(r)), edit(movie_source(r), lambda d: (d["essence"].pop("closedCaptionsKnown"), d["file"]["fixity"].update(
+         sha256="sha256:" + "0" * 64)))), "the scan of the picture's packets read other bytes than the record's file has", []),
+    ("a source record whose scan read the bytes its fixity says the file has", True,
+     lambda r: (knows_none(movie_source(r)), edit(movie_source(r), lambda d: d["file"]["fixity"].update(sha256=MOVIE_SHA256))), "OK", []),
     ("a deletion after the rule of an original its record knew none of by its windows, no read, made while they were "
      "enough: a note", True,
      lambda r: (later(r), [knows_captions(p) for p in gone_sources(r)], edit(deletion(r), lambda d: d.pop("captionsRead"))),
