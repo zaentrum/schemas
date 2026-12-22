@@ -406,7 +406,8 @@ def track_tables(f, at, end):
         many = count if kind == b"sdtp" else 0 if kind == b"stsz" and each else int.from_bytes(start[before - 4:before], "big")
         unseen += max(0, length - before - entry * min(many, count))
     wide = 8 if b"co64" in found else 4
-    starts, runs = numbers(found.get(b"co64" if wide == 8 else b"stco", b"")[8:], wide), numbers(found.get(b"stsc", b"")[8:])
+    listed = lambda raw, entry: raw[8:8 + entry * int.from_bytes(raw[4:8], "big")]  # noqa: E731
+    starts, runs = numbers(listed(found.get(b"co64" if wide == 8 else b"stco", b""), wide), wide), numbers(listed(found.get(b"stsc", b""), 12))
     ends = [0, *itertools.accumulate(sizes)] if not each else None
     chunks, sample = [], 0
     for i in range(0, len(runs) - 2, 3):

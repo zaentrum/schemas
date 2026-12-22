@@ -3824,6 +3824,10 @@ def test_contents_end(t):
             "a film in a free box among its tables": (beside(box(b"free", fill(big))), None), "in a box no one knows": (beside(box(b"abcd", fill(big))), None), "in what is no box there": (beside(b"\0" * 8 + fill(big)), None),
             "small junk there": (beside(box(b"free", fill(small)), box(b"abcd")), "all"), "in what a table says of the track": (beside(box(b"sgpd", fill(rec.METADATA_MAX))), None),
             **{f"a film behind the entries of {n}": (beside(box(n.encode(), words(*of) + fill(big))), None) for n, of in {"stts": (0, 1, 1, 1), "ctts": (0, 1, 1, 0), "stss": (0, 1, 1), "stps": (0, 1, 1), "stsh": (0, 1, 1, 1), "sbgp": (0, 1, 1, 1, 1), "sdtp": (0,)}.items()},
+            **{f"data named by an entry behind the last of {n}": (film(picture, lambda s, x=x: about(b"mp4a") + table(9, 9, big) + b"".join(x(s + 2 * big)), data=media + 18), None) for n, x in {
+                "stco": lambda s: (box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)), box(b"stco", words(0, 1, s, s + 9))), "co64": lambda s: (box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)), box(b"co64", words(0, 1, 0, s, 0, s + 9))),
+                "stsc": lambda s: (box(b"stsc", words(0, 1, 1, 1, 1, 2, 2, 1)), box(b"stco", words(0, 2, s, s + 9)))}.items()},
+            "the same entries, all of them its own": (film(picture, lambda s: about(b"mp4a") + table(9, 9, big) + box(b"stsc", words(0, 2, 1, 1, 1, 2, 2, 1)) + box(b"stco", words(0, 2, s + 2 * big, s + 2 * big + 9)), data=media + 18), "all"),
             "a film as the entries of one": (beside(box(b"stss", words(0, big // 4) + fill(big))), None), "tables of every kind": (long_of(20000, box(b"ctts", words(0, 20000) + fill(160000)), box(b"stss", words(0, 20000) + fill(80000)),
                 box(b"sdtp", words(0) + fill(20000)), box(b"sbgp", words(1 << 24, 1, 0, 20000) + fill(160000)), box(b"stsh", words(0, 20000) + fill(160000)), box(b"stps", words(0, 20000) + fill(80000)), *(box(n, fill(small)) for n in (b"sgpd", b"cslg", b"subs", b"saiz", b"stdp", b"padb"))), "all"),
             "fragments": (mp4 + box(b"moof", fill(small)) + box(b"mdat", fill(big)), None),
