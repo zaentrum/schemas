@@ -2542,7 +2542,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "4250f7762b8040f6adf96d042adcabcf988a8d4a7235021e378eaf61c71742de"
+PLAN_SHA256 = "9e89e4240a20ca4dd8e68ac91a5c6cb1672a6a8edccb3738b5c35934b4673a30"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -4056,7 +4056,8 @@ def test_contents_end(t):
              "error: such a scan tells none only of a file that is one film alone",
              ({n: x[1] for n, x in told.items()}, [n for n, x in told.items() if x[0] and x[2] and not x[1]]),
              ({n: n.startswith("alone") for n in joined}, [n for n in joined if not n.startswith("alone")]))
-        # PQ in the stream and in the container, and the same with another word in the container (its transfer, matrix and primaries)
+        # PQ in the stream and in the container, and the same with another word in the container (its transfer, matrix and primaries), which
+        # the probe of one release of ffprobe gives (9.0) and that of another doesn't (8.0)
         hdr = ff("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=4", "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-pix_fmt", "yuv420p", "-c:v", "libx264",
                  "-preset", "ultrafast", "-x264-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", at("pq.mkv"))
         body = open(at("pq.mkv"), "rb").read() if hdr else b""
@@ -4069,11 +4070,12 @@ def test_contents_end(t):
         seen = {}
         for n in ("pq.mkv", "untold.mkv", "testsrc2.mkv", "testsrc2.mp4", "testsrc2.ts"):
             probe = rec.ffprobe(at(n))
-            seen[n] = [rec.film_of(probe).get("color_transfer"), rec.caption_scan(at(n), probe)[rec.film_of(probe)["index"]].get("firstFrame")]
+            says = rec.film_of(probe).get("color_transfer")
+            seen[n] = [says in ("bt709", "smpte2084") if n == "untold.mkv" else says, rec.caption_scan(at(n), probe)[rec.film_of(probe)["index"]].get("firstFrame")]
         noted_by = {"sideData": ["H.26[45] User Data Unregistered SEI message"]}
         light = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", **noted_by}
         t.eq("a scan says what the first frame says of its light, whatever its container says",
-             (hdr, [body[:4096].count(x) for x in words_of], seen), (True, [1, 1, 1], {"pq.mkv": ["smpte2084", light], "untold.mkv": ["bt709", light], **{n: [None, dict(NO_WORD, **noted_by)] for n in ("testsrc2.mkv", "testsrc2.mp4", "testsrc2.ts")}}))
+             (hdr, [(body[:4096].count(x), other_words[:4096].count(x[:3] + b"\1")) for x in words_of], seen), (True, [(1, 1)] * 3, {"pq.mkv": ["smpte2084", light], "untold.mkv": [True, light], **{n: [None, dict(NO_WORD, **noted_by)] for n in ("testsrc2.mkv", "testsrc2.mp4", "testsrc2.ts")}}))
         # the room ffmpeg keeps for an index, zeros behind an MP4, and an attached font the probe lists beside one it can't
         made = ff("-i", at("testsrc2.mkv"), "-c", "copy", "-reserve_index_space", "1000000", at("room.mkv")), \
             ff("-i", at("testsrc2.mkv"), "-c", "copy", "-attach", at("testsrc2.ts"), "-metadata:s:t", "mimetype=font/ttf", "-metadata:s:t", "filename=a.ttf", at("font.mkv"))

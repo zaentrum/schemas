@@ -494,9 +494,11 @@ transfer, and primaries or a matrix of another range than SDR (`videoRange`). An
 name too: `pictureMetadata`, side data of the picture that is on no list (`PICTURE_SIDE_DATA`), as a crop, a sphere or another
 maker's metadata of its light; `alpha`, a transparent picture; `programs`, a file of more than one programme.
 
-Two things a scan of the packets tells beside the probe. A probe gives the colours a container writes, and the stream may say
+Two things a scan of the packets tells beside the probe. A probe may give the colours a container writes, and the stream may say
 others, so the scan keeps what the first decoded frame says of its colours and its side data (`firstFrame`): the wider range of
-the two counts, and a range one of them leaves open, or no `firstFrame` at all, is not known (`videoRange`). HDR10 metadata,
+the two counts, and a range one of them leaves open, or no `firstFrame` at all, is not known (`videoRange`). Which of the two a
+probe gives goes by ffprobe's release (of H.264 in Matroska 9.0 gives the container's, 8.0 the stream's); where it gives the
+stream's, nothing tells that the container says another range. HDR10 metadata,
 Dolby Vision, HDR10+, a second view and side data on no list (`FRAME_SIDE_DATA`) are lost by their names where the frame alone
 has them. And a Matroska file may hold more chapters than its probe lists: those of a second edition, those in a chapter, the
 second of two at one time. The scan counts them (`chapters`), and another number than the probe's, or none, is a loss by the name
