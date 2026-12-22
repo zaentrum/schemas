@@ -2334,7 +2334,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "a6a969cc1289cc2a67772da36c0cabefe8664a1a34efd142e7955d5f61b8497d"
+PLAN_SHA256 = "693dbfbf67b25c65fb3780e0f4cb75b503f11ee1f195186603339f760012c96a"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2585,6 +2585,20 @@ def test_plan_and_gate(t):
          "describes lets the original go; the same in all three copies",
          [[m.gate_holds([dict(claims([scanned()]), file=f)], (), [probe]).get("closedCaptions") is None for f in whose]
           for m in readers], [[True] + [False] * 7] * len(readers))
+    # what the container says of its pictures, against the packets a scan read
+    counted = lambda **more: dict(probe, streams=[dict(probe["streams"][0], **more)])
+    told = [("no count", counted(), None), ("as many", counted(nb_frames="25000"), None),
+            ("fewer", counted(nb_frames="24000"), None), ("one more", counted(nb_frames="25001"), bare),
+            ("one more, by a tag", counted(tags={"NUMBER_OF_FRAMES-eng": "25001"}), bare),
+            ("one more, by a tag in lower case beside a count that fits",
+             counted(nb_frames="25000", tags={"number_of_frames": "25001"}), bare),
+            ("a count that can't be read", counted(nb_frames="N/A"), bare), ("one of no text", counted(nb_frames=[25000]), bare),
+            ("one past 64 bits", counted(nb_frames=str(2 ** 63)), bare)]
+    t.eq("where the container says how many pictures it holds, a scan of fewer packets than that did not read them all, "
+         "though they cover the span: the original is kept, and so it is where a count can't be read; the same in all "
+         "three copies",
+         [[(n, m.gate_holds([claims([scanned()])], (), [p]).get("closedCaptions")) for n, p, _ in told] for m in readers],
+         [[(n, why) for n, _, why in told]] * len(readers))
     # the deletion's own read stands for the scan its record lacks, of a version of one source alone
     of_read = lambda scan=None, **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0},
                                              **({} if scan is None else {"scan": scan}), **more)
@@ -2762,8 +2776,8 @@ def test_gate_film_and_counts(t):
          "read (N/A): only for 0/0",
          [rec.plan_of({"streams": [dict(film, duration="100.0", avg_frame_rate=r, r_frame_rate="25/1")]})
           for r in ("1/100", "1/1", "1/2", "0/1", "N/A", "0/0")],
-         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "file": (None, None)}, None, None, None,
-          {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "file": (None, None)}])
+         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "file": (None, None), "pictures": 0}, None, None,
+          None, {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "file": (None, None), "pictures": 0}])
     rates = [({"r_frame_rate": "25/1"}, None), ({"avg_frame_rate": None, "r_frame_rate": "25/1"}, None),
              ({"avg_frame_rate": 25, "r_frame_rate": "25/1"}, None), ({"avg_frame_rate": "25"}, None),
              ({"avg_frame_rate": " 25/1"}, None), ({"avg_frame_rate": "+25/1"}, None),

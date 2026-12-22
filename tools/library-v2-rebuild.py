@@ -236,7 +236,7 @@ CAPTION_PLAN_JSON = r'''{
     "words": {
       "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures of its codec's kind (codecs), across the packets' borders too. A signature is bytes in hex, two digits a byte, and .. is one byte of any value. t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as AV1 carries it; sei, the same as H.264 and HEVC carry it, prefix or suffix, and DirecTV's message (country b5, provider 002f, type 3) behind its SEI payload type 04 and its size of one byte: the message's four bytes alone would be met by chance in every few GB, the five fixed ones in about one file in eleven of 100 GB, which is kept then without need; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it -, and the two forms ReplayTV recorders write (bb 02, 99 02), which it does not. A picture of a codec that is not in codecs is not scanned, and is not known",
       "record": "{form, codec, complete, packets, span, captions, sizeBytes, qh1}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file. The windows of the same read are of that open file too: a writer that puts windows read earlier beside a scan first holds the size and the qh1 of the file they were read of to the scan's",
-      "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
+      "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets is at least the number of pictures the container says it holds (the most any count of the stored probe's picture says, nb_frames or a tag that starts NUMBER_OF_FRAMES, each in digits alone; none given holds nothing, one that can't be read tells no none), packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
       "notSeen": "a scan that tells none tells it of these signatures and of nothing else. Closed captions it does not see, and no decoded window does either unless its decoder exports them: a T.35 message of another country, provider or identifier than those above, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type (a user data unregistered one, type 5, among them); user data of an MPEG-1 or MPEG-2 picture that begins otherwise; captions in the picture itself, line 21 in its first lines or text burnt in; data a container keeps beside a packet and not in it (a Matroska block's additions); a part of the file its demuxer does not hand on (a second file joined to an MP4, samples of a second description); and anything in a stream that is encrypted. Streams of captions of their own, and heights that keep line 21, are the closed lists' to say",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"
     }
@@ -433,10 +433,19 @@ def file_told(file):
         qh1 if isinstance(qh1, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", qh1) else None
 
 
+def frame_counts(st):
+    """Every count of its frames a probe's stream is given - nb_frames, a tag that starts NUMBER_OF_FRAMES, in any
+    case -, each a whole number in digits alone (gate_digits), None where one is there but can't be read."""
+    return ([gate_digits(st["nb_frames"])] if "nb_frames" in st else []) \
+        + [gate_digits(v) for k, v in gate_dict(st.get("tags")).items() if str(k).lower().startswith("number_of_frames")]
+
+
 def plan_of(probe, duration_ms=None, file=None):
     """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step,
-    codec, file}, codec its picture's codec_name and file the size and the qh1 of the record's file (its file block,
-    file: file_told), what a scan of its packets is held to (scan_tells_none); start its picture's start_time (the format's where the picture gives none), end that plus its duration -
+    codec, file, pictures}, codec its picture's codec_name, file the size and the qh1 of the record's file (its file
+    block, file: file_told) and pictures how many pictures the container says it holds - the most any of its counts
+    says (frame_counts), 0 where it gives none, None where one of them can't be read -, what a scan of its packets is
+    held to (scan_tells_none); start its picture's start_time (the format's where the picture gives none), end that plus its duration -
     where the picture gives none, the record's container.durationMs (duration_ms), and the format's duration
     only where the record gives none -, step its frame step (frame_step_of); its picture the probe's film
     (film_of). None where the probe is no probe, has no film or more than one, or gives no start, length or
@@ -458,8 +467,9 @@ def plan_of(probe, duration_ms=None, file=None):
     step = frame_step_of(picture)
     if start is None or length is None or length <= 0 or step is None:
         return None
+    counts = frame_counts(picture)
     return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name"),
-            "file": file_told(file)}
+            "file": file_told(file), "pictures": None if None in counts else max(counts, default=0)}
 
 
 def film_of(probe):
@@ -608,13 +618,15 @@ def scan_tells_none(scan, plan):
     over the plan's span the gate knows (plan_of): it can be read as one (scan_of), is of the plan's form, read the
     file the record describes - the size and the qh1 it took of the file it read are both the record's -, was read
     as the codec the stored probe gives its picture, one whose signature the plan knows (codecs), to its end
-    (complete), found none, and its own counts bear the end out: packets enough at the frame step to cover the
-    plan's span, and a span that is the plan's, within the tolerance at either end (caption_tolerance). No scan, one
+    (complete), found none, and its own counts bear the end out: as many packets at least as the container says it
+    holds pictures (the plan's pictures), and enough at the frame step to cover the plan's span, and a span that is the
+    plan's, within the tolerance at either end (caption_tolerance). No scan, one
     cut short, of another form or of a codec the plan knows no signature of is not known."""
     scan = scan_of(scan)
     if plan is None or scan is None or scan["complete"] is not True or scan["captions"] is not False \
             or scan["form"] != CAPTION_SCAN["form"] or scan["codec"] not in CAPTION_SCAN["codecs"] \
-            or scan["codec"] != plan["codec"] or None in plan["file"] or file_told(scan) != plan["file"]:
+            or scan["codec"] != plan["codec"] or None in plan["file"] or file_told(scan) != plan["file"] \
+            or plan["pictures"] is None or scan["packets"] < plan["pictures"]:
         return False
     tol = caption_tolerance(plan)
     return (scan["packets"] * plan["step"] >= plan["end"] - plan["start"] - tol
@@ -792,9 +804,7 @@ def attached_picture(st):
     mime = str(tags.get("mimetype") or "").strip().lower()
     image = not clash and st.get("codec_name") in COVER_CODECS \
         and (mime.startswith("image/") if "mimetype" in tags else pic)
-    counts = ([st["nb_frames"]] if "nb_frames" in st else []) + [v for k, v in tags.items()
-                                                               if k.startswith("number_of_frames")]
-    one_frame = all(n is not None and n <= 1 for n in map(gate_digits, counts))
+    one_frame = all(n is not None and n <= 1 for n in frame_counts(st))
     length = any(k.startswith("duration") for k in tags)
     return marked and image and one_frame and not length
 
