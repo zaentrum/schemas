@@ -302,6 +302,20 @@ LOSS_COUNTS = ("maxAudioChannels", "maxVideoHeight", "videoBitDepth", "subtitleT
 LOSS_LANGUAGES = ("audioLanguages", "subtitleLanguages", "sdhSubtitleLanguages", "forcedSubtitleLanguages")
 
 
+# The largest count the gate reads: a signed 64-bit whole number's, as every reader in every language holds one.
+GATE_COUNT_MAX = (1 << 63) - 1
+
+
+def gate_dict(v):
+    """v where it is an object, else an empty one: what a record gives in another shape says nothing."""
+    return v if isinstance(v, dict) else {}
+
+
+def gate_list(v):
+    """v where it is a list, else an empty one."""
+    return v if isinstance(v, list) else []
+
+
 def gate_number(v):
     """v where it is a finite number (no boolean, no text, no NaN or infinity, no whole number too large for a
     float), as a float, else None: not stated."""
@@ -315,12 +329,10 @@ def gate_number(v):
 
 
 def gate_digits(v):
-    """A count as a probe states it - a whole number from 0, or the same written in digits alone - as an int, else
-    None: "1e3", " 900", "+900", "0x384", "1_0", 9.0 and ["900"] are no counts."""
-    if isinstance(v, int) and not isinstance(v, bool):
-        return v if v >= 0 else None
+    """A count as a probe states it - a whole number from 0 to GATE_COUNT_MAX, or the same written in digits
+    alone - as an int, else None: "1e3", " 900", "+900", "0x384", "1_0", 9.0 and ["900"] are no counts."""
     try:
-        return int(v) if isinstance(v, str) and re.fullmatch(r"[0-9]+", v) else None
+        return gate_count(int(v) if isinstance(v, str) and re.fullmatch(r"[0-9]+", v) else v)
     except ValueError:  # more digits than Python reads as a number
         return None
 
@@ -331,8 +343,8 @@ def gate_mark(v):
 
 
 def gate_count(v, top=None):
-    """v where it is a whole number from 0 (to top, where given), else None."""
-    if not isinstance(v, int) or isinstance(v, bool) or v < 0 or (top is not None and v > top):
+    """v where it is a whole number from 0 to GATE_COUNT_MAX (to top, where given), else None."""
+    if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= (GATE_COUNT_MAX if top is None else top):
         return None
     return v
 
@@ -401,14 +413,14 @@ def frame_step_of(stream):
     avg_frame_rate that is missing or no ratio gives none, and so does a slow one: r_frame_rate stands in for
     "0/0" alone."""
     ratio = lambda v: re.fullmatch(r"([0-9]+)/([0-9]+)", v) if isinstance(v, str) else None
-    avg = (stream or {}).get("avg_frame_rate")
-    m = ratio((stream or {}).get("r_frame_rate")) if avg == "0/0" else ratio(avg)
+    avg = gate_dict(stream).get("avg_frame_rate")
+    m = ratio(gate_dict(stream).get("r_frame_rate")) if avg == "0/0" else ratio(avg)
     try:
         num, den = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
         step = den / num if num > 0 and den > 0 else None
     except (ValueError, OverflowError):  # digits past what a number holds, or a step too large for a float
         return None
-    return step if step is not None and step <= 1 / CAPTION_PLAN["minRate"] else None
+    return step if step is not None and 0 < step <= 1 / CAPTION_PLAN["minRate"] else None
 
 
 def plan_of(probe, duration_ms=None):
@@ -421,7 +433,7 @@ def plan_of(probe, duration_ms=None):
     and no reader measures one of its own, which the gate could not check."""
     if not isinstance(probe, dict) or not isinstance(probe.get("streams"), list):
         return None
-    fmt = probe.get("format") if isinstance(probe.get("format"), dict) else {}
+    fmt = gate_dict(probe.get("format"))
     picture = film_of(probe)
     if picture is None:
         return None
@@ -442,8 +454,8 @@ def film_of(probe):
     """The film of a probe: its one video stream that is no cover by the closed lists' rule (attached_picture:
     the attachment marks, an image, no length of its own), wherever a cover lies among its streams; None where
     there is none, or where two streams could each be it."""
-    films = [x for x in (probe or {}).get("streams") or [] if isinstance(x, dict) and x.get("codec_type") == "video"
-             and not attached_picture(x)]
+    films = [x for x in gate_list(gate_dict(probe).get("streams")) if isinstance(x, dict)
+             and x.get("codec_type") == "video" and not attached_picture(x)]
     return films[0] if len(films) == 1 else None
 
 
@@ -498,7 +510,7 @@ def whole_complete(w):
 def caption_read_of(picture):
     """A record's picture's caption read, as read_tells_none reads one: its windows (captionWindows), the span
     the read measured (captionSpan), the gop it found (captionGop) and the scan of its packets (captionScan)."""
-    picture = picture if isinstance(picture, dict) else {}
+    picture = gate_dict(picture)
     return {"windows": picture.get("captionWindows"), "span": picture.get("captionSpan"), "gop": picture.get("captionGop"),
             "scan": picture.get("captionScan")}
 
@@ -531,7 +543,7 @@ def windows_tell_none(read, plan):
     if any(w["captions"] for w in ws):
         return False
     tol = caption_tolerance(plan)
-    span = read.get("span") if isinstance(read.get("span"), dict) else {}
+    span = gate_dict(read.get("span"))
     first, last = gate_number(span.get("start")), gate_number(span.get("end"))
     if first is None or last is None or abs(first - plan["start"]) > tol or abs(last - plan["end"]) > tol:
         return False
@@ -560,7 +572,7 @@ def scan_of(scan):
             or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool):
         return None
     if scan["complete"]:
-        span = scan.get("span") if isinstance(scan.get("span"), dict) else {}
+        span = gate_dict(scan.get("span"))
         start, end = gate_number(span.get("start")), gate_number(span.get("end"))
         if gate_count(scan.get("packets")) is None or start is None or end is None or end < start:
             return None
@@ -623,8 +635,8 @@ def windows_count_fields(windows):
 
 def picture_of(streams):
     """The picture of a record's streams: its first video stream that is no attached picture, or None."""
-    return next((x for x in streams or [] if isinstance(x, dict) and x.get("type") == "video"
-                 and not (x.get("dispositions") or {}).get("attachedPic")), None)
+    return next((x for x in gate_list(streams) if isinstance(x, dict) and x.get("type") == "video"
+                 and not gate_dict(x.get("dispositions")).get("attachedPic")), None)
 
 
 def captions_known(streams, off, plan):
@@ -636,7 +648,7 @@ def captions_known(streams, off, plan):
     captionSignature that says otherwise. A record of windows alone, as every one written before record logic 12
     is, whatever its captionSignature false says, is not known."""
     picture = picture_of(streams) or {}
-    if any(x.get("closedCaptions") is True for x in streams or [] if isinstance(x, dict)
+    if any(x.get("closedCaptions") is True for x in gate_list(streams) if isinstance(x, dict)
            and x.get("type") in ("subtitle", "data")) or picture.get("captionSignature") is True:
         return True
     read = caption_read_of(picture)
@@ -712,16 +724,16 @@ def in_fields(sources, packages=(), probes=(), reads=()):
     for s in sources:
         if not isinstance(s, dict):
             return "a source record of it can't be read"
-        if (s.get("essence") or {}).get("interlaced") is True:
+        if gate_dict(s.get("essence")).get("interlaced") is True:
             return "its record is marked interlaced"
-        for x in s.get("streams") or []:
-            if isinstance(x, dict) and x.get("type") == "video" and not (x.get("dispositions") or {}).get("attachedPic"):
+        for x in gate_list(s.get("streams")):
+            if isinstance(x, dict) and x.get("type") == "video" and not gate_dict(x.get("dispositions")).get("attachedPic"):
                 if field_order_word(x.get("fieldOrder")) != WHOLE_FRAMES:
                     return f"its record's field order is {field_order_word(x.get('fieldOrder'))!r}"
                 if "captionWindows" in x and windows_count_fields(x.get("captionWindows")):
                     return "a caption window of its picture counted interlaced frames, or a count it can't be read for"
     for p in probes:
-        for x in (p.get("streams") if isinstance(p, dict) and isinstance(p.get("streams"), list) else []):
+        for x in gate_list(gate_dict(p).get("streams")):
             if isinstance(x, dict) and x.get("codec_type") == "video" and not attached_picture(x):
                 if field_order_word(x.get("field_order")) != WHOLE_FRAMES:
                     return f"its probe's field order is {field_order_word(x.get('field_order'))!r}"
@@ -753,10 +765,10 @@ def attached_picture(st):
     file's where the container gives none, so it is no mark). A stream of any other codec - a webp image among
     them - is a video stream, whatever its marks say. Tags are read without case; two keys that differ only by it
     and disagree are there, and make it no image, so no cover."""
-    raw = st.get("tags") if isinstance(st.get("tags"), dict) else {}
+    raw = gate_dict(st.get("tags"))
     tags = {str(k).lower(): v for k, v in raw.items()}
     clash = any(tags[str(k).lower()] != v for k, v in raw.items())
-    pic = gate_mark((st.get("disposition") if isinstance(st.get("disposition"), dict) else {}).get("attached_pic"))
+    pic = gate_mark(gate_dict(st.get("disposition")).get("attached_pic"))
     marked = pic or ("filename" in tags and "mimetype" in tags)
     mime = str(tags.get("mimetype") or "").strip().lower()
     image = not clash and st.get("codec_name") in COVER_CODECS \
@@ -780,12 +792,11 @@ def chapter_track(st, probe):
     codec_type data, codec_name bin_data, codec_tag_string text; the file has chapters; the stream's sample
     count (nb_frames, in digits alone) equals the number of chapters; and it is the file's only such stream. A
     probe that lacks the tag or the count, or gives either otherwise (TEXT, " 3", "+3"), leaves it off the list."""
-    fmt = probe.get("format") if isinstance(probe.get("format"), dict) else {}
-    chapters = probe.get("chapters")
-    marks = len(chapters) if isinstance(chapters, list) else 0
+    fmt = gate_dict(probe.get("format"))
+    marks = len(gate_list(probe.get("chapters")))
     counted = gate_digits(st.get("nb_frames")) == marks
     return fmt.get("format_name") == CHAPTER_CONTAINER and chapter_stream(st) and marks > 0 and counted \
-        and sum(1 for x in probe.get("streams") or [] if chapter_stream(x)) == 1
+        and sum(1 for x in gate_list(probe.get("streams")) if chapter_stream(x)) == 1
 
 
 def probe_shape(probe):
@@ -805,12 +816,12 @@ def off_list(probe):
     each stream (stream:<codec_type>:<codec, else its tag, else none>), the count of its films
     (video-streams:<n>), each film's codec (codec:<codec_name>), its picture (picture:vbi-lines). Empty for a
     file on them."""
-    fmt = probe.get("format") if isinstance((probe or {}).get("format"), dict) else {}
+    probe = gate_dict(probe)
     off, films = [], []
-    name = str(fmt.get("format_name") or "none")
+    name = str(gate_dict(probe.get("format")).get("format_name") or "none")
     if name not in CONTAINERS:
         off.append(f"container:{name}")
-    for st in (probe or {}).get("streams") or []:
+    for st in gate_list(probe.get("streams")):
         if not isinstance(st, dict):
             continue
         kind, codec = str(st.get("codec_type") or "none"), str(st.get("codec_name") or "none")
@@ -844,14 +855,15 @@ def record_off_list(record):
     list of words; one of another shape can't be read: off), else as its container and streams say it — a data
     stream's tag, which a record does not keep, is no tag, and a video stream an attached picture by its
     disposition alone —, of a record written before record logic 11."""
-    if "offList" in (record or {}):
+    record = gate_dict(record)
+    if "offList" in record:
         off = record["offList"]
         return list(off) if isinstance(off, list) and all(isinstance(x, str) and x for x in off) \
             else ["offList:unreadable"]
-    name = (((record or {}).get("container") or {}).get("format")) or "none"
+    name = gate_dict(record.get("container")).get("format") or "none"
     off = [] if name in CONTAINERS else [f"container:{name}"]
     films = []
-    for x in (record or {}).get("streams") or []:
+    for x in gate_list(record.get("streams")):
         if not isinstance(x, dict):
             off.append("stream:unreadable")
             continue
@@ -861,7 +873,7 @@ def record_off_list(record):
         if codec in CAPTION_CODECS or (kind in ("subtitle", "data") and x.get("closedCaptions")):
             continue
         if kind == "video":
-            if not (x.get("dispositions") or {}).get("attachedPic"):
+            if not gate_dict(x.get("dispositions")).get("attachedPic"):
                 films.append(x)
         elif kind in ("audio", "attachment") or (kind == "subtitle" and codec in SUBTITLE_CODECS) \
                 or (kind == "data" and codec in DATA_CODECS):
@@ -942,8 +954,8 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
             elif picture.get("codec") != film.get("codec_name"):
                 out.setdefault("closedCaptions", f"its record's picture is {picture.get('codec')}, where its probe's "
                                                  f"film is {film.get('codec_name')}")
-        essence = s.get("essence") if isinstance(s.get("essence"), dict) else {}
-        plan = plan_of(probe, (s.get("container") if isinstance(s.get("container"), dict) else {}).get("durationMs"))
+        essence = gate_dict(s.get("essence"))
+        plan = plan_of(probe, gate_dict(s.get("container")).get("durationMs"))
         scanned = len(sources) == 1 and bool(reads) and all(read_tells_none(r, plan) for r in reads) \
             and windows_tell_none(caption_read_of(picture), plan)
         if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
@@ -975,11 +987,12 @@ def essence_as_read(essence, reads, plan):
     a count of it can't be read, its picture is in fields. Any other read tells nothing more: the essence as its
     record says it. Whether the file is on the closed lists is its record's and its probe's to say
     (gate_holds), not a read's."""
-    reads = [reads] if isinstance(reads, dict) else list(reads or [])
+    essence = gate_dict(essence)
+    reads = [] if reads is None else list(reads) if isinstance(reads, (list, tuple)) else [reads]
     if not reads:
         return essence
     out = dict(essence)
-    windows = [r.get("windows") if isinstance(r, dict) else None for r in reads]
+    windows = [gate_dict(r).get("windows") for r in reads]
     if any(read_shows(r) for r in reads):
         out.update(closedCaptions=True, closedCaptionsKnown=True)
     elif all(read_tells_none(r, plan) for r in reads):
@@ -1000,8 +1013,10 @@ def deletion_gate(sources, package, held):
     reads. An original whose closed captions are carried, or not known (closedCaptions not false, or
     closedCaptionsKnown not true), is kept - closedCaptions - whatever its package carries; an original in fields
     (interlaced not false) is kept - interlaced - whatever was done to make its package progressive. No source
-    at all keeps both."""
+    at all keeps both. A count of either side that is no number, or languages that are no list of words, can't be
+    told kept: lost."""
     lost = set()
+    sources, package = [gate_dict(s) for s in sources], gate_dict(package)
     if not sources:
         lost |= {"closedCaptions", "interlaced"}
     for key in LOSS_FLAGS:
@@ -1012,13 +1027,15 @@ def deletion_gate(sources, package, held):
     if any(s.get("interlaced") is not False for s in sources):
         lost.add("interlaced")
     for key in LOSS_COUNTS:
-        had = [s[key] for s in sources if s.get(key) is not None]
-        kept = package.get(key)
-        if had and (kept is None or kept < max(had)):
+        had = [gate_number(s[key]) for s in sources if s.get(key) is not None]
+        kept = gate_number(package.get(key))
+        if had and (kept is None or None in had or kept < max(had)):
             lost.add(key)
     for key in LOSS_LANGUAGES:
-        kept = set(package.get(key) or [])
-        lost |= {f"{key}:{x}" for s in sources for x in s.get(key) or [] if x not in kept}
+        kept = gate_list(package.get(key))
+        lost |= {f"{key}:{x}" for s in sources for x in gate_list(s.get(key)) if x not in kept}
+        if any(s.get(key) and not isinstance(s[key], list) for s in sources):
+            lost.add(f"{key}:unreadable")
     lost |= set(held)
     return sorted(lost)
 # ==== the deletion gate, shared: end ====
@@ -1095,17 +1112,29 @@ def no_overflow(text):
     return float(text)
 
 
-def load(p):
+def parse(p, **how):
+    """The JSON document at p, read as how says (json.load's arguments). One nested deeper than Python reads is no
+    record: a ValueError, as any other that can't be read."""
     with open(p, encoding="utf-8") as f:
-        return json.load(f, parse_constant=no_constant, parse_float=no_overflow)
+        try:
+            return json.load(f, **how)
+        except RecursionError:
+            raise ValueError("it is nested deeper than a record is") from None
+
+
+def load(p):
+    """The JSON object at p; NaN, Infinity and a document that is no object are no record."""
+    doc = parse(p, parse_constant=no_constant, parse_float=no_overflow)
+    if not isinstance(doc, dict):
+        raise ValueError("it is no JSON object")
+    return doc
 
 
 def load_lenient(p):
     """The JSON document at p as it stands, a key given twice its last, NaN and Infinity none: for the event of a
     deletion whose read can't be told, which stands all the same."""
-    with open(p, encoding="utf-8") as f:
-        return json.load(f, parse_constant=lambda name: None,
-                         parse_float=lambda text: None if abs(float(text)) == float("inf") else float(text))
+    return parse(p, parse_constant=lambda name: None,
+                 parse_float=lambda text: None if abs(float(text)) == float("inf") else float(text))
 
 
 def load_once(p):
@@ -1118,8 +1147,7 @@ def load_once(p):
         twice.extend(k for k in dict.fromkeys(keys) if keys.count(k) > 1)
         return dict(items)
 
-    with open(p, encoding="utf-8") as f:
-        doc = json.load(f, object_pairs_hook=pairs, parse_constant=no_constant, parse_float=no_overflow)
+    doc = parse(p, object_pairs_hook=pairs, parse_constant=no_constant, parse_float=no_overflow)
     if twice:
         raise Twice(f"it gives the key {', '.join(dict.fromkeys(twice))} twice")
     return doc
@@ -1142,6 +1170,18 @@ def plan_for(d, src):
         return None
     probe = readable(os.path.join(d, "sources", src["sourceId"], "ffprobe.json"))
     return plan_of(probe, (src.get("container") if isinstance(src.get("container"), dict) else {}).get("durationMs"))
+
+
+def word(v):
+    """v where it is a text, else None."""
+    return v if isinstance(v, str) else None
+
+
+def unread_version(vid):
+    """What storage says of the version vid of an item whose records can't be read: nothing of it is known, so both
+    of the gate's own keys keep its originals."""
+    return {"versionId": vid, "packageId": None, "removed": False, "superseded": False, "supersededBy": None,
+            "canonical": False, "originalsKept": [], "permanentLoss": ["closedCaptions", "interlaced"]}
 
 
 def title_holds(d, records, reads=()):
@@ -1326,31 +1366,53 @@ class Rebuild:
                     d = os.path.join(sd, iid)
                     if not os.path.isdir(d):
                         continue
-                    self.item(d)
+                    self.guarded(self.item, d)
                     ed = os.path.join(d, "episodes")
                     for eid in (listdir(ed) if os.path.isdir(ed) else []):
                         if os.path.isdir(os.path.join(ed, eid)):
-                            self.item(os.path.join(ed, eid))
+                            self.guarded(self.item, os.path.join(ed, eid))
         self.covered()
         base = os.path.join(self.root, "people")
         if self.shard:
             # the people the shard's items credit, as an export of the shard carries them, and no other
             credited = sorted({str(c.get("personId")) for r in self.items for c in r.get("people") or [] if c.get("personId")})
             for pid in credited:
-                if os.path.isdir(os.path.join(base, pid[:2], pid)):
-                    self.person(os.path.join(base, pid[:2], pid))
+                if UUID_RE.match(pid) and os.path.isdir(os.path.join(base, pid[:2], pid)):
+                    self.guarded(self.person, os.path.join(base, pid[:2], pid))
         else:
             for shard in (listdir(base) if os.path.isdir(base) else []):
                 sd = os.path.join(base, shard)
                 for pid in (listdir(sd) if os.path.isdir(sd) else []):
                     if os.path.isdir(os.path.join(sd, pid)):
-                        self.person(os.path.join(sd, pid))
+                        self.guarded(self.person, os.path.join(sd, pid))
         self.items.sort(key=lambda r: r["id"])
         self.people.sort(key=lambda r: r["id"])
         # an item's extras in the order a viewer sees them: by the order a person gave, then the rest
         # in the order they were taken in
-        self.extras.sort(key=lambda r: (r["itemId"], r["order"] is None, r["order"] or 0, r["createdAt"] or "", r["id"]))
+        number = lambda v: v if isinstance(v, (int, float)) else None  # noqa: E731
+        self.extras.sort(key=lambda r: (r["itemId"], number(r["order"]) is None, number(r["order"]) or 0,
+                                        str(r["createdAt"] or ""), r["id"]))
         self.storage.sort(key=lambda r: r["itemId"])
+
+    def guarded(self, read, d):
+        """read(d), one item's or one person's folder. A record of a shape no writer gives makes no row and is a
+        note; it stops nothing else, and no original of it may go: each version folder of an item that could not be
+        read lost both of the gate's own keys."""
+        rows = {"items": len(self.items), "people": len(self.people), "extras": len(self.extras),
+                "storage": len(self.storage)}
+        try:
+            read(d)
+        except Exception as e:  # noqa: BLE001 - whatever a malformed record raises
+            for key, n in rows.items():
+                del getattr(self, key)[n:]
+            iid = os.path.basename(d)
+            self.covering.pop(iid, None)
+            self.note(f"{d}: a record of it can't be read as one ({type(e).__name__}: {str(e)[:200]}), so it makes no row")
+            if read == self.item:
+                base = os.path.join(d, "versions")
+                self.storage.append({"itemId": iid, "newestRecordAt": None, "versions": [
+                    unread_version(name) for name in (listdir(base) if os.path.isdir(base) else [])
+                    if os.path.isdir(os.path.join(base, name))]})
 
     def person(self, d):
         """A person row, as the last projection left it: the texts, the dates, the department, the
@@ -1383,6 +1445,9 @@ class Rebuild:
         except (OSError, ValueError) as e:
             self.note(f"{d}: no item.json to rebuild from ({e})")
             return
+        for key in ("itemId", "type"):
+            if not isinstance(item.get(key), str):
+                raise ValueError(f"item.json gives no {key}")
         meta = {}
         try:
             meta = load(os.path.join(d, "metadata.json"))
@@ -1394,7 +1459,7 @@ class Rebuild:
             self.covering[item["itemId"]] = {
                 "series": item.get("seriesId"), "sources": sources,
                 "dropped": {ev.get("sourceId") for ev in events if ev.get("kind") == "source-removed"},
-                "projected": (meta.get("library") or {}).get("coveredBy")}
+                "projected": word(gate_dict(meta.get("library")).get("coveredBy"))}
         versions, storage = self.versions(d, item, sources, events)
         extras = []
         if item.get("type") in ("movie", "series"):
@@ -1418,8 +1483,9 @@ class Rebuild:
         claims = {}
         for hid, c in sorted(self.covering.items()):
             for sid in counted(hid):
-                for iid in (c["sources"][sid].get("covers") or [])[1:]:
-                    if iid != hid and iid in self.covering and self.covering[iid]["series"] == c["series"]:
+                for iid in gate_list(c["sources"][sid].get("covers"))[1:]:
+                    if isinstance(iid, str) and iid != hid and iid in self.covering \
+                            and self.covering[iid]["series"] == c["series"]:
                         claims.setdefault(iid, set()).add(hid)
         for iid, c in sorted(self.covering.items()):
             holders, projected = sorted(claims.get(iid, ())), c["projected"]
@@ -1466,7 +1532,12 @@ class Rebuild:
             if not isinstance(ev, dict):
                 self.note(f"{iid}: event {name} is no object")
                 continue
-            out.append((ev.get("at") or "", name, ev))
+            # an id that is no text names nothing: a deletion whose source can't be told is its whole version's
+            for key in ("versionId", "sourceId", "packageId", "extraId"):
+                if ev.get(key) is not None and not isinstance(ev[key], str):
+                    self.note(f"{iid}: event {name}: its {key} is no text, so it names none")
+                    ev = {k: v for k, v in ev.items() if k != key}
+            out.append((word(ev.get("at")) or "", name, ev))
         return [ev for _, _, ev in sorted(out, key=lambda x: (x[0], x[1]))]
 
     def sources(self, d):
@@ -1484,16 +1555,18 @@ class Rebuild:
                 continue
             try:
                 rec = load_once(p)
+                if not isinstance(rec["sourceId"], str):
+                    raise TypeError("its sourceId is no text")
                 out[rec["sourceId"]] = rec
             except Doubtful as e:
                 self.note(f"{os.path.basename(d)}: source {name}: {e}, so its record can't be read")
-            except (OSError, ValueError, KeyError, TypeError):
-                continue
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                self.note(f"{os.path.basename(d)}: source {name}: its record can't be read ({type(e).__name__}: {e})")
         return out
 
     def versions(self, d, item, sources, events):
         base = os.path.join(d, "versions")
-        found = {}
+        found, unread = {}, []
         for name in (listdir(base) if os.path.isdir(base) else []):
             vp = os.path.join(base, name)
             if not os.path.isdir(vp) or not os.path.isfile(os.path.join(vp, "version.json")):
@@ -1502,6 +1575,7 @@ class Rebuild:
                 version = load(os.path.join(vp, "version.json"))
             except (OSError, ValueError) as e:
                 self.note(f"{item['itemId']}: version {name} could not be read ({e})")
+                unread.append(unread_version(name))
                 continue
             package = None
             if os.path.isfile(os.path.join(vp, "package.json")) and os.path.isfile(os.path.join(vp, ".complete")):
@@ -1557,7 +1631,7 @@ class Rebuild:
         for v in found.values():
             v["deletedSources"] = deleted
 
-        live, storage = [], []
+        live, storage = [], unread
         for vid in sorted(found):
             v = found[vid]
             ids = [s for s in v["version"].get("sourceIds") or [] if isinstance(s, str)]
@@ -1610,7 +1684,7 @@ class Rebuild:
             v["canonical"] = canonical
             v["id"] = vid
             live.append(v)
-        live.sort(key=lambda v: ((v["version"].get("createdAt") or ""), v["id"]))
+        live.sort(key=lambda v: (word(v["version"].get("createdAt")) or "", v["id"]))
         return live, storage
 
     # -------------------------------------------------- the catalog row
@@ -2426,7 +2500,7 @@ def write_differences(path, fields):
     (an item's, or a person's for people.*), only — "storage" or "database" when one side alone holds
     an entry of a list or a member of a set, else null — and what storage and the database hold, null
     for the side that holds nothing."""
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", errors="backslashreplace") as f:
         for key in sorted(fields):
             for iid, a, b in fields[key]:
                 only = None
@@ -2513,6 +2587,8 @@ def main():
                          "left out by design (music, disc images) or did not adopt. They are taken out of the "
                          "export before the compare, and counted")
     args = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a name no output encoding holds stops nothing
 
     r = Rebuild(os.path.abspath(args.root), args.text_language, shard=args.shard or None)
     r.run()
@@ -2521,7 +2597,8 @@ def main():
            "root": r.root, "items": r.items, "people": r.people, "extras": r.extras, "storage": r.storage,
            "notes": r.notes}
     if args.out:
-        with open(args.out, "w", encoding="utf-8") as f:
+        # half a surrogate pair, which a record's \u escape may give, is written as that escape again
+        with open(args.out, "w", encoding="utf-8", errors="backslashreplace") as f:
             json.dump(out, f, indent=2, ensure_ascii=False)
             f.write("\n")
     kinds = {}
@@ -2536,8 +2613,7 @@ def main():
     if not args.compare:
         return 0
     ignore = {x.strip() for x in args.ignore_fields.split(",") if x.strip()} | set(BEHAVIOUR)
-    with open(args.compare, encoding="utf-8") as f:
-        export = json.load(f)
+    export = parse(args.compare)
     left_out = 0
     if args.leave_out:
         with open(args.leave_out, encoding="utf-8") as f:
@@ -2570,4 +2646,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (ArithmeticError, AttributeError, LookupError, OSError, RecursionError, TypeError, ValueError) as e:
+        # a document of a shape no writer gives: an answer, and never the one of a tree that agrees
+        print(f"can't finish: {type(e).__name__}: {str(e)[:300]}".encode("ascii", "backslashreplace").decode())
+        sys.exit(2)

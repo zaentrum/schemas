@@ -124,8 +124,11 @@ rule and checks the tool notices:
                  its record or its probe), or found in fields by any package's scan; one unmarked,
                  progressive and found so goes the ordinary way, and the validator and the rebuild
                  agree
+  no writer's    records changed at random places and files that are no JSON end no tool with a
+                 traceback, and what can't be read lets no original go
 """
-import ast, base64, collections, datetime, glob, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import ast, base64, collections, contextlib, datetime, glob, hashlib, importlib.util, io, json, os, random, re, shutil
+import subprocess, sys, tempfile, time, uuid
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 EXAMPLES = os.path.join(TOOLS, "..", "library", "v2", "examples")
@@ -2587,6 +2590,14 @@ def test_gate_film_and_counts(t):
            m.frame_step_of(dict(film, avg_frame_rate="1/" + str(huge))), m.frame_step_of(dict(film, avg_frame_rate=digits + "/1")),
            m.windows_tell_none(read(gop=huge), plan), m.plan_of(probe(), huge) == m.plan_of(probe(), None)]
           for m in readers], [[None, None, None, None, None, False, True]] * len(readers))
+    top = 2 ** 63 - 1
+    t.eq("a count is a whole number to the largest a signed 64-bit one holds: the gate reads 2^63 - 1 and nothing above "
+         "it, in digits or as a number, and a scan of more packets than that tells nothing and makes no reader raise",
+         [([m.gate_count(n) for n in (top, top + 1, 10 ** 30, huge)], [m.gate_digits(str(n)) for n in (top, top + 1, 10 ** 30)],
+           m.scan_tells_none(clean_scan(1000.0), plan),
+           [(m.scan_of(clean_scan(1000.0, packets=n)), m.scan_tells_none(clean_scan(1000.0, packets=n), plan))
+            for n in (top + 1, 10 ** 30, huge)]) for m in readers],
+         [([top, None, None, None], [top, None, None], True, [(None, False)] * 3)] * len(readers))
     long_plan = rec.plan_of({"streams": [dict(film, duration="6000.0")]})
     far = [dict(w, start=round(w["start"] - (400 if w["at"] else 0), 3), end=round(w["end"] - (400 if w["at"] else 0), 3))
            for w in [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
@@ -2884,6 +2895,128 @@ def test_work_tree(t):
         if have_jsonschema():
             code, text = run(VALIDATOR, root)
             t.ok("and the validator does not look at it", code == 0 and text.strip().endswith("OK"), text)
+
+
+def told(tool, *argv):
+    """main() of a loaded tool with these arguments: (its exit, what it printed); an exception is left to pass."""
+    out, args = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), sys.argv
+    sys.argv = ["tool", *map(str, argv)]
+    try:
+        with contextlib.redirect_stdout(out):
+            code = tool.main() or 0
+    except SystemExit as e:
+        code = e.code or 0
+    finally:
+        sys.argv = args
+    out.flush()
+    return code, out.buffer.getvalue().decode("utf-8")
+
+
+# What a record's place is given instead of what a writer gives it: another kind of value, a number no reader
+# holds, a text no encoding or no path does.
+MISSHAPEN = (None, True, 0, -1, 2 ** 63, 10 ** 400, 1e308, "", "x", "\ud800", "a\x00b", "9" * 5000, "../..", [], [[]],
+             [None], ["x"], {}, {"x": {}}, "2026-12-24T00:00:00Z")
+
+
+def places_of(doc, path=()):
+    """Every place of a JSON document, each as the keys and indexes that lead to it."""
+    yield path
+    for k, v in doc.items() if isinstance(doc, dict) else enumerate(doc) if isinstance(doc, list) else ():
+        yield from places_of(v, path + (k,))
+
+
+def test_misshapen(t):
+    """No record ends a tool with a traceback, and none that can't be read lets an original go: records of the
+    example tree changed at random places (the same ones every run) and files that are no JSON, given to the
+    validator, the rebuild and the gate."""
+    rebuild, rec = load_tool(REBUILD), load_tool(RECORDS)
+    validator = load_tool(VALIDATOR) if have_jsonschema() else None
+    if validator:
+        schemas = validator.load_schemas(os.path.join(TOOLS, "..", "library", "v2"))
+        validator.load_schemas = lambda where: schemas
+    rnd, raised, wrong, asked = random.Random(8), [], [], 0
+    with tempfile.TemporaryDirectory() as tmp:
+        root, out = os.path.join(tmp, "library"), os.path.join(tmp, "rows.json")
+        shutil.copytree(EXAMPLES, root)
+        files = sorted(glob.glob(os.path.join(root, "**", "*.json"), recursive=True))
+
+        def ask(p, data, what):
+            """The tools on the tree with data at p, and p as it was again."""
+            before = open(p, "rb").read()
+            with open(p, "wb") as f:
+                f.write(data)
+            for name, tool, argv in (("validator", validator, [root]), ("rebuild", rebuild, [root, "--out", out])):
+                if tool is None:
+                    continue
+                try:
+                    code, _ = told(tool, *argv)
+                    if name == "validator" and what.startswith("file"):
+                        wrong.extend([(name, what)] if code == 0 else [])
+                    if name == "rebuild":
+                        jload(out)
+                except Exception as e:  # noqa: BLE001 - what a user would see as a traceback
+                    raised.append((name, what, f"{type(e).__name__}: {e}"[:200]))
+            with open(p, "wb") as f:
+                f.write(before)
+
+        for i in range(150):
+            p = files[i % len(files)]
+            doc = jload(p)
+            path = rnd.choice([x for x in places_of(doc) if x])
+            at = doc
+            for k in path[:-1]:
+                at = at[k]
+            at[path[-1]] = rnd.choice(MISSHAPEN)
+            ask(p, json.dumps(doc).encode(), f"{os.path.basename(p)} {path} = {str(at[path[-1]])[:20]!r}")
+            asked += 1
+        for name in ("item.json", "source.json", "ffprobe.json", "event.json", "version.json", "package.json", "extra.json",
+                     "person.json", "metadata.json"):
+            p = next(x for x in files if os.path.basename(x) == name)
+            for what, data in (("cut", b'{"a": '), ("empty", b""), ("a list", b"[]"), ("no utf-8", b"\xff\xfe\x00"),
+                               ("nested deep", b"[" * 200000 + b"]" * 200000), ("a number", b"7"),
+                               ("digits", b'{"schema": ' + b"9" * 5000 + b"}")):
+                ask(p, data, f"file {name}: {what}")
+                asked += 1
+        t.eq(f"none of {asked} trees with a record or a probe no writer gives ends the validator or the rebuild with a "
+             f"traceback, what the rebuild writes is JSON, and the validator passes no file that is no record",
+             (raised, wrong), ([], []))
+        movie = next(os.path.dirname(p) for p in files if os.path.basename(p) == "item.json"
+                     and jload(p)["type"] == "movie")
+        jwrite(os.path.join(movie, "item.json"), dict(jload(os.path.join(movie, "item.json")), itemId=["x"]))
+        told(rebuild, root, "--out", out)
+        lost = [v["permanentLoss"] for s in jload(out)["storage"] if s["itemId"] == os.path.basename(movie)
+                for v in s["versions"]]
+        t.ok("an item whose record can't be read makes no row, and every version of it lost both of the gate's own keys",
+             lost and all(x == ["closedCaptions", "interlaced"] for x in lost)
+             and os.path.basename(movie) not in {r["id"] for r in jload(out)["items"]}, lost)
+        code, text = run(REBUILD, root, "--compare", os.path.join(movie, "item.json"))
+        jwrite(os.path.join(tmp, "export.json"), [1])
+        t.ok("an export that is no export is an answer of exit 2, not a traceback, and never one that agrees",
+             run(REBUILD, root, "--compare", os.path.join(tmp, "export.json"))[0] == 2 and "Traceback" not in text
+             and code != 0, text)
+    shapes = [None, 7, "x", [], {}, [[]], [{}], {"streams": 7}, {"streams": [7, None, {"type": "video", "dispositions": 7}]},
+              {"streams": [{"type": "video", "codec": ["h264"], "captionScan": 7, "captionWindows": 7}], "essence": 7},
+              {"essence": {"maxAudioChannels": "6", "audioLanguages": 7, "closedCaptionsKnown": 1}, "container": 7},
+              {"essence": {"maxAudioChannels": 10 ** 400}, "container": {"durationMs": 10 ** 400}, "offList": 7}]
+    readers = [rec, rebuild] + ([validator] if validator else [])
+    kept, failures = [], []
+    for s in shapes:
+        for p in shapes:
+            for other in (None, 7, [], {"windows": 7}, {"scan": 7}, {"essence": 7, "scan": 7}):
+                answers = []
+                for m in readers:
+                    try:
+                        box = s.get("essence") if isinstance(s, dict) else s
+                        lost = m.deletion_gate([m.essence_as_read(box, other, m.plan_of(p, 7))], other,
+                                               m.gate_holds([s], [other], [p], [other]))
+                    except Exception as e:  # noqa: BLE001
+                        failures.append((s, p, other, f"{type(e).__name__}: {e}"))
+                        lost = None
+                    answers.append(lost)
+                kept.append(all(a == answers[0] and a is not None and {"closedCaptions", "interlaced"} <= set(a)
+                                for a in answers))
+    t.eq(f"{len(kept)} records, probes, packages and reads of a wrong shape: the gate answers each, keeps it for both of "
+         f"its own keys, and all three copies say the same", (failures[:3], kept.count(False)), ([], 0))
 
 
 def test_proves_itself(t):
@@ -8246,6 +8379,7 @@ def main():
                         ("closed captions and fields", test_captions_and_fields),
                         ("the caption plan and the shared gate", test_plan_and_gate),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
+                        ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),
                         ("a record proves itself", test_proves_itself), ("the work tree beside the record", test_work_tree),
                         ("applying events", test_events), ("an orphan, a loss, a missing record", test_compare),
