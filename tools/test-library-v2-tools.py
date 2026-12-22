@@ -3796,11 +3796,12 @@ def test_whole_and_parts(t):
     second_id = "5b0e4f0e-8d0b-5a53-9a4e-7f3f0d3a1c12"
     second, other = changed(source, lambda s: s.update(sourceId=second_id)), changed(probe, lambda p: None)
     ids = [source["sourceId"], second_id]
-    twice = lambda **kw: changed(package, lambda k: (k.update(durationMs=2000000, **kw), [
-        r.update(durationMs=2000000) for r in k["renditions"]["video"] + k["renditions"]["audio"]]))
+    twice = lambda **kw: changed(package, lambda k: (k.update(durationMs=2000000, **kw), [  # noqa: E731
+        r.update(durationMs=2000000) for r in k["renditions"]["video"] + k["renditions"]["audio"]],
+        [x.update(sourceIds=ids) for x in k["renditions"]["audio"] + k["subtitles"]]))
     of_two = {"names both": twice(sourceIds=ids), "names neither": twice(), "names the first": twice(sourceIds=ids[:1]),
               "names them the other way": twice(sourceIds=ids[::-1]), "names them in a text": twice(sourceIds=" ".join(ids)),
-              "names both, as long as the first": changed(package, lambda k: k.update(sourceIds=ids))}
+              "names both, as long as the first": changed(package, lambda k: (k.update(sourceIds=ids), [x.update(sourceIds=ids) for x in k["renditions"]["audio"] + k["subtitles"]]))}
     pair = version_of((source, probe), (second, other))
 
     def both_of(m, k, version=pair, others=()):
@@ -3810,7 +3811,8 @@ def test_whole_and_parts(t):
          {"names both": [], **dict.fromkeys(["names neither", "names the first", "names them the other way", "names them in a text"], ["sources"]),
           "names both, as long as the first": ["duration"]})
     t.eq("whatever another version's package proves: one made of the first alone keeps both",
-         alike(lambda m: both_of(m, package, others=[twice(sourceIds=ids)])), ["duration", "sources"])
+         alike(lambda m: both_of(m, package, others=[twice(sourceIds=ids)])),
+         sorted(["duration", "sources", *(f"{kind}:{i}:{n}" for i in ids for kind, n in (("audioTrack", 1), ("subtitleTrack", 2)))]))
     of_one = {"names it": changed(package, lambda k: k.update(sourceIds=ids[:1])), "names another": changed(package, lambda k: k.update(sourceIds=ids[1:])),
               "null": changed(package, lambda k: k.update(sourceIds=None))}
     t.eq("a package of one file need not name it, and is held to the one it names",
@@ -3857,15 +3859,39 @@ def test_whole_and_parts(t):
                "the second has two, one kept plain": ((None, more_styled, lambda k: (plain(k), script(sourceIds=ids[1:])(k))), keys("styledSubtitle", (1, 3)))}
     t.eq("and so is each styled subtitle", {n: pair_of(*x) for n, (x, _) in scripts.items()}, {n: want for n, (_, want) in scripts.items()})
     german = lambda p: p["streams"].append({"index": 3, "codec_type": "audio", "codec_name": "aac", "channels": 2, "disposition": {}, "tags": {"language": "ger"}})  # noqa: E731
-    made = lambda n: (lambda k: k["renditions"]["audio"].append(dict(copy.deepcopy(k["renditions"]["audio"][0]), id="a1", dir="hls/a1", language="de", sourceStreamIndex=3, durationMs=n)))  # noqa: E731
+    made = lambda n, **kw: (lambda k: k["renditions"]["audio"].append(dict(copy.deepcopy(k["renditions"]["audio"][0]), id=f"a{len(k['renditions']['audio'])}", dir="hls/a1", language="de", sourceStreamIndex=3, durationMs=n, **kw)))  # noqa: E731
     t.eq("a sound of the second file alone ends behind the first file; one of the first alone where it ends there; and one of both without a rendition "
          "is lost twice", {"the second's, to the end": pair_of(None, german, made(2000000)), "the second's, as long as that file": pair_of(None, german, made(1000000)),
                            "the first's, as long as that file": pair_of(german, None, made(1000000)), "neither's kept": pair_of(german, german)},
          {"the second's, to the end": [], "the second's, as long as that file": ["duration"], "the first's, as long as that file": [],
           "neither's kept": sorted(["audioLanguages:de", *keys("audioTrack", (0, 3), (1, 3))])})
-    t.eq("a package's record keeps whose stream a script and a font hold where its manifest gives ids, and nothing where it doesn't",
-         [[x.get("sourceIds") for x in (rec.font_file({"path": "a", "sourceIds": v}), rec.styled_original({"path": "a", "format": "ass", "sourceIds": v}))]
-          for v in (ids, ids[:1] * 2, [], "x", ["x"], None)], [[ids, ids]] + [[None, None]] * 5)
+    # at one index of each another sound, or another subtitle: nothing but the rendition's own word says whose it is
+    unnamed = lambda change: (lambda k: (change(k), k["renditions"]["audio"][-1].pop("sourceIds"), k["subtitles"][-1].pop("sourceIds")))  # noqa: E731
+    both_made = lambda *of: (lambda k: [made(2000000, **x)(k) for x in of])  # noqa: E731
+    line = lambda p: p["streams"].append({"index": 3, "codec_type": "subtitle", "codec_name": "subrip", "disposition": {}, "tags": {"language": "ger"}})  # noqa: E731
+    lines = lambda *of: (lambda k: k["subtitles"].extend(dict(copy.deepcopy(k["subtitles"][0]), id=f"s{n}", path=f"subs/{n}.vtt", language="de", sourceStreamIndex=3, **x) for n, x in enumerate(of, 1)))  # noqa: E731
+    nobody = lambda k: [x.pop("sourceIds") for x in k["renditions"]["audio"] + k["subtitles"]]  # noqa: E731
+    six_of = lambda p: (german(p), p["streams"][3].update(channels=6))  # noqa: E731
+    whose = {"one rendition of the sound of each, the first's": ((german, german, made(2000000, sourceIds=ids[:1])), keys("audioTrack", (1, 3))),
+             "one that says no original": ((german, german, unnamed(made(2000000))), sorted([*keys("audioTrack", (0, 3), (1, 3)), *keys("subtitleTrack", (0, 2), (1, 2))])),
+             "one that holds both": ((german, german, made(2000000)), []), "one of each": ((german, german, both_made({"sourceIds": ids[:1]}, {"sourceIds": ids[1:]})), []),
+             "one of each, the second's of fewer channels": ((german, six_of, both_made({"sourceIds": ids[:1], "channels": 6}, {"sourceIds": ids[1:]})), keys("audioChannels", (1, 3))),
+             "one that names its original in a text": ((german, None, made(1000000, sourceIds=ids[0])), keys("audioTrack", (0, 3))),
+             "one subtitle of the two, the second's": ((line, line, lines({"sourceIds": ids[1:]})), keys("subtitleTrack", (0, 3))),
+             "a subtitle of each": ((line, line, lines({"sourceIds": ids[:1]}, {"sourceIds": ids[1:]})), []),
+             "a companion of the first's alone": ((german, six_of, lambda k: (made(2000000)(k), k["renditions"].update(audioSurround=[dict(
+                 copy.deepcopy(k["renditions"]["audio"][1]), id="s0", dir="hls/s0", channels=6, sourceIds=ids[:1])]))), keys("audioChannels", (1, 3))),
+             "none of them says": ((None, None, nobody), sorted([*keys("audioTrack", (0, 1), (1, 1)), *keys("subtitleTrack", (0, 2), (1, 2))]))}
+    t.eq("of two originals a rendition of a sound and a subtitle are of those they name (sourceIds): another sound or subtitle at the same index of the "
+         "other is lost, under its name", {n: pair_of(*x) for n, (x, _) in whose.items()}, {n: want for n, (_, want) in whose.items()})
+    alone = lambda **kw: changed(package, lambda k: [x.update(**kw) for x in k["renditions"]["audio"] + k["subtitles"]])  # noqa: E731
+    t.eq("of one original they need not say it, and are held to what they say", {n: alike(lambda m, k=k: gate_of(m, source, probe, k)) for n, k in {
+        "nothing": package, "it": alone(sourceIds=ids[:1]), "another": alone(sourceIds=ids[1:]), "null": alone(sourceIds=None)}.items()},
+         {"nothing": [], "it": [], "another": ["audioTrack:1", "subtitleTrack:2"], "null": ["audioTrack:1", "subtitleTrack:2"]})
+    t.eq("a package's record keeps whose stream a script, a font, a sound and a subtitle hold where its manifest gives ids, and nothing where it doesn't",
+         [[x.get("sourceIds") for x in (rec.font_file({"path": "a", "sourceIds": v}), rec.styled_original({"path": "a", "format": "ass", "sourceIds": v}),
+                                        rec.audio_rendition({"sourceIds": v}, 0), rec.subtitle_rendition({"sourceIds": v}, 0))]
+          for v in (ids, ids[:1] * 2, [], "x", ["x"], None)], [[ids] * 4] + [[None] * 4] * 5)
     nameless = {repr(i): changed(source, lambda s, i=i: s.update(sourceId=i)) for i in (None, "", 7)}
     t.eq("a source that has no name is named by no version", {n: alike(lambda m, s=s: "sources" in gate_of(m, s, probe, package))
                                                              for n, s in nameless.items()}, dict.fromkeys(nameless, True))
@@ -4132,7 +4158,8 @@ def test_ordinary_files(t):
         def of_all(k):
             k.update(durationMs=whole, sourceIds=[s["sourceId"] for s, _ in of])
             k["renditions"]["video"][0].update(durationMs=round(video * 1000))
-            k["renditions"]["audio"][0].update(durationMs=whole)
+            k["renditions"]["audio"][0].update(durationMs=whole, sourceIds=k["sourceIds"])
+            k["subtitles"][0].update(sourceIds=k["sourceIds"])
             k["essence"] = rec.package_essence(k, None, None)
         k = changed(package_of_one, of_all)
         return alike(lambda m: sorted(m.version_gate(version_of(*of), [s for s, _ in of], k, None, [k], [p for _, p in of], [[] for _ in of])))

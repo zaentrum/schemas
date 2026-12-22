@@ -1858,13 +1858,14 @@ def tracks_lost(probe, package, source=None, several=False):
     have no place in a package.
 
     source is the original's sourceId, and several whether the package is made of more than it: each of them has a stream
-    of that index then, so the key names the original too (audioTrack:<sourceId>:3), and a script or a font, which are
-    taken from one file and never joined as a sound is, has to say of which it is (sourceIds)."""
+    of that index then, and another sound or subtitle there, perhaps. So the key names the original too (audioTrack:<sourceId>:3),
+    and a rendition of a sound, a subtitle, a script and a font each have to say which of them they are of (sourceIds): all whose
+    stream was joined in it, or the one it was taken from."""
     found, out, ren = {}, {}, gate_dict(package.get("renditions"))
     named = lambda x: isinstance(x.get("path"), str) and bool(x["path"].strip())  # noqa: E731
 
     def of_it(x):
-        # whether a script or a font is this original's: it names it, or names none where there is one alone
+        # whether a rendition, a script or a font is this original's: it names it, or names none where there is one alone
         return source in gate_list(x.get("sourceIds")) or not several and "sourceIds" not in x
     sounds = [gate_dict(x) for x in gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))]
     subs = [x for x in map(gate_dict, gate_list(package.get("subtitles"))) if "fromSidecar" not in x]
@@ -1872,7 +1873,7 @@ def tracks_lost(probe, package, source=None, several=False):
     for st in map(gate_dict, gate_list(gate_dict(probe).get("streams"))):
         i, kind, codec = gate_count(st.get("index")), st.get("codec_type"), st.get("codec_name")
         told, facts = lang(gate_dict(st.get("tags")).get("language"))[0], probe_facts(st)
-        of = [x for x in (sounds if kind == "audio" else subs) if i is not None and gate_count(x.get("sourceStreamIndex")) == i]
+        of = [x for x in (sounds if kind == "audio" else subs) if i is not None and gate_count(x.get("sourceStreamIndex")) == i and of_it(x)]
         same = [x for x in of if told in (None, "und") or word(x) == told]
         if kind == "audio":
             most, had = most_channels(same), gate_digits(st.get("channels"))

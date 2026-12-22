@@ -242,6 +242,7 @@
         "visible": { "type": "boolean", "description": "As written into the playlist; see default." },
         "durationMs": { "type": "integer", "minimum": 0, "description": "Where the rendition's last segment ends, as a video rendition's durationMs. The deletion gate needs it of every rendition of a sound of the original." },
         "sourceStreamIndex": { "type": ["integer", "null"], "description": "The original's stream this was made from. A sound of the original no rendition names is lost to the deletion gate, one by one, whatever its language." },
+        "sourceIds": { "$ref": "#/$defs/ofSources" },
         "sourceChannels": { "type": ["integer", "null"], "description": "Channels of the original track, e.g. 6 when a 5.1 track was downmixed to stereo." },
         "purpose": { "$ref": "defs.schema.json#/$defs/audioPurpose" },
         "purposeFrom": { "$ref": "defs.schema.json#/$defs/purposeFrom" },
@@ -265,6 +266,7 @@
         "format": { "type": "string" },
         "visible": { "type": "boolean", "description": "As written into the playlist." },
         "sourceStreamIndex": { "type": ["integer", "null"], "description": "The original's stream this was made from; left out of one that was made otherwise, which stands for no stream at the deletion gate." },
+        "sourceIds": { "$ref": "#/$defs/ofSources" },
         "purpose": { "$ref": "defs.schema.json#/$defs/subtitlePurpose" },
         "purposeFrom": { "$ref": "defs.schema.json#/$defs/purposeFrom" },
         "variant": { "type": ["string", "null"], "description": "Region or script, e.g. 'Latin American', 'Simplified'." },
@@ -284,7 +286,7 @@
         "fromSidecar": { "$ref": "defs.schema.json#/$defs/relPath", "description": "The subtitle was made from a sidecar that sat beside the original, and this is the copy of it the source folder keeps: sources/<sourceId>/<name>, relative to the item folder — of a source this version was made from, and one its source.json lists among its sidecars. An extra has no source record, so no subtitle of an extra's package carries it." }
       }
     },
-    "ofSources": { "type": "array", "items": { "$ref": "defs.schema.json#/$defs/uuid" }, "minItems": 1, "uniqueItems": true, "description": "Of a package of several originals: those of them whose stream sourceStreamIndex this file holds, by their sourceId. Two originals have a stream of the same index each, and a font or a script is of one of them unless it holds both: without this the deletion gate takes it for neither's. Not needed of a package of one." },
+    "ofSources": { "type": "array", "items": { "$ref": "defs.schema.json#/$defs/uuid" }, "minItems": 1, "uniqueItems": true, "description": "Of a package of several originals: those of them whose stream sourceStreamIndex this holds, by their sourceId. Two originals have a stream of the same index each, perhaps of another sound or another subtitle, and a rendition, a subtitle, a font or a script is of one of them unless it holds both, joined or the very same: without this the deletion gate takes it for neither's. Not needed of a package of one, and held to it where it is given." },
     "fontFile": {
       "type": "object",
       "required": ["path", "format", "names"],
