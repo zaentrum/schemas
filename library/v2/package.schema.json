@@ -277,12 +277,14 @@
           "description": "The subtitle as it was styled, kept beside its own file, which path names and every player can show (a WebVTT copy of a styled subtitle): the ASS or SSA script its stream or the file beside the original held, its text and styles as they were — a stream copy, never an encode — in a file of its own in subs/. The fonts it is drawn with are the package's fonts. Left out of a subtitle that had no styles.",
           "properties": {
             "path": { "$ref": "defs.schema.json#/$defs/relPath" },
-            "format": { "const": "ass", "description": "An ASS (v4+) or SSA (v4) script, as libass reads either; its [Script Info] says which. UTF-8." }
+            "format": { "const": "ass", "description": "An ASS (v4+) or SSA (v4) script, as libass reads either; its [Script Info] says which. UTF-8." },
+            "sourceIds": { "$ref": "#/$defs/ofSources" }
           }
         },
         "fromSidecar": { "$ref": "defs.schema.json#/$defs/relPath", "description": "The subtitle was made from a sidecar that sat beside the original, and this is the copy of it the source folder keeps: sources/<sourceId>/<name>, relative to the item folder — of a source this version was made from, and one its source.json lists among its sidecars. An extra has no source record, so no subtitle of an extra's package carries it." }
       }
     },
+    "ofSources": { "type": "array", "items": { "$ref": "defs.schema.json#/$defs/uuid" }, "minItems": 1, "uniqueItems": true, "description": "Of a package of several originals: those of them whose stream sourceStreamIndex this file holds, by their sourceId. Two originals have a stream of the same index each, and a font or a script is of one of them unless it holds both: without this the deletion gate takes it for neither's. Not needed of a package of one." },
     "fontFile": {
       "type": "object",
       "required": ["path", "format", "names"],
@@ -291,7 +293,8 @@
         "path": { "$ref": "defs.schema.json#/$defs/relPath", "description": "The file, in subs/: its bytes are the attachment's, as the original carried them." },
         "format": { "enum": ["ttf", "otf", "ttc", "woff", "woff2", null], "description": "What its bytes are: TrueType, OpenType with CFF outlines, a collection of either, WOFF or WOFF2; null for bytes that are none of them, which the original called a font by its MIME type or its file name." },
         "names": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "description": "The names a style or an override tag asks for the font by: its family, full and PostScript names, as its name table gives them. Empty when its bytes give none." },
-        "sourceStreamIndex": { "type": ["integer", "null"], "description": "The original's attachment stream it was taken from." }
+        "sourceStreamIndex": { "type": ["integer", "null"], "description": "The original's attachment stream it was taken from." },
+        "sourceIds": { "$ref": "#/$defs/ofSources" }
       }
     },
     "trickplay": {

@@ -1196,9 +1196,12 @@ WINDOWS_OF = {"captionSizeBytes": READ_OF["sizeBytes"], "captionQh1": READ_OF["q
 
 def clean_scan(end, codec="h264", start=0.0, **more):
     """A scan of every packet of a picture of codec from start to end (seconds) at 25 frames a second, complete, that
-    found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise."""
-    return dict({"form": 2, "codec": codec, "complete": True, "packets": round((end - start) * 25),
-                 "span": {"start": start, "end": end}, "captions": False, "hdr10plus": False, **READ_OF, "sha256": WHOLE}, **more)
+    found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise; an
+    endsAt of None is left out."""
+    scan = dict({"form": 2, "codec": codec, "complete": True, "packets": round((end - start) * 25),
+                 "span": {"start": start, "end": end}, "captions": False, "hdr10plus": False, **READ_OF, "sha256": WHOLE,
+                 "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"])}, **more)
+    return {k: v for k, v in scan.items() if k != "endsAt" or v is not None}
 
 
 def proven(file=None, packets=25000, more=(), **verified):
@@ -1449,7 +1452,7 @@ def test_captions_and_fields(t):
         path = probe["format"]["filename"]
         doc, _ = rec.source_record(str(uuid.uuid4()), "Example Film (2024).mkv", os.path.getsize(path), taken_at=GOLDEN_AT,
                                    taken_by="packager", library_path="Example Film (2024)/Example Film (2024).mkv",
-                                   qh1=rec.qh1(path), probe=probe, probe_version="ffprobe test", ends_at=rec.movie_end(path),
+                                   qh1=rec.qh1(path), probe=probe, probe_version="ffprobe test",
                                    **({} if captions is None else {"captions": captions}),
                                    **({} if signature is None else {"signature": signature}))
         return doc
@@ -1542,7 +1545,7 @@ def test_captions_and_fields(t):
                   **{n: ([0], {"codec": "h264", "complete": True, "captions": False, "packets": e * 25,
                                "span": {"start": 0.0, "end": float(e)}, "hdr10plus": False,
                                "sizeBytes": os.path.getsize(clips[n]), "qh1": rec.qh1(clips[n]),
-                               "sha256": "sha256:" + digest(clips[n])})
+                               "sha256": "sha256:" + digest(clips[n]), "endsAt": os.path.getsize(clips[n])})
                      for n, e in (("PLAIN", 2), ("LONG", 120), ("SHORT60", 60))}})
             # captions no window sees: past the last one, and between two
             gone_blind = {}
@@ -1740,17 +1743,19 @@ def test_captions_and_fields(t):
         fake_ffmpeg = os.path.join(bin_dir, "ffmpeg")
         said = []
         # 5000 packets of a byte each at 25 a second, from 0.5 s: the 200 s the probe gives
-        coded = dict(probe, streams=[*probe["streams"][:2], dict(probe["streams"][2], codec_name="h264")])
-        coded_plan = rec.plan_of(coded, 200000, {"sizeBytes": 11, "fixity": {
-            "qh1": "sha256:" + hashlib.sha256(b"an original" + (11).to_bytes(8, "big")).hexdigest()}})
+        coded = dict(probe, format=dict(probe["format"], format_name="matroska,webm"),
+                     streams=[*probe["streams"][:2], dict(probe["streams"][2], codec_name="h264")])
+        film = bytes.fromhex("1a45dfa3801853806786ec84") + b"film"  # a Matroska file's head and its segment, a void of four bytes in it
+        coded_plan = rec.plan_of(coded, 200000, {"sizeBytes": len(film), "fixity": {
+            "qh1": "sha256:" + hashlib.sha256(film + len(film).to_bytes(8, "big")).hexdigest()}})
         listed = lambda n=5000, size=1, as_="h264": f"#tb 0: 1/100\n#media_type 0: video\n#codec_id 0: {as_}\n" + "".join(
             f"0, {50 + i * 4 - 8}, {50 + i * 4}, {4}, {size}, 0x0000{', F=0x0' if i else ''}\n" for i in range(n))
         found = b"\xb5\x00\x31GA94\x03" + b"x" * 64
 
         original = os.path.join(tmp, "o.mkv")
         with open(original, "wb") as f:
-            f.write(b"an original")
-        of_original = {"sizeBytes": 11, "qh1": rec.qh1(original)}
+            f.write(film)
+        of_original = {"sizeBytes": len(film), "qh1": rec.qh1(original)}
 
         def scanning(out, listing_, err="", code=0, body="", file=original, of=coded):
             with open(fake_ffmpeg, "w") as f:
@@ -1798,7 +1803,7 @@ def test_captions_and_fields(t):
              (scanning(every, listed(), body=f"open({changing!r}, 'a').write('more')", file=changing)[0],
               scanning(every, listed(), of=dict(coded, format=dict(coded["format"], format_name=rec.CHAPTER_CONTAINER)))[0],
               scanning(found, "", of=dict(coded, streams=[dict(coded["streams"][2], codec_name="vc1")]))),
-             (short_of, clean_scan(200.5, start=0.5, **of_original), (None, {})))
+             (short_of, clean_scan(200.5, start=0.5, **of_original, endsAt=None), (None, {})))
         t.eq("a path that can't be read as a file - none there, a name ffmpeg would read as a protocol of its own, a "
              "folder - is never read whole, whatever ffmpeg made of it: nothing is told",
              [scanning(every, listed(), file=x) for x in ("/nowhere/o.mkv", "file:" + original, tmp)], [(None, {})] * 3)
@@ -1816,7 +1821,7 @@ def test_captions_and_fields(t):
         for path_, data in ((swapped, b"the one opened"), (other, b"the one put there meanwhile")):
             with open(path_, "wb") as f:
                 f.write(data)
-        was = {"sizeBytes": 14, "qh1": rec.qh1(swapped), "sha256": "sha256:" + digest(swapped)}
+        was = {"sizeBytes": 14, "qh1": rec.qh1(swapped), "sha256": "sha256:" + digest(swapped), "endsAt": None}
         opened = scanning(every, listed(), file=swapped, body=f"os.replace({other!r}, {swapped!r}) if os.path.exists({other!r}) else None\n"
                           "assert open(a[a.index('-i') + 1], 'rb').read() == b'the one opened', a")[0]
         t.eq("the file is opened once: what is read, and the size, the qh1 and the sha256 the scan carries, are that open file's, "
@@ -2480,7 +2485,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "3b972a766f95633742068a4bf1a32d504bbbc82b9ce3db4c4b737b966ba37b9c"
+PLAN_SHA256 = "9469b2df30646db81d22c88f04258f294819cc4a935f9b80015b7be55d74a501"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2797,6 +2802,8 @@ def test_unclear_read(t):
                "without the file's sha256": {k: v for k, v in clean.items() if k != "sha256"},
                "that never looked for HDR10+": {k: v for k, v in clean.items() if k != "hdr10plus"},
                "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
+               "that doesn't say where it ends": clean_scan(1000.0, endsAt=None), "that ends before its file": dict(clean, endsAt=clean["sizeBytes"] - 1),
+               "that ends past it": dict(clean, endsAt=clean["sizeBytes"] + 1), "that says it as a text": dict(clean, endsAt=str(clean["sizeBytes"])),
                "that is null": None}
     keeps = lambda m, r, *reads: "closedCaptions" in m.deletion_gate(
         [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], [proven()], [probe], list(reads)))
@@ -3492,34 +3499,163 @@ def test_compared_one_by_one(t):
          [["duration"]] * 6)
     long = lambda p: (p["format"].update(duration="7500.0"), p["streams"][0].update(duration="1000.0"), own(tags={"language": "eng", "DURATION": "02:05:00.0"})(p))
     t.eq("hours of it too", [lost(long, of_record=lambda k, n=n: (k.update(durationMs=n), ends_at(n)(k))) for n in (7500000, 7498000)], [[], ["duration"]])
-    # an MP4 is read to the end of its movie alone: its record says that the file ends there
-    box = lambda kind, body=b"", size=None: (8 + len(body) if size is None else size).to_bytes(4, "big") + kind + body
-    movie = box(b"ftyp", b"isom") + box(b"moov", b"x" * 40) + box(b"mdat", b"y" * 100)
-    large = box(b"ftyp") + box(b"moov") + (1).to_bytes(4, "big") + b"mdat" + (16 + 5).to_bytes(8, "big") + b"z" * 5
-    files = {"one movie": (movie, len(movie)), "fragments after it": (movie + box(b"moof") + box(b"mdat", b"1"), len(movie) + 17),
-             "a box of a 64-bit length": (large, len(large)), "a second one joined to it": (movie * 2, len(movie)),
-             "one without a ftyp": (movie + movie[12:], len(movie)), "zeros after it": (movie + b"\0" * 64, len(movie)),
-             "words after it": (movie + b"more of it, no box", len(movie)), "a last box without a length": (movie + box(b"mdat", b"1", 0), len(movie)),
-             "one cut short": (movie[:-1], len(movie) - 108), "no movie": (b"\x1aE\xdf\xa3" + b"\0" * 60, None), "nothing": (b"", None)}
+    # tags nobody filled in, or more than one, and the renditions beside the stereo one
+    tag = lambda **tags: own(tags=dict({"language": "eng"}, **tags))  # noqa: E731
+    six = lambda p: p["streams"][1].update(channels=6)  # noqa: E731
+    beside = lambda **kw: (lambda m: m["renditions"].update(audioSurround=[dict(m["renditions"]["audio"][0], id="s0", dir="hls/s0", channels=6, **kw)]))  # noqa: E731
+    t.eq("a DURATION tag of 0 is none: the sound is as long as the file; of two the longest counts; a sound that ends before the "
+         "picture starts is as long as the file; and a 5.1 rendition is held to the sound's end as the stereo one is",
+         {"a tag of 0, no end": lost(tag(DURATION="00:00:00.000000000"), of_record=without("audio", "durationMs")),
+          "a tag of 0, an end of 0": lost(tag(DURATION="00:00:00.000000000"), of_record=first(durationMs=0, segments=0)),
+          "a tag of 0, a whole sound": lost(tag(DURATION="00:00:00.000000000")),
+          "1000 s and 600 s, 600 s of it": lost(tag(DURATION="00:16:40.0", **{"DURATION-eng": "00:10:00.0"}), of_record=ends_at(600000)),
+          "1000 s and 0, all of it": lost(tag(DURATION="00:16:40.0", **{"DURATION-eng": "00:00:00.0"})),
+          "long before the picture": lost(own(start_time="-2000.0", duration="1000.0"), of_record=first(durationMs=0, segments=0)),
+          "5.1 of half the length": lost(six, beside(durationMs=500000)), "5.1 that says no end": lost(six, beside(durationMs=None)),
+          "5.1 to its end": lost(six, beside())},
+         {n: want for n, want in zip(("a tag of 0, no end", "a tag of 0, an end of 0", "a tag of 0, a whole sound", "1000 s and 600 s, 600 s of it",
+                                      "1000 s and 0, all of it", "long before the picture", "5.1 of half the length", "5.1 that says no end", "5.1 to its end"),
+                                     (["duration"], ["duration"], [], ["duration"], [], ["duration"], ["duration"], ["duration"], []))})
+    # the depth of a picture that doesn't state it
+    depths = {"yuv420p": 8, "nv12": 8, "gray": 8, "yuv420p10le": 10, "yuv422p12be": 12, "gray10le": 10, "p010le": 10, "p016le": 16, "yuv420p9le": 9,
+              "x2rgb10le": 10, "rgb48le": 16, "gbrp14le": 14, "rgb565le": None, "": None}
+    t.eq("how deep a picture is that states no bits_per_raw_sample its pix_fmt says, wherever the number stands in it; one that "
+         "can't be read is not known, never 8", {k: [m.bit_depth({"pix_fmt": k}) for m in readers] for k in depths}, {k: [v] * len(readers) for k, v in depths.items()})
+    t.eq("so 10 bit grey, and p010, packaged in 8 bit are named", [of_picture(film(pix_fmt=x), None) for x in ("gray10le", "p010le", "gray")],
+         [["videoBitDepth"], ["videoBitDepth"], []])
+    # a font and a styled subtitle by themselves
+    font = lambda i, **kw: dict({"index": i, "codec_type": "attachment", "codec_name": "ttf", "disposition": {}, "tags": {"mimetype": "font/ttf", "filename": f"{i}.ttf"}}, **kw)  # noqa: E731
+    kept = lambda *files: (lambda k: (k.update(fonts=[dict({"path": f"subs/{n}.ttf", "format": "ttf", "names": []}, **x) for n, x in enumerate(files)]),  # noqa: E731
+                                      k["essence"].update(fonts=[x.get("sourceStreamIndex") for x in files] == [3, 4])))
+    fonts = {"both": (kept({"sourceStreamIndex": 3}, {"sourceStreamIndex": 4}), []), "the first alone": (kept({"sourceStreamIndex": 3}), ["font:4", "fonts"]),
+             "none": (None, ["font:3", "font:4", "fonts"]), "two of no stream": (kept({}, {}), ["font:3", "font:4", "fonts"]),
+             "two of another original": (kept({"sourceStreamIndex": 3, "sourceIds": ["x"]}, {"sourceStreamIndex": 4, "sourceIds": ["x"]}), ["font:3", "font:4"])}
+    t.eq("each font is lost by itself, by its index", {n: lost(add(font(3), font(4)), of_record=c) for n, (c, _) in fonts.items()}, {n: want for n, (_, want) in fonts.items()})
+    script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
+    styled = lambda p: p["streams"][2].update(codec_name="ass")  # noqa: E731
+    t.eq("and each styled subtitle whose script isn't kept", [lost(styled, of_record=c) for c in (script(), None)], [[], ["styledSubtitle:2", "styledSubtitles"]])
+    t.eq("a stream whose index is a list ends no reader: it is no stream of a font's or a script's file",
+         [[m.package_essence({"fonts": [{"path": "a", "sourceStreamIndex": i}]}, None, [{"index": [], "type": "attachment", "role": "font"}])["fonts"]
+           for i in (3, None)] for m in readers], [[False, False]] * len(readers))
+
+
+def test_contents_end(t):
+    """Where what a scan reads of a file ends (contents_end): a film put behind another, or into a part no reader looks at, is
+    in no packet, so a scan says none only of a file that holds nothing beside what it read."""
+    rec = load_tool(RECORDS)
+    big, small = rec.UNSEEN_MAX + 1, 40
+    fill = lambda n: b"\xa5" * n  # noqa: E731
+    box = lambda kind, body=b"", size=None: (8 + len(body) if size is None else size).to_bytes(4, "big") + kind + body  # noqa: E731
+    table = lambda *sizes, each=0: box(b"stsz", b"\0" * 4 + each.to_bytes(4, "big") + len(sizes).to_bytes(4, "big")  # noqa: E731
+                                       + (b"" if each else b"".join(n.to_bytes(4, "big") for n in sizes)))
+    movie = lambda *tables, more=b"": box(b"moov", box(b"mvhd", fill(100)) + b"".join(  # noqa: E731
+        box(b"trak", box(b"mdia", box(b"minf", box(b"stbl", x)))) for x in tables) + more)
+    head, media = box(b"ftyp", b"isom"), 3 * big
+    mp4 = head + movie(table(big, big), table(*[0] * 5, big)) + box(b"mdat", fill(media))
+    large = head + movie(table(5)) + (1).to_bytes(4, "big") + b"mdat" + (16 + 5).to_bytes(8, "big") + b"z" * 5
+    whole = len(mp4)
+    mp4s = {"one movie": (mp4, whole), "one of samples of one size": (head + movie(table(*[0] * 3, each=big)) + box(b"mdat", fill(media)), "all"),
+            "its data before its tables": (head + box(b"mdat", fill(media)) + movie(table(big, big, big)), "all"),
+            "a box of a 64-bit length": (large, "all"), "a small free box": (mp4 + box(b"free", fill(small)), "all"),
+            "a film in a free box": (mp4 + box(b"free", fill(big)), None), "in two": (mp4 + box(b"free", fill(big // 2)) + box(b"skip", fill(big // 2)), None),
+            "a film in data of its own": (mp4 + box(b"mdat", fill(big)), None), "data the tables name less of": (head + movie(table(big)) + box(b"mdat", fill(media)), None),
+            "fragments": (mp4 + box(b"moof", fill(small)) + box(b"mdat", fill(big)), None),
+            "a cover in its metadata": (head + movie(table(big), more=box(b"udta", fill(big))) + box(b"mdat", fill(big)), "all"),
+            "a film in its metadata": (head + movie(table(big), more=box(b"udta", fill(rec.METADATA_MAX))) + box(b"mdat", fill(big)), None),
+            "a table cut short": (head + movie(table(big)[:-2]) + box(b"mdat", fill(big)), None),
+            "a second movie joined to it": (mp4 * 2, whole), "one without a ftyp": (mp4 + mp4[12:], whole), "zeros after it": (mp4 + b"\0" * 64, whole),
+            "words after it": (mp4 + b"more of it, no box", whole), "a last box without a length": (mp4 + box(b"mdat", b"1", 0), whole),
+            "one cut short": (mp4[:-1], len(mp4) - media - 8), "no movie": (head, None), "nothing": (b"", None)}
+    # Matroska: a length of n bytes, 1 to 8, all ones for none known
+    size = lambda n, of=8: (n | 1 << 7 * of).to_bytes(of, "big")  # noqa: E731
+    item = lambda kind, body=b"", length=None: bytes.fromhex(kind) + (size(len(body)) if length is None else length) + body  # noqa: E731
+    cluster, void, tags = (lambda n: item("1f43b675", fill(n))), (lambda n: item("ec", fill(n))), (lambda n: item("1254c367", fill(n)))
+    ebml = item("1a45dfa3", fill(20))
+    mkv = ebml + item("18538067", tags(small) + cluster(big) + cluster(big) + item("1c53bb6b", fill(big)))
+    mkvs = {"one segment": (mkv, "all"), "with an attachment": (ebml + item("18538067", item("1941a469", fill(big)) + cluster(9)), "all"),
+            "a void left in it": (ebml + item("18538067", void(small) + cluster(big)), "all"), "a void behind it": (mkv + void(small), "all"),
+            "a film in a void": (ebml + item("18538067", void(big) + cluster(big)), None), "in a void behind it": (mkv + void(big), None),
+            "in an element no one knows": (ebml + item("18538067", item("4d80", fill(big)) + cluster(9)), None),
+            "in its tags": (ebml + item("18538067", tags(rec.METADATA_MAX) + cluster(9)), None),
+            "a second file joined to it": (mkv * 2, len(mkv)), "a second segment": (mkv + mkv[len(ebml):], len(mkv)), "an MP4 joined to it": (mkv + mp4, len(mkv)),
+            "zeros behind it": (mkv + b"\0" * 9, len(mkv)), "zeros in it": (ebml + item("18538067", cluster(9) + b"\0" * 9), None),
+            "a segment of no known length": (ebml + item("18538067", cluster(big), b"\x01" + b"\xff" * 7), None),
+            "a cluster of no known length": (ebml + item("18538067", item("1f43b675", fill(big), b"\x01" + b"\xff" * 7)), None),
+            "one cut short": (mkv[:-1], None), "no segment": (ebml, None), "none": (b"RIFF" + fill(90), None), "nothing": (b"", None)}
+    chunk = lambda kind, body: kind + len(body).to_bytes(4, "little") + body + b"\0" * (len(body) % 2)  # noqa: E731
+    riff = lambda form, *more: chunk(b"RIFF", form + b"".join(more))  # noqa: E731
+    movi = lambda n: chunk(b"LIST", b"movi" + fill(n))  # noqa: E731
+    avi = riff(b"AVI ", chunk(b"LIST", b"hdrl" + fill(small)), chunk(b"JUNK", fill(small)), movi(big), chunk(b"idx1", fill(big)))
+    avis = {"one film": (avi, "all"), "one that goes on": (avi + riff(b"AVIX", movi(big)), "all"), "a list of an odd length": (riff(b"AVI ", movi(7)), "all"),
+            "a film in its junk": (riff(b"AVI ", movi(9), chunk(b"JUNK", fill(big))), None), "a second one joined to it": (avi * 2, len(avi)),
+            "a Matroska file joined to it": (avi + mkv, len(avi)), "a sound file's": (riff(b"WAVE", chunk(b"data", fill(9))), None),
+            "one cut short": (avi[:-1], None), "nothing": (b"", None)}
+    # a transport stream: 188 bytes a packet, its table of programmes, their maps, and what carries the streams
+    packet = lambda pid, body=b"", start=0, carries=0x10: (bytes([0x47, start << 6 | pid >> 8, pid & 255, carries]) + body).ljust(188, b"\xff")  # noqa: E731
+    pat = packet(0, bytes([0, 0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | 0x1e, 0x40]) + b"\0" * 4, 1)
+    many = rec.UNSEEN_MAX // 188 + 1
+    ts = pat + packet(0x1e40) * many + packet(0x100) * many + packet(0x101) * 9 + packet(0x12) * many + packet(0x1fff) * many
+    listed = {"streams": [{"id": "0x100"}, {"id": "0x101"}, {"id": None}, {}]}
+    streams = {"its streams, its tables and their maps": (ts, "all"), "a clock of its own, which carries nothing": (ts + packet(0x1001, carries=0x20) * many, "all"),
+               "a few packets of another": (ts + packet(0x200) * 9, "all"), "a film of streams the probe doesn't list": (ts + packet(0x200) * many, None),
+               "a Matroska file joined to it": (ts + mkv, None), "a byte too many": (ts + b"\x47", None), "a byte lost in it": (ts[:999] + ts[1000:], None),
+               "one cut in a packet": (ts[:-1], None), "less than five packets": (ts[:900], None), "nothing": (b"", None)}
+    wide = b"".join(b"\0\0\0\0" + ts[i:i + 188] for i in range(0, len(ts), 188))
+    streams["as a disc has it, four bytes before each packet"] = (wide, "all")
+    ends = {}
     with tempfile.TemporaryDirectory() as tmp:
-        ends = {}
-        for n, (data, _) in files.items():
-            path = os.path.join(tmp, "x.mp4")
-            with open(path, "wb") as f:
-                f.write(data)
-            ends[n] = rec.movie_end(path)
-    t.eq("where the boxes of an MP4's one movie end (movie_end): a second movie, bytes that are no box and a box that gives no "
-         "length or passes the end are past it", ends, {n: want for n, (_, want) in files.items()})
-    source, probe, package = whole_title(rec, lambda p: p["format"].update(format_name="mov,mp4,m4a,3gp,3g2,mj2"))
-    size, both = ORIGINAL["sizeBytes"], ["closedCaptions", "interlaced"]
-    of_end = lambda **kw: changed(source, lambda s: s["container"].update(**kw))
-    t.eq("so an MP4 goes only where its record says that its movie ends where the file does",
-         [[gate_of(m, s, probe, package) for s in (source, of_end(endsAt=size), of_end(endsAt=size - 1), of_end(endsAt=str(size)), of_end(endsAt=None))]
-          for m in readers], [[both, [], both, both, both]] * len(readers))
-    record = lambda name, **kw: rec.source_record("5b0e4f0e-8d0b-5a53-9a4e-7f3f0d3a1c11", "o.mp4", 9, taken_at="2026-12-23T08:00:00Z", taken_by="t", library_path="o.mp4",
-                                                  qh1="x", probe=dict(probe, format=dict(probe["format"], format_name=name)), **kw)[0]["container"].get("endsAt", "none")
-    t.eq("which the record logic writes where it is told, of an MP4 alone",
-         [record(rec.CHAPTER_CONTAINER, ends_at=9), record(rec.CHAPTER_CONTAINER), record("matroska,webm", ends_at=9)], [9, "none", "none"])
+        p = os.path.join(tmp, "x")
+        for name, files in (("mov,mp4,m4a,3gp,3g2,mj2", mp4s), ("matroska,webm", mkvs), ("avi", avis), ("mpegts", streams), ("mpeg", {"any": (mkv, None)})):
+            got = {}
+            for n, (data, want) in files.items():
+                with open(p, "wb") as f:
+                    f.write(data)
+                with open(p, "rb", buffering=0) as f:
+                    if name == "mpegts":
+                        of = []
+                        for piece in (1, 700, 1 << 20):  # whatever pieces the file is read in
+                            packets = rec.TransportPackets(listed)
+                            for i in range(0, len(data), piece) if piece > 1 or len(data) < 2000 else ():
+                                packets.take(data[i:i + piece])
+                            of += [packets.end(len(data))] if piece > 1 or len(data) < 2000 else []
+                        end = of[0] if of == of[:1] * len(of) else of
+                    else:
+                        end = rec.contents_end(f, name, len(data))
+                got[n] = "all" if end == len(data) and want == "all" else end
+            ends[name] = (got, {n: want for n, (_, want) in files.items()})
+    for name, (got, want) in ends.items():
+        t.eq(f"where what a scan reads of a file ends, {name}: its size where the file is one film alone, less where another follows, "
+             "and not told where one could lie in a part no reader looks at", got, want)
+    # on real files, by the scan itself
+    with tempfile.TemporaryDirectory() as tmp:
+        ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *a], capture_output=True).returncode == 0  # noqa: E731
+        at = lambda n: os.path.join(tmp, n)  # noqa: E731
+        films = [ff("-f", "lavfi", "-i", f"{source}=size=320x240:rate=25:duration=20", "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "25",
+                    "-c:a", "aac", at(f"{source}.{ext}")) for source in ("testsrc2", "smptebars") for ext in ("mkv", "mp4", "ts")] if shutil.which("ffmpeg") else [False]
+        if not all(films):
+            t.skip("a film joined to another of a different container", "no ffmpeg to make clips with")
+            if os.environ.get("LIBRARY_V2_CLIPS") == "required":
+                t.ok("the clips are made: CI installs ffmpeg for them (LIBRARY_V2_CLIPS=required)", False, "no ffmpeg")
+            return
+        data = {n: open(at(n), "rb").read() for n in os.listdir(tmp)}
+        i = data["smptebars.mp4"].index(b"mdat") - 4
+        n = int.from_bytes(data["smptebars.mp4"][i:i + 4], "big")
+        joined = {"alone.mkv": data["testsrc2.mkv"], "alone.mp4": data["testsrc2.mp4"], "alone.ts": data["testsrc2.ts"],
+                  "mkv+mp4.mkv": data["testsrc2.mkv"] + data["smptebars.mp4"], "mkv+ts.mkv": data["testsrc2.mkv"] + data["smptebars.ts"],
+                  "ts+mkv.ts": data["testsrc2.ts"] + data["smptebars.mkv"], "ts+mp4.ts": data["testsrc2.ts"] + data["smptebars.mp4"],
+                  "mp4+free.mp4": data["testsrc2.mp4"] + box(b"free", data["smptebars.mkv"]), "mp4+mdat.mp4": data["testsrc2.mp4"] + data["smptebars.mp4"][i:i + n]}
+        told = {}
+        for name, raw in joined.items():
+            with open(at(name), "wb") as f:
+                f.write(raw)
+            probe = rec.ffprobe(at(name))
+            scan = rec.caption_scan(at(name), probe)[rec.film_of(probe)["index"]]
+            plan = rec.plan_of(probe, rec.record_duration_ms(probe), {"sizeBytes": len(raw), "fixity": {"qh1": rec.qh1(at(name))}})
+            told[name] = (scan["complete"], rec.scan_tells_none(scan, plan), rec.scan_tells_none(dict(scan, endsAt=len(raw)), plan))
+        t.eq("a film of another container joined to one, or put into a box of it, is in no packet of a scan that ends without an "
+             "error: such a scan tells none only of a file that is one film alone",
+             ({n: x[1] for n, x in told.items()}, [n for n, x in told.items() if x[0] and x[2] and not x[1]]),
+             ({n: n.startswith("alone") for n in joined}, [n for n in joined if not n.startswith("alone")]))
 
 
 def test_whole_and_parts(t):
@@ -3597,6 +3733,51 @@ def test_whole_and_parts(t):
     halves = {k: changed(foreign, lambda p, k=k: p["scan"]["verified"].pop(k)) for k in ("qh1", "sizeBytes")}
     t.eq("whichever of its size and qh1 the scan gives", {n: alike(lambda m, k=k: gate_of(m, source, probe, k, packages=[k, package]))
                                                         for n, k in halves.items()}, dict.fromkeys(halves, ["sources"]))
+    scanless = changed(package, lambda k: (k.pop("scan"), k["essence"].pop("scan")))
+    of_none = {"names neither": scanless, "names it": changed(scanless, lambda k: k.update(sourceIds=ids[:1])),
+               "a scan of no file": changed(package, lambda k: [k["scan"]["verified"].pop(x) for x in ("qh1", "sizeBytes")])}
+    t.eq("a package of one file that names neither its source nor, in its scan, the file it read may be made of any, though another "
+         "package proves the original", {n: alike(lambda m, k=k: gate_of(m, source, probe, k, packages=[k, package])) for n, k in of_none.items()},
+         {"names neither": ["sources"], "names it": [], "a scan of no file": ["sources"]})
+
+    def pair_of(of1=None, of2=None, change=None):
+        """What the gate names of a version of two files, each changed (of1, of2, of their probes), and of its package."""
+        a, b = whole_title(rec, of1), whole_title(rec, of2)
+        a, b = a[:2], (dict(b[0], sourceId=second_id), b[1])
+        k = twice(sourceIds=ids)
+        if change:
+            change(k)
+        k["essence"] = rec.package_essence(k, None, None)
+        return alike(lambda m: sorted(m.version_gate(version_of(a, b), [a[0], b[0]], k, None, [k], [a[1], b[1]], [[], []])))
+    font = lambda i: {"index": i, "codec_type": "attachment", "codec_name": "ttf", "disposition": {}, "tags": {"mimetype": "font/ttf", "filename": f"{i}.ttf"}}  # noqa: E731
+    with_fonts = lambda *at: (lambda p: p["streams"].extend(font(i) for i in at))  # noqa: E731
+    files = lambda *of: (lambda k: k.update(fonts=[dict({"path": f"subs/{n}.ttf", "format": "ttf", "names": []}, **x) for n, x in enumerate(of)]))  # noqa: E731
+    at3 = lambda *names: dict({"sourceStreamIndex": 3}, **({"sourceIds": list(names)} if names else {}))  # noqa: E731
+    keys = lambda kind, *of: [f"{kind}:{ids[n]}:{i}" for n, i in of]  # noqa: E731
+    fonts = {"each its own, one kept that says no file": ((with_fonts(3), with_fonts(3), files(at3())), keys("font", (0, 3), (1, 3))),
+             "one kept, of the first": ((with_fonts(3), with_fonts(3), files(at3(ids[0]))), keys("font", (1, 3))),
+             "both kept": ((with_fonts(3), with_fonts(3), files(at3(ids[0]), at3(ids[1]))), []), "one of both": ((with_fonts(3), with_fonts(3), files(at3(*ids))), []),
+             "the second's three, one kept": ((with_fonts(3), with_fonts(3, 4, 5), files(at3(*ids))), keys("font", (1, 4), (1, 5))),
+             "none kept": ((with_fonts(3), None, None), sorted([*keys("font", (0, 3)), "fonts"]))}
+    t.eq("each font of each of two originals is lost by itself, under its original's name, and a file that doesn't say whose it is is "
+         "neither's", {n: pair_of(*x) for n, (x, _) in fonts.items()}, {n: want for n, (_, want) in fonts.items()})
+    styled = lambda p: p["streams"][2].update(codec_name="ass")  # noqa: E731
+    more_styled = lambda p: (styled(p), p["streams"].append(dict(copy.deepcopy(p["streams"][2]), index=3)))  # noqa: E731
+    script = lambda **kw: (lambda k: k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)))  # noqa: E731
+    plain = lambda k: k["subtitles"].append(dict(copy.deepcopy(k["subtitles"][0]), id="s1", path="subs/1.vtt", sourceStreamIndex=3))  # noqa: E731
+    scripts = {"both in one script": ((styled, styled, script(sourceIds=ids)), []), "one that says no file": ((styled, styled, script()), keys("styledSubtitle", (0, 2), (1, 2))),
+               "the second has two, one kept plain": ((None, more_styled, lambda k: (plain(k), script(sourceIds=ids[1:])(k))), keys("styledSubtitle", (1, 3)))}
+    t.eq("and so is each styled subtitle", {n: pair_of(*x) for n, (x, _) in scripts.items()}, {n: want for n, (_, want) in scripts.items()})
+    german = lambda p: p["streams"].append({"index": 3, "codec_type": "audio", "codec_name": "aac", "channels": 2, "disposition": {}, "tags": {"language": "ger"}})  # noqa: E731
+    made = lambda n: (lambda k: k["renditions"]["audio"].append(dict(copy.deepcopy(k["renditions"]["audio"][0]), id="a1", dir="hls/a1", language="de", sourceStreamIndex=3, durationMs=n)))  # noqa: E731
+    t.eq("a sound of the second file alone ends behind the first file; one of the first alone where it ends there; and one of both without a rendition "
+         "is lost twice", {"the second's, to the end": pair_of(None, german, made(2000000)), "the second's, as long as that file": pair_of(None, german, made(1000000)),
+                           "the first's, as long as that file": pair_of(german, None, made(1000000)), "neither's kept": pair_of(german, german)},
+         {"the second's, to the end": [], "the second's, as long as that file": ["duration"], "the first's, as long as that file": [],
+          "neither's kept": sorted(["audioLanguages:de", *keys("audioTrack", (0, 3), (1, 3))])})
+    t.eq("a package's record keeps whose stream a script and a font hold where its manifest gives ids, and nothing where it doesn't",
+         [[x.get("sourceIds") for x in (rec.font_file({"path": "a", "sourceIds": v}), rec.styled_original({"path": "a", "format": "ass", "sourceIds": v}))]
+          for v in (ids, ids[:1] * 2, [], "x", ["x"], None)], [[ids, ids]] + [[None, None]] * 5)
     nameless = {repr(i): changed(source, lambda s, i=i: s.update(sourceId=i)) for i in (None, "", 7)}
     t.eq("a source that has no name is named by no version", {n: alike(lambda m, s=s: "sources" in gate_of(m, s, probe, package))
                                                              for n, s in nameless.items()}, dict.fromkeys(nameless, True))
@@ -3615,8 +3796,9 @@ def test_whole_and_parts(t):
     full = version_of(marked[:2])
     kept = lambda n, **kw: dict(full, chapters=full["chapters"][:n], **kw)
     t.eq("a version that keeps fewer chapters than its original has loses them: chapters",
-         [alike(lambda m, v=v: gate_of(m, *marked, version=v)) for v in (full, kept(11), kept(0), dict(full, chapters=None), dict(full, chapters=[{}] * 12))],
-         [[], *[["chapters"]] * 4])
+         [alike(lambda m, v=v: gate_of(m, *marked, version=v)) for v in (full, kept(11), kept(0), dict(full, chapters=None), dict(full, chapters=[{}] * 12),
+                                                                         dict(full, chapters=full["chapters"][:1] * 12))],
+         [[], *[["chapters"]] * 5])
 
     # the whole file
     middle = "sha256:" + "5d" * 32
@@ -3675,6 +3857,55 @@ def test_whole_and_parts(t):
         t.eq("right before a deletion the file is the one that was read where its inode, size and time are, or where its bytes "
              "make the sha256; one changed in its middle is not, though its qh1 is the same",
              (first, [still(made), still(made, at), seen()[2] == ends]), ([True, True, True, False, False, True], [False, False, True]))
+        t.eq("not one of the four is enough by itself: another inode, size or device with the same time is another file",
+             [still(made, tuple(v if i == n else v + 1 for i, v in enumerate(seen()[0]))) for n in range(4)]
+             + [still(made, tuple(v + 1 if i == n else v for i, v in enumerate(seen()[0]))) for n in range(4)], [False] * 8)
+        with open(path, "wb") as f:
+            f.write(b"x" * 300000)
+        # the one check of whoever deletes: the original's file and every file of the package that stands for it
+        folder = os.path.join(tmp, "v")
+
+        def packaged(**kw):
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(os.path.join(folder, "hls", "v0"))
+            for n in ("a.m4s", "b.m4s"):
+                with open(os.path.join(folder, "hls", "v0", n), "wb") as f:
+                    f.write(n.encode() * 9)
+            jwrite(os.path.join(folder, "version.json"), {"originalFiles": []})
+            lines = {n: digest(os.path.join(folder, n)) for n in ("hls/v0/a.m4s", "hls/v0/b.m4s", "version.json")}
+            with open(os.path.join(folder, rec.SUMS), "w") as f:
+                f.write("".join(f"{h}  {n}\n" for n, h in sorted(lines.items())))
+            doc = dict({"state": "complete", "checksums": {"file": rec.SUMS, "algorithm": "sha256", "sha256": "sha256:" + digest(os.path.join(folder, rec.SUMS)),
+                                                          "files": len(lines), "bytes": sum(os.path.getsize(os.path.join(folder, n)) for n in lines)}}, **kw)
+            jwrite(os.path.join(folder, "package.json"), doc)
+            with open(os.path.join(folder, ".complete"), "w") as f:
+                f.write("sha256:" + digest(os.path.join(folder, "package.json")) + "\n")
+            return doc
+
+        def damage(name, data=None):
+            def do():
+                p = os.path.join(folder, name)
+                os.remove(p)
+                if data is not None:
+                    with open(p, "wb") as f:
+                        f.write(data)
+            return do
+        asked_with, problems = packaged(), {}
+        whole_sha = "sha256:" + digest(path)
+        for n, do in {"nothing": lambda: None, "a segment gone": damage("hls/v0/a.m4s"), "a segment of other bytes": damage("hls/v0/a.m4s", b"b.m4s" * 9),
+                      "no marker": damage(".complete"), "no checksums": damage(rec.SUMS), "no version": damage("version.json"), "no record": damage("package.json"),
+                      "a record that can't be read": damage("package.json", b"{"), "a stale one": lambda: packaged(state="stale"),
+                      "pending": lambda: packaged(checksums={"pending": True, "files": 3, "bytes": 0}), "no folder": lambda: shutil.rmtree(folder)}.items():
+            packaged()
+            do()
+            problems[n] = bool(rec.deletion_problems(path, whole_sha, folder, asked_with))
+        packaged()
+        problems.update({"another record than the gate's": bool(rec.deletion_problems(path, whole_sha, folder, dict(asked_with, role="canonical"))),
+                         "no record of the gate's": bool(rec.deletion_problems(path, whole_sha, folder, None)),
+                         "another original": bool(rec.deletion_problems(path, "sha256:" + "0" * 64, folder, asked_with)),
+                         "no original": bool(rec.deletion_problems(path + "x", whole_sha, folder, asked_with)), "a folder for it": bool(rec.deletion_problems(tmp, whole_sha, folder, asked_with))})
+        t.eq("whoever deletes asks one question (deletion_problems): whether the original is the file that was read, and the package the gate was "
+             "asked with is there, whole, with every file of the bytes it was hashed with", problems, {n: n != "nothing" for n in problems})
     t.eq("a package record names the sources its manifest does, and none where that gives no list of ids",
          [rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", {"sourceIds": x}, [])[0].get("sourceIds") for x in (ids, "x", [], ["x"], ids[:1] * 2)],
          [ids, None, None, None, None])
@@ -9585,6 +9816,7 @@ def main():
                         ("a probe of another file", test_another_probe),
                         ("the essence is computed, not taken", test_essence_computed),
                         ("what a package has less of, one by one", test_compared_one_by_one),
+                        ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),

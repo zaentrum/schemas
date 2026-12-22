@@ -484,9 +484,15 @@ is not as long as the original, or doesn't say so —, `copiedPicture` — its p
 known encoder, and nothing proves a copy whole — and `sources` — it is not known to be made of every
 original of its version.
 
-The gate reads no file. Whoever deletes an original makes one more check right before it, on the file it
-is about to delete, opened: its bytes make the `sha256` of the scan the gate went by, or its device,
-inode, size and modification time are those it had when it was last read whole (`still_the_file`).
+The gate reads no file, and what it went by may be hours old. Whoever deletes an original asks
+`deletion_problems` right before it, and deletes only where it answers with nothing:
+
+- the original, opened, is still the file that was read: its bytes make the `sha256` of the scan the gate
+  went by, or its device, inode, size and modification time are those it had when it was last read whole
+  (`still_the_file`);
+- the package that stands for it is still there and whole: `package.json` is the record the gate was asked
+  with, and every file its checksums list is in the folder with the bytes it was hashed with
+  (`chain_problems` with `full`). A segment lost since then would be lost with the original.
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and
@@ -957,12 +963,18 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     `sampleAspectRatio`, new, read with it; `videoRange`, PQ, HLG or SDR, by the original's transfer;
   - *each stream by itself*: `audioTrack:<index>` and `audioChannels:<index>`, `subtitleTrack:<index>`, by the
     `sourceStreamIndex` a rendition gives, in the same language, a subtitle of pictures as pictures. A subtitle made from a
-    file beside the original, or attached, stands for no stream. `attachment:<index>` for a cover and an attachment that is no
-    font, `dataStream:<index>` for data but an MP4's chapter track;
-  - *bytes after an MP4's movie*: a second movie joined to it is seen by no probe and no scan. A source's `container.endsAt`,
-    new, says where the movie's boxes end (`movie_end`); an MP4 that doesn't end there, or whose record doesn't say so, is
-    kept as one off the closed lists is. Of the other containers a scan reads on into what was joined, and counts more than
-    the picture is long.
+    file beside the original, or attached, stands for no stream. `font:<index>` for a font no file is kept of,
+    `styledSubtitle:<index>` for a styled subtitle whose script isn't kept. `attachment:<index>` for a cover and an
+    attachment that is no font, `dataStream:<index>` for data but an MP4's chapter track. Of a version of several originals
+    each key names the original too, `audioTrack:<sourceId>:<index>`, as each has a stream of that index;
+  - *what lies beside the film in its file*: a film joined behind another, of the same container or a different one, or put
+    into a part no reader looks at, is seen by no probe, and a scan ends before it without an error. So a scan says where
+    what it read ends (`captionScan.endsAt`, new, `contents_end`), and tells none only where that is the file's size:
+    a Matroska file's one segment, an MP4's one movie, an AVI's chunks, a transport stream's packets to the last byte. More
+    than 64 KiB in free boxes, void elements, junk, data that no table of the MP4 names, or streams of the transport stream
+    the probe doesn't list, or more than 1 MiB of metadata around the tables, and it can't be told: the original stays. So
+    do an MPEG programme stream, a Matroska file written live (no known lengths) and an MP4 in fragments, always, and an MP4
+    whose tables count its samples otherwise than in bytes, as QuickTime's do of uncompressed sound;
 
   **Four more losses that went without a word**, and two places where a record and its file could part:
   - *a copied picture*: `copiedPicture`, accepted by nobody, where the top video rendition's `encoder` is none of
@@ -972,9 +984,11 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     says so, and for every original in PQ no scan has looked at. It lies in the packets, so the scan of them looks for it
     (`hdr10plus`);
   - *several files*: `sources`, accepted by nobody. The package of a version of more than one original names them all, in
-    their order (`sourceIds`, new), and is as long as all of them together. A package that names its one source is held to
-    it, and so is the file its own scan read;
-  - *chapters*: `chapters`, where the version keeps fewer marks than the originals have;
+    their order (`sourceIds`, new), and is as long as all of them together, a sound to where it ends in the last file that
+    has it. A script or a font says which of them it is of (`sourceIds` of `styled` and of a font, new), or stands for none.
+    A package of one source names it, or its own scan names the file it read; one that says neither may be made of any
+    file, and keeps the original;
+  - *chapters*: `chapters`, where the version keeps fewer marks than the originals have, marks at one time counted once;
   - *a file changed in its middle* has the same size and `qh1`. The scan of the packets and the read-through each give the
     `sha256` of every byte they read, both new, and the two are one, and `file.fixity.sha256` where a record gives it;
   - *a `qh1` beside a record's `fixity`* is not read any more.
@@ -987,8 +1001,11 @@ migrates automatically. Every change is listed here; regenerate the examples aft
 
   **What is not compared**, and nothing names: how good the picture and the sound are, a bitrate or a codec, colours but for
   range and depth, a track's title and flags, metadata of a scene's light other than HDR10+ and Dolby Vision, and whatever
-  lies in a stream and no probe tells. Nor does the gate ask whether another package has taken the version's place, or
-  whether a rendition's `segments` and `targetDuration` make its `durationMs`.
+  lies in a stream and no probe tells. A picture turned by its display matrix, which a package may have turned or lost;
+  whether a subtitle has all its lines; at which times the kept chapters lie; a rung below the top one. A sound is as long
+  as its own tag says, one that is out of date too. A cluster of a Matroska file or an AVI's list of data is taken to hold
+  what its reader reads, and a part of it a reader skips is not found. Nor does the gate ask whether another package has
+  taken the version's place, or whether a rendition's `segments` and `targetDuration` make its `durationMs`.
 
   **A flag is true or false.** Of an original anything else may be there, of a package anything else is not. A count or a
   list of languages that is none can't be told kept, and is lost.
