@@ -740,16 +740,18 @@ def read_through(verified):
 
 # What the values of a scan have to be for it to prove that an original has no fields (frames_proven), beside those that
 # have to be 0. Each value's one meaning is written in library/v2/package.schema.json (scan), with these limits, and form
-# is the number of those meanings: a writer that measures otherwise writes another. idet judges a frame by its lines
-# against the frames before and after it; the limits are those the transcoder's own read-through takes:
-#   combedFrames, combedShare, combedRun  frames idet calls combed, each alone, that are its misreading of fine detail:
-#                      at most 2, or 0.2 % of the frames it determined, never two in a row - woven fields come in runs;
-#   repeatShare        frames it calls a repeated field: at most 0.5 % of them; a pulldown repeats one in every 5 or 12;
-#   blindRun           a stretch, not black, of which it determined no frame, so nobody judged it: under 50 frames;
-#   determinedShare    of all frames, those it determined: half at least - video of little motion, most of whose frames
-#                      it can't tell, looks whole in the few it can;
+# is the number of those meanings: a writer that measures otherwise writes another. The schema says when a frame combs
+# (verified); the limits are those the transcoder's own read-through takes, but for determinedShare and windowEdges,
+# which are the gate's:
+#   combedFrames, combedShare, combedRun  frames that comb, each alone, a misreading of fine detail: at most 2, or 0.2 %
+#                      of the frames determined, never two in a row - woven fields come in runs;
+#   repeatShare        frames one of whose fields is the one before's: at most 0.5 % of them; a pulldown repeats one in
+#                      every 5 or 12;
+#   blindRun           a stretch, not black, of which no frame was determined, so nobody judged it: under 50 frames;
+#   determinedShare    of all frames, those determined: half at least - video of little motion, most of whose frames
+#                      can't be told, looks whole in the few that can;
 #   windowEdges        a window of the sample has a first and a last frame judged without a neighbour: so many frames
-#                      a window may the sample call combed, or a repeat, beyond what the read-through of them all did.
+#                      a window may comb in the sample, or repeat a field, beyond what the read-through of them all saw.
 FIELDS_PROOF = {"form": 1, "combedFrames": 2, "combedShare": 0.002, "combedRun": 1, "repeatShare": 0.005, "blindRun": 49,
                 "determinedShare": 0.5, "windowEdges": 2}
 # How far two frame rates may lie apart and be one, as a share: 23.976 is 24000/1001, 24 is not.

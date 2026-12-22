@@ -948,6 +948,10 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   whole frames keeps no 3:2 cadence, so nearly every block of an ordinary film is counted there - and `matchedCombed`,
   `matchedDetermined` and `matchedRun`, of a field matching whole frames don't get.
 
+  **What no proof sees**: slow video coded at a low rate can lose its combing to the coding, and pass for whole frames.
+  `interlacedFrames` sees it where it is coded as fields; where it is not, nothing does. And the values are the writer's
+  word: the gate holds them to each other and to the original's record, not to the film.
+
   **Missing is not wrong.** A value that is left out, or null where one is meant, is no proof, and another package's proof
   stands beside it. A value that says otherwise, or can't be read, keeps the title's originals whatever another package
   proves (`scan_against`).
