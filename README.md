@@ -479,8 +479,14 @@ answer: `accepted` on an `original-deleted` event, named in essence terms (`surr
 `maxAudioChannels`, `subtitleLanguages:en`). It is a subset of the gate, and from 2026-12-23 on it names
 every loss, or the original stays. Some names are nobody's to accept: `closedCaptions` and `interlaced`
 (ADR-0015), `package` — no package that is whole, current and hashed stands for the original —,
-`records` — a record can't be read, or contradicts its probe or itself — and `duration` — the package
-is not as long as the original, or doesn't say so.
+`records` — a record can't be read, or contradicts its probe or itself —, `duration` — the package
+is not as long as the original, or doesn't say so —, `copiedPicture` — its picture is no encode of a
+known encoder, and nothing proves a copy whole — and `sources` — it is not known to be made of every
+original of its version.
+
+The gate reads no file. Whoever deletes an original makes one more check right before it, on the file it
+is about to delete, opened: its bytes make the `sha256` of the scan the gate went by, or its device,
+inode, size and modification time are those it had when it was last read whole (`still_the_file`).
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and
@@ -958,8 +964,31 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     kept as one off the closed lists is. Of the other containers a scan reads on into what was joined, and counts more than
     the picture is long.
 
+  **Four more losses that went without a word**, and two places where a record and its file could part:
+  - *a copied picture*: `copiedPicture`, accepted by nobody, where the top video rendition's `encoder` is none of
+    `hevc_nvenc`, `h264_nvenc`, `libx265` and `libx264`. The read-through is of the original, and nothing proves that a
+    copy of it is whole;
+  - *HDR10+*: `hdr10Plus`, where a probe, the record (`hdr.format` `hdr10plus`, which the record logic writes now) or a scan
+    says so, and for every original in PQ no scan has looked at. It lies in the packets, so the scan of them looks for it
+    (`hdr10plus`);
+  - *several files*: `sources`, accepted by nobody. The package of a version of more than one original names them all, in
+    their order (`sourceIds`, new), and is as long as all of them together. A package that names its one source is held to
+    it, and so is the file its own scan read;
+  - *chapters*: `chapters`, where the version keeps fewer marks than the originals have;
+  - *a file changed in its middle* has the same size and `qh1`. The scan of the packets and the read-through each give the
+    `sha256` of every byte they read, both new, and the two are one, and `file.fixity.sha256` where a record gives it;
+  - *a `qh1` beside a record's `fixity`* is not read any more.
+
+  The scan of the packets is of form 2 for it (`caption-windows.json`). One of form 1 that found no captions counts as no
+  scan, and its original is scanned again when its deletion is considered; one that found some still says so.
+
+  **A count that was not made is left out**, never 0: the schema says it of `seen` and `blindRun` too, which only a title of
+  whole frames has.
+
   **What is not compared**, and nothing names: how good the picture and the sound are, a bitrate or a codec, colours but for
-  range and depth, a track's title and flags, and whatever lies in a stream and no probe tells.
+  range and depth, a track's title and flags, metadata of a scene's light other than HDR10+ and Dolby Vision, and whatever
+  lies in a stream and no probe tells. Nor does the gate ask whether another package has taken the version's place, or
+  whether a rendition's `segments` and `targetDuration` make its `durationMs`.
 
   **A flag is true or false.** Of an original anything else may be there, of a package anything else is not. A count or a
   list of languages that is none can't be told kept, and is lost.

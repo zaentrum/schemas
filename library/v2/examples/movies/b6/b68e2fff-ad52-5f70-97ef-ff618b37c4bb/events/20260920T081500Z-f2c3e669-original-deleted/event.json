@@ -81,7 +81,7 @@
     "sizeBytes": 6300000000,
     "qh1": "sha256:f413f59d19fd01cc12f217d9aacad815be506f43dd298e761a06b50d5ac066cd",
     "scan": {
-      "form": 1,
+      "form": 2,
       "codec": "h264",
       "complete": true,
       "packets": 17616,
@@ -90,8 +90,10 @@
         "end": 734.0
       },
       "captions": false,
+      "hdr10plus": false,
       "sizeBytes": 6300000000,
-      "qh1": "sha256:f413f59d19fd01cc12f217d9aacad815be506f43dd298e761a06b50d5ac066cd"
+      "qh1": "sha256:f413f59d19fd01cc12f217d9aacad815be506f43dd298e761a06b50d5ac066cd",
+      "sha256": "sha256:abd48ef6fa4b296b2a05ce91a672139446a2bf937351dd7d0646f39b10e8c989"
     },
     "at": "2026-09-20T08:00:00Z"
   }

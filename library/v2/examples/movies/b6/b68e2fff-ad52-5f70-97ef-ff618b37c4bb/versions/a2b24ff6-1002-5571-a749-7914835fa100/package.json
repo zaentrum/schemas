@@ -6,6 +6,10 @@
   "state": "complete",
   "role": "derived",
   "durationMs": 812000,
+  "sourceIds": [
+    "bce3e1b4-6dd5-5844-b8b0-70cb3007e393",
+    "b01e5486-1e84-5253-adfa-7c530752390b"
+  ],
   "recipe": {
     "video": "hevc re-encode",
     "audio": "aac-lc 2ch 192k",

@@ -1720,7 +1720,7 @@ class Platform(Build):
             if rec["streams"]:
                 self.measured += 1
                 # what a deletion would lose once its checksums are filled (standing None: the package stands)
-                for key in version_gate([rec], package, None, [package], [probe]):
+                for key in version_gate(version, [rec], package, None, [package], [probe]):
                     self.gate[key] = self.gate.get(key, 0) + 1
             else:
                 self.unmeasured += 1

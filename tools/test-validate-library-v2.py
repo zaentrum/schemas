@@ -203,14 +203,16 @@ def read_file(record):
 
 
 MOVIE_FILE = read_file(json.load(open(gone_sources(EXAMPLES)[0])))  # the movie's deleted original
+MOVIE_SHA256 = json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"]["sha256"]
 
 
 def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
     """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, the movie's deleted
     original's by default, none with a caption signature; more, what it says otherwise, a key whose value is None left
     out."""
-    scan = {"form": 1, "codec": codec, "complete": True, "packets": round(length * 24),
-            "span": {"start": 0.0, "end": length}, "captions": False, **MOVIE_FILE, **more}
+    scan = {"form": 2, "codec": codec, "complete": True, "packets": round(length * 24),
+            "span": {"start": 0.0, "end": length}, "captions": False, "hdr10plus": False, **MOVIE_FILE,
+            "sha256": MOVIE_SHA256, **more}
     return {k: v for k, v in scan.items() if v is not None}
 
 
@@ -1151,7 +1153,7 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(700.0)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan is of another form", False,
-     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=2)))),
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=3)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan read another codec than its picture's", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(codec="hevc")))),
@@ -1250,6 +1252,42 @@ CASES = [
     ("a deletion of an original whose record lists a sound less than its probe", False,
      lambda r: (after_scan_rule(r), edit(movie_source(r), lambda d: d.update(streams=[
          x for x in d["streams"] if x["type"] != "audio"]))), "deletes an original the gate keeps (records: ", []),
+    ("a deletion for a package whose picture is a copy", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].update(encoder="copy"))),
+     "deletes an original the gate keeps (copiedPicture: its top video rendition is not known to be encoded (encoder 'copy')", []),
+    ("a deletion for a package that doesn't say what encoded its picture", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].pop("encoder"))),
+     "deletes an original the gate keeps (copiedPicture: ", []),
+    ("one that accepts it", False, lambda r: accept(r, "copiedPicture"), "accepted names copiedPicture, which no deletion accepts", []),
+    ("a deletion of an original whose scan found HDR10+", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(hdr10plus=True)))),
+     "deletes an original whose loss nobody accepted (hdr10Plus: its picture carries HDR10+, which no package does)", []),
+    ("one that accepts its loss", True,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(hdr10plus=True))),
+                accept(r, "hdr10Plus")), "OK", []),
+    ("a deletion for a package made of another source", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d.update(sourceIds=[NOWHERE]))),
+     "deletes an original the gate keeps (sources: the version is made of 1 originals", []),
+    ("one that accepts that", False, lambda r: accept(r, "sources"), "accepted names sources, which no deletion accepts", []),
+    ("a package that names its sources by no id", False, lambda r: edit(pkg(gone(r)), lambda d: d.update(sourceIds=["one"])),
+     "'one' does not match", []),
+    ("a package that names no source in its list", False, lambda r: edit(pkg(gone(r)), lambda d: d.update(sourceIds=[])),
+     "sourceIds", []),
+    ("a deletion whose scan and whose package's read-through read other bytes", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(sha256="sha256:" + "0" * 64)))),
+     "deletes an original the gate keeps (closedCaptions: its caption scan and the read-through of its frames read other bytes", []),
+    ("a deletion whose package's read-through gives no sha256", False,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["scan"]["verified"].pop("sha256"))),
+     "deletes an original the gate keeps (interlaced: no scan of a package of the title read every frame", []),
+    ("a scan of form 2 without the file's sha256", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(sha256=None))), "'sha256' is a required property", []),
+    ("one that doesn't say whether it found HDR10+", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(hdr10plus=None))), "'hdr10plus' is a required property", []),
+    ("a scan of form 1, which had neither: valid, and it tells nothing", True,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=1, hdr10plus=None, sha256=None))), "OK", []),
+    ("a deletion that goes by a scan of form 1", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=1, hdr10plus=None, sha256=None)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion that accepts that there is no package", False, lambda r: accept(r, "package"),
      "accepted names package, which no deletion accepts", []),
     ("a deletion that accepts that its records can't be read", False, lambda r: accept(r, "records"),

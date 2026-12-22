@@ -185,12 +185,18 @@ def caption_read(duration_s, captions=True, counted=False):
             "span": {"start": 0.0, "end": duration_s}, "gop": 2.0}
 
 
+def whole_sha256(file):
+    """The sha256 of every byte of an original the sample doesn't hold, by its qh1 (file, a source record's file block):
+    made up, and the same wherever its bytes were read."""
+    return sha(("every byte of " + file["fixity"]["qh1"]).encode())
+
+
 def packet_scan(duration_s, codec, file):
-    """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature, as
-    a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block)."""
-    return {"form": 1, "codec": codec, "complete": True, "packets": int(duration_s * 24),
-            "span": {"start": 0.0, "end": duration_s}, "captions": False, "sizeBytes": file["sizeBytes"],
-            "qh1": file["fixity"]["qh1"]}
+    """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature and no
+    HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block)."""
+    return {"form": 2, "codec": codec, "complete": True, "packets": int(duration_s * 24),
+            "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
+            "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file)}
 
 
 def frames_scan(duration_s, file):
@@ -206,7 +212,7 @@ def frames_scan(duration_s, file):
                      "cadenceBlocks": 0, "otherBlocks": 198, "blindBlocks": 2,
                      "windows": {"film": 0, "video": 0, "whole": 5, "unsure": 0, "detail": 0}},
             "verified": {"form": 1, "streamIndex": 0, "codec": "h264", "sizeBytes": file["sizeBytes"],
-                         "qh1": file["fixity"]["qh1"], "ok": True, "complete": True, "why": None, "sampleDone": "none",
+                         "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file), "ok": True, "complete": True, "why": None, "sampleDone": "none",
                          "sampleFound": "progressive", "packets": packets, "leading": 0, "frames": packets,
                          "determined": packets * 96 // 100, "interlacedFrames": 0, "chunksInFields": 0, "otherOrder": 0,
                          "matchedUnsure": 0, "seen": 0, "blindRun": 21, "combedOut": 3, "combedOutRun": 1, "repeats": 1,
@@ -401,7 +407,7 @@ def version_record(vdir, vid, edition, presentation, runtime_ms, source_ids, ori
 
 def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_bytes,
                    subtitles=(), recipe=None, created=PACKAGED, record="version.json", originals=(),
-                   folders=PACKAGE_DIRS, hls=None, scan=None):
+                   folders=PACKAGE_DIRS, hls=None, scan=None, source_ids=()):
     """The record and the package files must already be written: the checksums cover them. Closes
     the chain: checksums, then package.json with their hash, then .complete with package.json's. Every rendition says
     that it lasts to the end, and every video one its range and what encoded it, which the deletion gate asks for."""
@@ -413,6 +419,7 @@ def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_
     doc = {
         "schema": "zaentrum.library.package/2", "packageId": pid, "createdAt": created,
         "packagedBy": "packager example", "state": "complete", "role": role, "durationMs": duration_ms,
+        **({"sourceIds": list(source_ids)} if source_ids else {}),
         "recipe": recipe or {"video": "hevc re-encode", "audio": "aac-lc 2ch 192k", "subtitles": None},
         "renditions": ren, "subtitles": list(subtitles), "trickplay": dict(TRICKPLAY), **({"hls": hls} if hls else {}),
         "trailers": [], **({"scan": scan} if scan else {}),
@@ -562,7 +569,7 @@ def movie():
     trickplay_files(v2dir, 812000)
     package_record(v2dir, p2, "derived", 812000, ren2, essence(maxVideoHeight=800),
                    [{"kind": "audio-downmix", "detail": "6ch -> 2ch (a0)", "sourceStreamIndex": 1}],
-                   812000000)
+                   812000000, source_ids=[s for s, _ in parts])
 
     # --- a version that was removed from the item: its folder is gone, this is the only trace.
     event(mdir, REMOVED, "version-removed", versionId=uid(mid, "version", "sdr-duplicate"),
