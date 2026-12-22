@@ -60,7 +60,7 @@ over extra.json and every package file. chain_problems() checks a folder written
 Piped into a pod behind a tool that uses it (cat libv2_records.py tool.py | python3 - …), this
 file runs as part of that tool, so it defines no main and runs nothing when it is read.
 """
-import copy, datetime, hashlib, json, os, re, shutil, subprocess, threading, time, uuid
+import copy, datetime, hashlib, json, os, re, shutil, stat, subprocess, threading, time, uuid
 
 # The version of what this module writes. A change to the shape of a record it builds is a new
 # value, and the copy a writer vendors names the one it was taken at. 2: no record names a file as
@@ -1029,12 +1029,13 @@ def caption_signature(path, probe):
 
 
 def file_identity(path):
-    """What says the file at path is the one it was: its device, inode, size and time, or None."""
+    """What says the file at path is the one it was: its device, inode, size and time, or None where there is no
+    regular file."""
     try:
         st = os.stat(path)
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a name no file can have
         return None
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else None
 
 
 def caption_scan(path, probe):
@@ -1052,14 +1053,17 @@ def caption_scan(path, probe):
     time to the last one's end, on the file's own timeline) are kept of such a scan alone, for the gate to hold it
     to the file's length by (scan_tells_none). A scan that ended otherwise is complete false: it tells nothing.
 
-    Empty for a file without such a stream, of a codec the plan knows no signature of, without ffmpeg, or of
-    which ffmpeg handed on nothing. Nothing is written. It runs under the plan's bounds for it; one that hands
+    Empty for a file without such a stream, of a codec the plan knows no signature of, without ffmpeg, of
+    which ffmpeg handed on nothing, or at a path that can't be read as a file: what can't be named can't be shown to
+    be the same after the scan as before it. Nothing is written. It runs under the plan's bounds for it; one that hands
     nothing on for stallS seconds, or is not done after timeoutS, is killed, and CaptionsTimeout raised."""
     v = picture_stream(probe)
     codec = str((v or {}).get("codec_name"))
     if v is None or codec not in CAPTION_SCAN["codecs"] or not shutil.which("ffmpeg"):
         return {}
     bounds, before = CAPTION_SCAN["bounds"], file_identity(path)
+    if before is None:
+        return {}
     mp4 = ((probe.get("format") or {}).get("format_name")) == CHAPTER_CONTAINER
     listing, handed = os.pipe()
     each = ["-map", f"0:{v['index']}", "-c", "copy", "-copyinkf", "-copypriorss", "1", "-f"]

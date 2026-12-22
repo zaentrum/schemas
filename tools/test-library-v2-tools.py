@@ -1566,7 +1566,11 @@ def test_captions_and_fields(t):
             f"0, {50 + i * 4 - 8}, {50 + i * 4}, {4}, {size}, 0x0000{', F=0x0' if i else ''}\n" for i in range(n))
         found = b"\xb5\x00\x31GA94\x03" + b"x" * 64
 
-        def scanning(out, listing_, err="", code=0, body="", file="/nowhere/o.mkv", of=coded):
+        original = os.path.join(tmp, "o.mkv")
+        with open(original, "wb") as f:
+            f.write(b"an original")
+
+        def scanning(out, listing_, err="", code=0, body="", file=original, of=coded):
             with open(fake_ffmpeg, "w") as f:
                 f.write(f"#!{sys.executable}\nimport os, sys, time\na = sys.argv\n"
                         "assert '-xerror' in a and a.count('-copyinkf') == 2 and a[a.index('-threads') + 1] == '1', a\n"
@@ -1605,6 +1609,9 @@ def test_captions_and_fields(t):
               scanning(every, listed(), of=dict(coded, format=dict(coded["format"], format_name=rec.CHAPTER_CONTAINER)))[0],
               scanning(found, "", of=dict(coded, streams=[dict(coded["streams"][2], codec_name="vc1")]))),
              (short_of, clean_scan(200.5, start=0.5), (None, {})))
+        t.eq("a path that can't be read as a file - none there, a name ffmpeg would read as a protocol of its own, a "
+             "folder - is never read whole, whatever ffmpeg made of it: nothing is told",
+             [scanning(every, listed(), file=x) for x in ("/nowhere/o.mkv", "file:" + original, tmp)], [(None, {})] * 3)
         bounds = dict(rec.CAPTION_SCAN["bounds"])
         hung = []
         try:
