@@ -2508,7 +2508,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "3e8b3afce1739a0534407f67f9c83649dc5295739bed1c295c3766288498b70b"
+PLAN_SHA256 = "654b9021cd05e443bf328fe9fa8259a2a8f9284e332eac3ef2586bfcbe9b4e23"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -3634,7 +3634,40 @@ def test_contents_end(t):
     movie = lambda *tables, more=b"": box(b"moov", box(b"mvhd", fill(100)) + b"".join(  # noqa: E731
         box(b"trak", box(b"mdia", box(b"minf", box(b"stbl", x)))) for x in tables) + more)
     head, media = box(b"ftyp", b"isom"), 3 * big
-    mp4 = head + movie(table(big, big), table(*[0] * 5, big)) + box(b"mdat", fill(media))
+    words = lambda *n: b"".join(x.to_bytes(4, "big") for x in n)  # noqa: E731
+
+    def track(sizes, *of, each=0, wide=False, more=b""):
+        """The tables of a track of samples of sizes, in chunks of so many samples, at such a place in the file, each of of."""
+        return table(*sizes, each=each) + box(b"stsc", words(0, len(of), *(x for n, (many, _) in enumerate(of, 1) for x in (n, many, 1)))) \
+            + box(b"co64" if wide else b"stco", words(0, len(of)) + b"".join(at.to_bytes(8 if wide else 4, "big") for _, at in of)) + more
+
+    def film(*tracks, data=media, brand=head, more=b""):
+        """An MP4 of data bytes of samples, its tracks each made of where those start."""
+        made = brand + movie(*(x(0) for x in tracks), more=more)
+        return brand + movie(*(x(len(made) + 8) for x in tracks), more=more) + box(b"mdat", fill(data))
+    picture = lambda s: track((big, big), (1, s), (1, s + big))  # noqa: E731
+    mp4 = film(picture, lambda s: track([0] * 5 + [big], (6, s + 2 * big)))
+    # files with zeros behind them: what may say that something lies there
+    behind_it = {"a chunk that starts in them": film(picture, lambda s: track((big,), (1, s + media))), "the last of three": film(picture, lambda s: track(
+                     (9, 9, big - 18), (1, s + 2 * big), (1, s + 2 * big + 9), (1, s + media + big))),
+                 "one that runs on into them": film(picture, lambda s: track((big,), (1, s + media - 1))), "one of them by 64 bits": film(picture, lambda s: track((big,), (1, s + media), wide=True)),
+                 "the first of two, the second not": film(picture, lambda s: track((9, big - 9), (1, s + media), (1, s + 2 * big))),
+                 "bytes named twice, more than there are": film(picture, picture), "no word of where": film(picture, lambda s: table(big)), "a table twice": film(picture, lambda s: track((big,), (1, s + media), more=box(b"stco", words(0, 1, s + 2 * big)))),
+                 "places of both widths": film(picture, lambda s: track((big,), (1, s + 2 * big), wide=True, more=box(b"stco", words(0, 1, s + media)))),
+                 "a run of more samples than anyone counts": film(picture, lambda s: track((big,), (0xffffffff, s + 2 * big))),
+                 "a table cut short": film(picture, lambda s: table(big) + box(b"stsc", words(0, 1, 1, 1, 1)) + box(b"stco", words(0, 1))),
+                 "samples in no chunk": film(picture, lambda s: track((big, 5), (1, s + 2 * big)), data=media + 5), "fewer samples than its chunks have": film(picture, lambda s: track((big,), (2, s + 2 * big))),
+                 "a chunk of no run": film(picture, lambda s: table(big) + box(b"stsc", words(0, 1, 2, 1, 1)) + box(b"stco", words(0, 2, s + media, s + 2 * big))),
+                 "a place beside its samples": film(picture, lambda s: track((big,), (1, s + 2 * big), more=box(b"saio", words(0, 1, 1)))),
+                 "sizes of 1": film(picture, lambda s: track((1,) * 9, (9, s + 2 * big), each=1), data=2 * big + 9),
+                 "one size for all, by QuickTime": film(picture, lambda s: track((34,) * 9, (9, s + 2 * big), each=34), data=2 * big + 306, brand=box(b"ftyp", b"qt  ")),
+                 "by a file without a brand": film(picture, lambda s: track((34,) * 9, (9, s + 2 * big), each=34), data=2 * big + 306, brand=b""),
+                 "fragments promised": film(picture, data=2 * big, more=box(b"mvex", words(0))), "a table of items": film(picture, data=2 * big, more=box(b"udta", box(b"meta", words(0) + box(b"iloc", words(0, 0))))),
+                 "a table of chunks beside the tracks": film(picture, data=2 * big, more=box(b"udta", box(b"stco", words(0, 0)))), "by 64 bits": film(picture, data=2 * big, more=box(b"udta", box(b"co64", words(0, 0)))),
+                 **{f"a box of {n}": film(picture, data=2 * big) + box(n.encode(), fill(small)) for n in ("moof", "sidx", "meta", "mfra", "uuid")}}
+    nothing_there = {"one size for all": film(picture, lambda s: track((34,) * 9, (4, s + 2 * big), (5, s + 2 * big + 136), each=34), data=2 * big + 306),
+                     "places of 64 bits": film(picture, lambda s: track((big,), (1, s + 2 * big), wide=True)), "QuickTime's own": film(picture, data=2 * big, brand=box(b"ftyp", b"qt  ")),
+                     "a cover and room beside it": film(picture, data=2 * big, more=box(b"udta", fill(big // 2))) + box(b"free", fill(small)) + box(b"wide"), "a track of nothing": film(picture, lambda s: track(()), data=2 * big)}
     large = head + movie(table(5)) + (1).to_bytes(4, "big") + b"mdat" + (16 + 5).to_bytes(8, "big") + b"z" * 5
     whole = len(mp4)
     mp4s = {"one movie": (mp4, whole), "one of samples of one size": (head + movie(table(*[0] * 3, each=big)) + box(b"mdat", fill(media)), "all"),
@@ -3650,6 +3683,9 @@ def test_contents_end(t):
             "a few, less than a box's head": (mp4 + b"\0" * 5, "all"), "as many as may be": (mp4 + bytes(rec.ZEROS_MAX), "all"), "one more": (mp4 + bytes(rec.ZEROS_MAX + 1), whole),
             "zeros and one other byte, the last": (mp4 + bytes(big) + b"\1", whole), "one in the middle": (mp4 + bytes(big) + b"\1" + bytes(big), whole),
             "zeros, and a film behind them": (mp4 + bytes(big) + mp4, whole), "behind 3 MiB of them": (mp4 + bytes(3 << 20) + mp4, whole), "zeros where data its tables name was": (mp4[:-media - 8] + box(b"mdat", fill(2 * big)) + bytes(big), whole - big),
+            **{f"zeros, and {n}": (x + bytes(big), len(x)) for n, x in behind_it.items()}, **{f"zeros, and nothing there: {n}": (x + bytes(big), "all") for n, x in nothing_there.items()},
+            **{f"no zeros, {n}": (x, "all") for n, x in behind_it.items()}, "a box whose type is no text": (mp4 + box(b"\0\1\2\3", fill(small)), whole),
+            "a long film's tables": (head + movie(table(*[3] * 300000)) + box(b"mdat", fill(900000)), "all"),
             "zeros behind data the tables name less of": (head + movie(table(big)) + box(b"mdat", fill(media)) + bytes(big), None),
             "words after it": (mp4 + b"more of it, no box", whole), "a last box without a length": (mp4 + box(b"mdat", b"1", 0), whole),
             "one cut short": (mp4[:-1], len(mp4) - media - 8), "no movie": (head, None), "nothing": (b"", None)}
@@ -3690,6 +3726,7 @@ def test_contents_end(t):
             "a second file joined to it": (mkv * 2, len(mkv)), "a second segment": (mkv + mkv[len(ebml):], len(mkv)), "an MP4 joined to it": (mkv + mp4, len(mkv)),
             "zeros behind it": (mkv + b"\0" * 9, len(mkv)), "zeros in it": (ebml + item("18538067", cluster(9) + b"\0" * 9), None),
             "a segment of no known length": (ebml + item("18538067", cluster(big), b"\x01" + b"\xff" * 7), None),
+            "a cluster of no known length, by one byte": (ebml + item("18538067", item("1f43b675", fill(127), b"\xff")), None),
             "a cluster of no known length": (ebml + item("18538067", item("1f43b675", fill(big), b"\x01" + b"\xff" * 7)), None),
             "one cut short": (mkv[:-1], None), "no segment": (ebml, None), "none": (b"RIFF" + fill(90), None), "nothing": (b"", None)}
     chunk = lambda kind, body: kind + len(body).to_bytes(4, "little") + body + b"\0" * (len(body) % 2)  # noqa: E731
@@ -3740,6 +3777,7 @@ def test_contents_end(t):
     for name, (got, want) in ends.items():
         t.eq(f"where what a scan reads of a file ends, {name}: its size where the file is one film alone, less where another follows, "
              "and not told where one could lie in a part no reader looks at", got, want)
+    t.eq("zeros are there to the last: of a file that ends before, none are", [rec.zeros(io.BytesIO(bytes(9)), 0, n) for n in (9, 10)], [True, False])
     t.eq("its bounds: 64 KiB of what no scan sees, 1 MiB of metadata, 16 MiB of zeros that are read", (rec.UNSEEN_MAX, rec.METADATA_MAX, rec.ZEROS_MAX), (65536, 1048576, 16777216))
     # on real files, by the scan itself
     with tempfile.TemporaryDirectory() as tmp:

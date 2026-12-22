@@ -362,12 +362,65 @@ def samples_in(f, at, end):
     return sum(sizes)
 
 
+def chunks_end(f, at, end, quick):
+    """Where the last byte ends that the tables of one MP4 track (its stbl, whose content is at to end) name, in bytes from the
+    file's start, 0 where they name none: each chunk from where stco or co64 says it starts, as long as the samples stsc puts into
+    it are by stsz. None where that can't be told: a table that is missing, there twice or cut short, samples left over or too few,
+    a table of what lies beside them (saio), or one size for all samples that may be no size: 1, or any in a file of QuickTime's
+    own brand (quick), which writes a channel's of some sounds."""
+    found = {}
+    for kind, start, head, length in boxes(f, at, end):
+        if kind in found or kind == b"saio":
+            return None
+        if kind in (b"stco", b"co64", b"stsc", b"stsz"):
+            f.seek(start + head)
+            found[kind] = f.read(length - head)
+    wide = 8 if b"co64" in found else 4
+    starts, runs, sizes = found.get(b"co64" if wide == 8 else b"stco", b""), found.get(b"stsc", b""), found.get(b"stsz", b"")
+    if len(found) != 3 or min(len(starts), len(runs)) < 8 or len(sizes) < 12:
+        return None
+    number = lambda raw, i, n=4: int.from_bytes(raw[i:i + n], "big")  # noqa: E731
+    chunks, each, count = number(starts, 4), number(sizes, 4), number(sizes, 8)
+    if len(starts) < 8 + wide * chunks or len(runs) < 8 + 12 * number(runs, 4) or not each and len(sizes) < 12 + 4 * count \
+            or each == 1 or each and quick:
+        return None
+    runs = [(number(runs, i), number(runs, i + 4)) for i in range(8, 8 + 12 * number(runs, 4), 12)]
+    out = chunk = sample = 0
+    for n, (first, many) in enumerate(runs):
+        if first != chunk + 1:
+            return None
+        for chunk in range(first, runs[n + 1][0] if n + 1 < len(runs) else chunks + 1):  # noqa: B020
+            if chunk > chunks or sample + many > count:
+                return None
+            length = each * many if each else sum(number(sizes, 12 + 4 * i) for i in range(sample, sample + many))
+            out, sample = max(out, number(starts, 8 + wide * (chunk - 1), wide) + length), sample + many
+    return out if chunk == chunks and sample == count else None
+
+
+def zeros_are_nothing(f, end, moov, tables, kinds):
+    """Whether nothing in an MP4 says that a part of it lies behind end, where its last box ends: its boxes (kinds) are those of
+    a plain movie, the movie's own (moov) has no table of fragments, items or chunks beside its tracks' tables (tables), and every
+    chunk of those ends before (chunks_end). A sum alone would let the samples of a sound lie there, and its own bytes, which
+    no table names then, stand in for them."""
+    if not kinds <= {b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide"}:
+        return False
+    at, beside = moov[0], b""
+    for start, to in [*sorted(tables), (moov[1], moov[1])]:
+        f.seek(at)
+        beside, at = beside + f.read(max(0, start - at)) + b"\n", to
+    brand = next(((start, n) for kind, start, _, n in boxes(f, 0, end) if kind == b"ftyp"), None)
+    f.seek(brand[0] if brand else 0)
+    quick = not brand or b"qt  " in f.read(min(brand[1], METADATA_MAX))
+    ends = [chunks_end(f, *of, quick) for of in tables]
+    return not any(x in beside for x in (b"iloc", b"mvex", b"stco", b"co64")) and all(x is not None and x <= end for x in ends)
+
+
 def movie_end(f, size):
     """contents_end of an MP4. A second ftyp or moov starts another movie, which no reader of the first sees. What its
     tables of samples don't name of its data (mdat), and every other box, is not seen: a film in a free box, in data of
     its own, or in fragments, whose samples are in no table. Of the movie's own box what is no table is metadata. Zeros
     behind its last box, up to ZEROS_MAX, are nothing, and the file ends behind them - but where its tables name more than its
-    data holds: the zeros stand for what is missing then."""
+    data holds, or a place in them (zeros_are_nothing): the zeros stand for what is missing then."""
     end, coded, unseen, metadata, movies, kinds = 0, 0, 0, 0, [], set()
     for kind, at, head, length in boxes(f, 0, size):
         if kind in (b"ftyp", b"moov") and kind in kinds:
@@ -383,11 +436,13 @@ def movie_end(f, size):
             unseen += length
     if not movies:
         return None
+    moov = movies[0]
     for name in (b"trak", b"mdia", b"minf", b"stbl"):
         movies = [(at + head, at + length) for of in movies for kind, at, head, length in boxes(f, *of) if kind == name]
     metadata -= sum(to - at for at, to in movies)
     named = sum(samples_in(f, at + head, at + length) for of in movies for kind, at, head, length in boxes(f, *of) if kind == b"stsz")
-    if size - end <= ZEROS_MAX and named <= coded and zeros(f, end, size):
+    if end < size <= end + ZEROS_MAX and named <= coded and metadata <= METADATA_MAX \
+            and zeros_are_nothing(f, end, moov, movies, kinds) and zeros(f, end, size):
         end = size
     return end if unseen + max(0, coded - named) <= UNSEEN_MAX and metadata <= METADATA_MAX else None
 
@@ -1955,7 +2010,7 @@ CAPTION_PLAN_JSON = r'''{
     "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
     "words": {
       "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures of its codec's kind (codecs), across the packets' borders too. A signature is bytes in hex, two digits a byte, and .. is one byte of any value. t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as AV1 carries it, and beside it the two other kinds of line 21 data GA94 carries, additional EIA-608 data (type 4) and luma PAM data (type 5); sei, the same as H.264 and HEVC carry it, prefix or suffix, and DirecTV's message (country b5, provider 002f, type 3) behind its SEI payload type 04 and its size of one byte: the message's four bytes alone would be met by chance in every few GB, the five fixed ones in about one file in eleven of 100 GB, which is kept then without need; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it -, and the forms it does not: the two ReplayTV recorders write (bb 02, 99 02), GA94 of types 4 and 5, and what other readers of captions know, Divicom's (02 09), DirecTV's (06 02) and a GXF file's line 21 packets (73 52 21 06). A picture of a codec that is not in codecs is not scanned, and is not known. The same packets, of every codec, are searched for HDR10+ (hdr10plus): SMPTE ST 2094-40 in an ITU-T T.35 message, country b5, provider 003c, code 0001, application 04. A scan of form 1 did not look for it, nor hash the file; one of form 2 said where what it read ends (endsAt) without a look at what lies among a Matroska file's attachments and cues",
-      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, whose samples its tables name, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told. The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
+      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, whose samples its tables name, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds and nothing in it says that a part of it lies there; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told. The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
       "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its sha256 is the record's where that gives one (file.fixity.sha256), its endsAt is its sizeBytes, its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets is at least the number of pictures the container says it holds (the most any count of the stored probe's picture says, nb_frames or a tag that starts NUMBER_OF_FRAMES, each in digits alone; none given holds nothing, one that can't be read tells no none), packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's, the end within a frame step where the picture's own tag gave the plan's (soundTail)",
       "notSeen": "a scan that tells none tells it of these signatures and of nothing else. Closed captions it does not see, and no decoded window does either unless its decoder exports them: a T.35 message of another country, provider or identifier than those above, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type (a user data unregistered one, type 5, among them); user data of an MPEG-1 or MPEG-2 picture that begins otherwise; captions in the picture itself, line 21 in its first lines or text burnt in; data a container keeps beside a packet and not in it (a Matroska block's additions); a part of the file its demuxer does not hand on (samples of a second description), but for what endsAt says; and anything in a stream that is encrypted. Streams of captions of their own, and heights that keep line 21, are the closed lists' to say. Nor does hdr10plus see what a container keeps beside a packet, or another maker's metadata of a scene's light",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"

@@ -978,8 +978,10 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     the 64 KiB, and more than 1 MiB of cues can't be told;
   - *room kept for an index*, a void before the first cluster, is nothing where every byte of it was read and is zero, up to
     16 MiB in all. Such a file was kept for ever;
-  - *zeros behind an MP4's last box*, the same, up to 16 MiB, where its tables name no more data than the file has. A file
-    cut short and filled up with zeros stays.
+  - *zeros behind an MP4's last box*, the same, up to 16 MiB, where nothing in the file says that a part of it lies there: its
+    tables name no more data than it has and no place behind that box (`chunks_end`), and it has no fragments, no items and
+    no box but those of a plain movie (`zeros_are_nothing`). A file cut short and filled up with zeros stays, and so does one
+    with one size for all samples of a sound in a QuickTime file, which may be no size.
 
   **In what is compared** (`compared`):
   - *several originals*: a sound and a subtitle say which of them they are of (`sourceIds` of an audio rendition and of a
