@@ -905,7 +905,7 @@ def test_records(t):
          "disposition": {}}]}, captions={0: {"windows": [{"at": 0, "start": 0.0, "end": 1.0, "frames": 24, "captions": False,
                                                         "whole": True, "packets": 24, "leading": 0}],
                                            "span": {"start": 0.0, "end": 1.0}, "gop": 0.0}},
-        signature={0: clean_scan(1.0, "hevc", packets=24)})
+        signature={0: clean_scan(1.0, "hevc", packets=24)}, file=ORIGINAL)
     renditions = {"video": [{"height": 1080}],
                   "audio": [rec.audio_rendition({"language": "ger", "title": x["title"], "channels": 2}, i)
                             for i, x in enumerate(s for s in negated["streams"] if s["type"] == "audio")]}
