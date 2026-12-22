@@ -1194,14 +1194,17 @@ WHOLE = "sha256:" + "5c" * 32  # what every byte of ORIGINAL makes
 WINDOWS_OF = {"captionSizeBytes": READ_OF["sizeBytes"], "captionQh1": READ_OF["qh1"]}  # what a record's windows name
 
 
+NO_WORD = {"primaries": None, "transfer": None, "matrix": None, "sideData": []}  # a first frame that names no colours
+
+
 def clean_scan(end, codec="h264", start=0.0, **more):
     """A scan of every packet of a picture of codec from start to end (seconds) at 25 frames a second, complete, that
     found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise; an
-    endsAt or chapters of None is left out."""
+    endsAt, chapters or firstFrame of None is left out. Its first frame says nothing of its light, by default."""
     scan = dict({"form": 4, "codec": codec, "complete": True, "packets": round((end - start) * 25),
                  "span": {"start": start, "end": end}, "captions": False, "hdr10plus": False, **READ_OF, "sha256": WHOLE,
-                 "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"]), "chapters": 0}, **more)
-    return {k: v for k, v in scan.items() if k not in ("endsAt", "chapters") or v is not None}
+                 "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"]), "chapters": 0, "firstFrame": NO_WORD}, **more)
+    return {k: v for k, v in scan.items() if k not in ("endsAt", "chapters", "firstFrame") or v is not None}
 
 
 def proven(file=None, packets=25000, more=(), **verified):
@@ -1267,7 +1270,9 @@ def whole_title(rec, of_probe=None, of_manifest=None):
                                   taken_at="2026-12-23T08:00:00Z", taken_by="tests", library_path="original.mkv",
                                   qh1=ORIGINAL["fixity"]["qh1"], probe=copy.deepcopy(probe), probe_version=FFPROBE_71,
                                   captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
-                                  signature={film["index"]: clean_scan(1000.0, film["codec_name"], chapters=len(probe["chapters"]))})
+                                  signature={film["index"]: clean_scan(1000.0, film["codec_name"], chapters=len(probe["chapters"]), firstFrame={
+                                      "primaries": film.get("color_primaries"), "transfer": film.get("color_transfer"), "matrix": film.get("color_space"),
+                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]})})
     package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
     return source, probe, package
 
@@ -1579,7 +1584,8 @@ def test_captions_and_fields(t):
                   **{n: ([0], {"codec": "h264", "complete": True, "captions": False, "packets": e * 25,
                                "span": {"start": 0.0, "end": float(e)}, "hdr10plus": False,
                                "sizeBytes": os.path.getsize(clips[n]), "qh1": rec.qh1(clips[n]),
-                               "sha256": "sha256:" + digest(clips[n]), "endsAt": os.path.getsize(clips[n]), "chapters": 0})
+                               "sha256": "sha256:" + digest(clips[n]), "endsAt": os.path.getsize(clips[n]), "chapters": 0,
+                               "firstFrame": dict(NO_WORD, sideData=["H.26[45] User Data Unregistered SEI message"])})
                      for n, e in (("PLAIN", 2), ("LONG", 120), ("SHORT60", 60))}})
             # captions no window sees: past the last one, and between two
             gone_blind = {}
@@ -1822,6 +1828,18 @@ def test_captions_and_fields(t):
              "nothing tells nothing; a signature found is found whatever came after",
              said, [(clean_scan(200.5, start=0.5, **of_original), {2: False}), (short_of, {}), (short_of, {}), (None, {}),
                     (dict(short_of, captions=True), {2: True}), (short_of, {}), (short_of, {}), (short_of, {})])
+        # the first frame: of the first packets, of more of them where those give none, and none where they give none either
+        coloured = json.dumps({"frames": [{"color_primaries": "bt2020", "color_transfer": "smpte2084", "color_space": "bt2020nc", "side_data_list": [{"side_data_type": x} for x in "abab"]}, {"color_transfer": "bt709"}]})
+        none, framed = json.dumps({"frames": []}), []
+        for answers, more in (({"%+#48": coloured}, None), ({"%+#48": none, "%+#480": coloured}, None), ({"%+#48": none, "%+#480": none}, None), ({"%+#48": "not json", "%+#480": none}, None),
+                              ({}, f"print({coloured!r})\nsys.exit(1)\n")):
+            answering(answers, more)
+            scan = scanning(every, listed())[0]
+            framed.append((scan["complete"], scan.get("firstFrame"), list(dict.fromkeys(open(log).read().split()))))  # it scans twice
+        answering({})
+        light = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", "sideData": ["a", "b"]}
+        t.eq("a complete scan says what the first frame says of its light, read from the first packets, or from more where those give no frame; it doesn't say it where none is decoded",
+             framed, [(True, light, ["%+#48"]), *[(True, x, ["%+#48", "%+#480"]) for x in (light, None, None, None)]])
         plus = b"\xb5\x00\x3c\x00\x01\x04"
         t.eq("a complete scan says whether a packet carries the signature of HDR10+, which is no caption",
              [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[0].get("hdr10plus") for x in (plus, plus[:-1], b"")],
@@ -2524,7 +2542,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "bafd6b15c6dfe04b26e6cea0ac7322193536d99214ba5baedb9b8698276333af"
+PLAN_SHA256 = "4250f7762b8040f6adf96d042adcabcf988a8d4a7235021e378eaf61c71742de"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2842,7 +2860,9 @@ def test_unclear_read(t):
                "that never looked for HDR10+": {k: v for k, v in clean.items() if k != "hdr10plus"},
                "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
                "that doesn't say where it ends": clean_scan(1000.0, endsAt=None), "that ends before its file": dict(clean, endsAt=clean["sizeBytes"] - 1),
-               "that says its chapters as a text": dict(clean, chapters="0"), "that says none of them": dict(clean, chapters=None),
+               "whose first frame is a text": dict(clean, firstFrame="bt709"), "whose first frame is none": dict(clean, firstFrame=None), "is of three words": dict(clean, firstFrame={k: None for k in ("primaries", "transfer", "matrix")}),
+               "says more": dict(clean, firstFrame=dict(NO_WORD, range="tv")), "names its transfer by a number": dict(clean, firstFrame=dict(NO_WORD, transfer=16)), "its side data as a text": dict(clean, firstFrame=dict(NO_WORD, sideData="Stereo 3D")),
+               "an entry of it by a number": dict(clean, firstFrame=dict(NO_WORD, sideData=[1])), "that says its chapters as a text": dict(clean, chapters="0"), "that says none of them": dict(clean, chapters=None),
                "that ends past it": dict(clean, endsAt=clean["sizeBytes"] + 1), "that says it as a text": dict(clean, endsAt=str(clean["sizeBytes"])),
                "that is null": None}
     keeps = lambda m, r, *reads: "closedCaptions" in m.deletion_gate(
@@ -3695,6 +3715,44 @@ def test_told_of_the_original(t):
     t.eq("a picture that names no transfer is SDR only where neither its primaries nor its matrix are another range's: videoRange", {n: lost(film(**ten, **x) if n != "unknown" else film(**dict(ten, **x)), main10) for n, x in {**wide, **narrow}.items()},
          {**dict.fromkeys(wide, ["videoRange"]), **dict.fromkeys(narrow, [])})
 
+    # what the first frame says beside the probe: the wider of the two, and what neither names is not known
+    def framed(of_probe, of_manifest=None, **says):
+        """What is lost of an original whose first frame says otherwise than its probe (says; none: its scan doesn't say it)."""
+        def of_source(s, _):
+            scan = picture(s)["captionScan"]
+            scan.pop("firstFrame") if says == {"none": True} else scan.update(firstFrame=dict(NO_WORD, **says))
+        return lost(of_probe, of_manifest, of_source)
+    in_pq, sdr = dict(transfer="smpte2084", primaries="bt2020", matrix="bt2020nc"), dict(color_transfer="bt709", color_primaries="bt709", color_space="bt709")
+    kept, hlg, silent = says(hdr10Metadata=True), top(videoRange="HLG"), dict(color_transfer=None)
+    lit = ["Mastering display metadata", "Content light level metadata"]
+    frames = {
+        "PQ in the frame, BT.709 in the container, packaged as SDR": (framed(film(**sdr), None, **in_pq, sideData=lit), ["hdr10Metadata", "videoRange"]),
+        "the same, packaged as PQ with its metadata": (framed(film(**sdr), kept, **in_pq, sideData=lit), []), "as PQ without a word of it": (framed(film(**sdr), says(), **in_pq, sideData=lit), ["hdr10Metadata"]),
+        "HLG in the frame, BT.709 in the container, packaged as SDR": (framed(film(**sdr), None, transfer="arib-std-b67"), ["videoRange"]), "packaged as HLG": (framed(film(**sdr), hlg, transfer="arib-std-b67"), []),
+        "PQ in the container, BT.709 in the frame, packaged as SDR": (framed(film(**pq), None, transfer="bt709"), ["hdr10Metadata", "videoRange"]), "packaged as PQ": (framed(film(**pq), kept, transfer="bt709"), []),
+        "PQ in one, HLG in the other": (framed(film(**pq), kept, transfer="arib-std-b67"), ["videoRange"]), "the other way": (framed(film(color_transfer="arib-std-b67"), hlg, transfer="smpte2084"), ["videoRange"]),
+        "a transfer in the frame no one knows": (framed(film(**sdr), None, transfer="gamma31"), ["videoRange"]), "beside PQ in the container": (framed(film(**pq), kept, transfer="gamma31"), ["videoRange"]),
+        "light in the frame alone, no transfer named": (framed(film(**silent), None, sideData=lit[1:]), ["hdr10Metadata", "videoRange"]), "light in the frame alone, BT.709 named": (framed(film(**sdr), None, transfer="bt709", sideData=lit[:1]), ["hdr10Metadata"]),
+        "light in the probe alone, no transfer named": (framed(film(**silent, side_data_list=light), None), ["hdr10Metadata", "videoRange"]),
+        "a wide gamut in the frame, no transfer named": (framed(film(**silent), None, primaries="bt2020"), ["videoRange"]), "a wide matrix": (framed(film(**silent), None, matrix="bt2020nc"), ["videoRange"]),
+        "a wide gamut in the frame, BT.709 in the container": (framed(film(**sdr), None, primaries="bt2020"), ["videoRange"]),
+        "a wide matrix in the container, PQ in the frame": (framed(film(**silent, color_space="bt2020nc"), kept, **in_pq), []), "packaged as SDR": (framed(film(**silent, color_space="bt2020nc"), None, **in_pq), ["hdr10Metadata", "videoRange"]),
+        "ten bits and no word of either": (framed(film(**ten), main10), []), "ten bits, PQ in the frame": (framed(film(**ten), main10, transfer="smpte2084"), ["hdr10Metadata", "videoRange"]),
+        "no word in the container, BT.709 in the frame": (framed(film(**silent), None, transfer="bt709"), []), "BT.709 in both": (framed(film(**sdr), None, transfer="bt709", primaries="bt709", matrix="bt709"), []),
+        "SDR of ten bits in a wide gamut, named in both": (framed(film(**dict(ten, color_transfer="bt2020-10", color_primaries="bt2020", color_space="bt2020nc")), main10, transfer="bt2020-10", primaries="bt2020", matrix="bt2020nc"), []),
+        "its scan doesn't say it": (framed(film(**sdr), None, none=True), ["videoRange"]),
+        "Dolby Vision in the frame, no transfer named": (framed(film(**silent), None, sideData=["Dolby Vision Metadata"]), ["dolbyVision", "videoRange"]),
+        **{f"{x} in the frame": (framed(None, None, transfer="bt709", sideData=[x]), [k]) for x, k in (("Dolby Vision RPU Data", "dolbyVision"), ("Dolby Vision Metadata", "dolbyVision"), ("Stereo 3D", "stereo3d"), ("HDR Dynamic Metadata SMPTE2094-40 (HDR10+)", "hdr10Plus"),
+                                                                                  ("HDR Dynamic Metadata CUVA 005.1 2021 (Vivid)", "pictureMetadata"), ("Ambient viewing environment", "pictureMetadata"), ("A new thing", "pictureMetadata"), ("", "pictureMetadata"))},
+        **{f"{x} in the frame, which every film may have": (framed(None, None, sideData=[x]), []) for x in ("H.26[45] User Data Unregistered SEI message", "3x3 displaymatrix", "AVPanScan", "GOP timecode", "SMPTE 12-1 timecode", "Film grain parameters")}}
+    t.eq("the first frame is asked beside the probe: where they differ the wider range counts, what one of them can't name keeps the original, and light, Dolby Vision, two views and "
+         "what no one knows of the frame are lost by their names", {n: got for n, (got, _) in frames.items()}, {n: want for n, (_, want) in frames.items()})
+    source, probe, package = whole_title(rec, film(**sdr))
+    second = [{"windows": picture(source)["captionWindows"], "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": clean_scan(1000.0, firstFrame=dict(NO_WORD, **in_pq))}]
+    t.eq("a deletion's own scan tells it as the record's does", [gate_of(m, source, probe, package, reads=second) for m in readers], [["hdr10Metadata", "videoRange"]] * len(readers))
+    t.eq("why says which: a frame no scan read is not one that says nothing", ["first frame" in rec.version_gate(version_of((s, probe)), [s], package, None, [package], [probe], [[]])["videoRange"] for s in (
+        changed(source, lambda x: picture(x)["captionScan"].pop("firstFrame")),)], [True])
+
     # Dolby Vision and two views, by every word for them
     views = {"a transport stream's tag": (film(codec_tag_string="DOVI"), "dolbyVision"), "a tag with a blank": (film(codec_tag_string="dvh1 "), "dolbyVision"), "VVC's": (film(codec_tag_string="dvc1"), "dolbyVision"),
              "side data of another name": (side("Dolby Vision RPU Data"), "dolbyVision"),
@@ -3998,6 +4056,24 @@ def test_contents_end(t):
              "error: such a scan tells none only of a file that is one film alone",
              ({n: x[1] for n, x in told.items()}, [n for n, x in told.items() if x[0] and x[2] and not x[1]]),
              ({n: n.startswith("alone") for n in joined}, [n for n in joined if not n.startswith("alone")]))
+        # PQ in the stream and in the container, and the same with another word in the container (its transfer, matrix and primaries)
+        hdr = ff("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=4", "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-pix_fmt", "yuv420p", "-c:v", "libx264",
+                 "-preset", "ultrafast", "-x264-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", at("pq.mkv"))
+        body = open(at("pq.mkv"), "rb").read() if hdr else b""
+        words_of = [bytes.fromhex(x) for x in ("55ba8110", "55b18109", "55bb8109")]
+        other_words = body
+        for x in words_of:
+            other_words = other_words.replace(x, x[:3] + b"\1", 1)
+        with open(at("untold.mkv"), "wb") as f:
+            f.write(other_words)
+        seen = {}
+        for n in ("pq.mkv", "untold.mkv", "testsrc2.mkv", "testsrc2.mp4", "testsrc2.ts"):
+            probe = rec.ffprobe(at(n))
+            seen[n] = [rec.film_of(probe).get("color_transfer"), rec.caption_scan(at(n), probe)[rec.film_of(probe)["index"]].get("firstFrame")]
+        noted_by = {"sideData": ["H.26[45] User Data Unregistered SEI message"]}
+        light = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", **noted_by}
+        t.eq("a scan says what the first frame says of its light, whatever its container says",
+             (hdr, [body[:4096].count(x) for x in words_of], seen), (True, [1, 1, 1], {"pq.mkv": ["smpte2084", light], "untold.mkv": ["bt709", light], **{n: [None, dict(NO_WORD, **noted_by)] for n in ("testsrc2.mkv", "testsrc2.mp4", "testsrc2.ts")}}))
         # the room ffmpeg keeps for an index, zeros behind an MP4, and an attached font the probe lists beside one it can't
         made = ff("-i", at("testsrc2.mkv"), "-c", "copy", "-reserve_index_space", "1000000", at("room.mkv")), \
             ff("-i", at("testsrc2.mkv"), "-c", "copy", "-attach", at("testsrc2.ts"), "-metadata:s:t", "mimetype=font/ttf", "-metadata:s:t", "filename=a.ttf", at("font.mkv"))
@@ -4628,7 +4704,7 @@ def test_ordinary_files(t):
         asked = rec.bounded_probe
 
         def counted(args, opened):
-            if "-show_frames" in args and "-read_intervals" in args:
+            if rec.FRAME_ENTRIES in args and "-read_intervals" in args:  # a window's, not the scan's look at the first frame
                 reads.append(args[args.index("-read_intervals") + 1])
             return asked(args, opened)
 

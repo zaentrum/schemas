@@ -198,7 +198,8 @@ def packet_scan(duration_s, codec, file, chapters=0):
     return {"form": 4, "codec": codec, "complete": True, "packets": int(duration_s * 24),
             "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
             "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file),
-            "endsAt": file["sizeBytes"], "chapters": chapters}
+            "endsAt": file["sizeBytes"], "chapters": chapters,
+            "firstFrame": {"primaries": None, "transfer": None, "matrix": None, "sideData": []}}
 
 
 def frames_scan(duration_s, file):
