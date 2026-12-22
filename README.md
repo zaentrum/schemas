@@ -500,9 +500,11 @@ The gate reads no file, and what it went by may be hours old. Whoever deletes an
   thumbnails and each trailer's manifest; and what each rendition's folder (`dir`, a subtitle's `hls`) is made of. No
   two of them are one folder or one file. A subtitle's file alone may be empty, as one of a stream without a cue is;
 - each rendition's `playlist.m3u8` is that of a whole one (`playlist_lacks`): it begins with `#EXTM3U` and ends with
-  `#EXT-X-ENDLIST`, has one duration for each segment, names none twice and none as missing, and every file it names,
-  an init or a key too, lies in its own folder, is listed and is not empty. Of a picture and of a sound it has as many
-  segments as the record says, and an init, and each of those is boxes of an MP4 from its first byte to its last.
+  `#EXT-X-ENDLIST`, has a duration above 0 before each segment, names none twice, and every file it names, an init
+  too, lies in its own folder, is listed and is not empty. Of a picture and of a sound it has as many segments as the
+  record says, and an init before the first, and each of those is boxes of an MP4 from its first byte to its last. A
+  line that is none of these, no comment and none of `PLAYLIST_LINE` keeps the original: a range of bytes, a segment
+  missing or skipped, a key, a list of key frames or of renditions. The packager's muxer writes none of them.
   Whatever else lies in the folder stands for none of them;
 - nothing in the folder is a symbolic link, and neither is the folder (`links_in`): what one leads to is read
   and hashed as any file, and may be the original that goes. Links above the folder are the library's own
@@ -988,8 +990,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     16 MiB in all. Such a file was kept for ever;
   - *zeros behind an MP4's last box*, the same, up to 16 MiB, where nothing in the file says that a part of it lies there: its
     tables name no more data than it has and no place behind that box (`chunks_end`), and it has no fragments, no items and
-    no box but those of a plain movie (`zeros_are_nothing`). A file cut short and filled up with zeros stays, and so does one
-    with one size for all samples of a sound in a QuickTime file, which may be no size.
+    no box but those of a plain movie (`zeros_are_nothing`). A file cut short and filled up with zeros stays. So does one with
+    an uncompressed sound, or any track not known to lie in packets (`PACKET_SOUNDS` and its neighbours): its table of sizes
+    may give one channel's, and readers go by the sound's description. And so does one size for all samples in a QuickTime file.
 
   **In what is compared** (`compared`):
   - *several originals*: a sound and a subtitle say which of them they are of (`sourceIds` of an audio rendition and of a

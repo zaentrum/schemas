@@ -3649,16 +3649,21 @@ def test_contents_end(t):
     head, media = box(b"ftyp", b"isom"), 3 * big
     words = lambda *n: b"".join(x.to_bytes(4, "big") for x in n)  # noqa: E731
 
-    def track(sizes, *of, each=0, wide=False, more=b""):
+    def about(*codes, times=((1, 1024),), said=None):
+        """What a track is, its codes, and how long its samples last, so many of so many ticks each of times."""
+        return box(b"stsd", words(0, len(codes) if said is None else said) + b"".join(box(x, fill(70)) for x in codes)) + box(b"stts", words(0, len(times), *(x for of in times for x in of)))
+
+    def track(sizes, *of, each=0, wide=False, more=b"", what=about(b"mp4a")):
         """The tables of a track of samples of sizes, in chunks of so many samples, at such a place in the file, each of of."""
-        return table(*sizes, each=each) + box(b"stsc", words(0, len(of), *(x for n, (many, _) in enumerate(of, 1) for x in (n, many, 1)))) \
+        return what + table(*sizes, each=each) + box(b"stsc", words(0, len(of), *(x for n, (many, _) in enumerate(of, 1) for x in (n, many, 1)))) \
             + box(b"co64" if wide else b"stco", words(0, len(of)) + b"".join(at.to_bytes(8 if wide else 4, "big") for _, at in of)) + more
 
     def film(*tracks, data=media, brand=head, more=b""):
         """An MP4 of data bytes of samples, its tracks each made of where those start."""
         made = brand + movie(*(x(0) for x in tracks), more=more)
         return brand + movie(*(x(len(made) + 8) for x in tracks), more=more) + box(b"mdat", fill(data))
-    picture = lambda s: track((big, big), (1, s), (1, s + big))  # noqa: E731
+    picture = lambda s: track((big, big), (1, s), (1, s + big), what=about(b"avc1", times=((2, 1),)))  # noqa: E731
+    sound = lambda *codes, **kw: film(picture, lambda s: track((big,), (1, s + 2 * big), what=about(*codes, **kw)))  # noqa: E731
     mp4 = film(picture, lambda s: track([0] * 5 + [big], (6, s + 2 * big)))
     # files with zeros behind them: what may say that something lies there
     behind_it = {"a chunk that starts in them": film(picture, lambda s: track((big,), (1, s + media))), "the last of three": film(picture, lambda s: track(
@@ -3668,9 +3673,13 @@ def test_contents_end(t):
                  "bytes named twice, more than there are": film(picture, picture), "no word of where": film(picture, lambda s: table(big)), "a table twice": film(picture, lambda s: track((big,), (1, s + media), more=box(b"stco", words(0, 1, s + 2 * big)))),
                  "places of both widths": film(picture, lambda s: track((big,), (1, s + 2 * big), wide=True, more=box(b"stco", words(0, 1, s + media)))),
                  "a run of more samples than anyone counts": film(picture, lambda s: track((big,), (0xffffffff, s + 2 * big))),
-                 "a table cut short": film(picture, lambda s: table(big) + box(b"stsc", words(0, 1, 1, 1, 1)) + box(b"stco", words(0, 1))),
+                 "a table cut short": film(picture, lambda s: about(b"mp4a") + table(big) + box(b"stsc", words(0, 1, 1, 1, 1)) + box(b"stco", words(0, 1))),
                  "samples in no chunk": film(picture, lambda s: track((big, 5), (1, s + 2 * big)), data=media + 5), "fewer samples than its chunks have": film(picture, lambda s: track((big,), (2, s + 2 * big))),
-                 "a chunk of no run": film(picture, lambda s: table(big) + box(b"stsc", words(0, 1, 2, 1, 1)) + box(b"stco", words(0, 2, s + media, s + 2 * big))),
+                 "a chunk of no run": film(picture, lambda s: about(b"mp4a") + table(big) + box(b"stsc", words(0, 1, 2, 1, 1)) + box(b"stco", words(0, 2, s + media, s + 2 * big))),
+                 "a sound that is no packets": sound(b"sowt"), "one of a type no one knows": sound(b"xxxx"), "one that is packets, and then is not": sound(b"mp4a", b"twos"),
+                 "one that says not what it is": sound(), "one of more kinds than it lists": sound(b"mp4a", said=2), "of fewer": sound(b"mp4a", b"ac-3", said=1),
+                 "no word of what it is": film(picture, lambda s: track((big,), (1, s + 2 * big), what=about(b"mp4a")[94:])), "nor of its time": film(picture, lambda s: track((big,), (1, s + 2 * big), what=about(b"mp4a")[:-24])),
+                 "a sound a tick a sample": sound(b"mp4a", times=((1, 1),)), "in two runs": sound(b"alac", times=((9, 1), (9, 1))), "times cut short": film(picture, lambda s: track((big,), (1, s + 2 * big), what=about(b"mp4a")[:-24] + box(b"stts", words(0, 1, 1)))),
                  "a place beside its samples": film(picture, lambda s: track((big,), (1, s + 2 * big), more=box(b"saio", words(0, 1, 1)))),
                  "sizes of 1": film(picture, lambda s: track((1,) * 9, (9, s + 2 * big), each=1), data=2 * big + 9),
                  "one size for all, by QuickTime": film(picture, lambda s: track((34,) * 9, (9, s + 2 * big), each=34), data=2 * big + 306, brand=box(b"ftyp", b"qt  ")),
@@ -3679,7 +3688,9 @@ def test_contents_end(t):
                  "a table of chunks beside the tracks": film(picture, data=2 * big, more=box(b"udta", box(b"stco", words(0, 0)))), "by 64 bits": film(picture, data=2 * big, more=box(b"udta", box(b"co64", words(0, 0)))),
                  **{f"a box of {n}": film(picture, data=2 * big) + box(n.encode(), fill(small)) for n in ("moof", "sidx", "meta", "mfra", "uuid")}}
     nothing_there = {"one size for all": film(picture, lambda s: track((34,) * 9, (4, s + 2 * big), (5, s + 2 * big + 136), each=34), data=2 * big + 306),
-                     "places of 64 bits": film(picture, lambda s: track((big,), (1, s + 2 * big), wide=True)), "QuickTime's own": film(picture, data=2 * big, brand=box(b"ftyp", b"qt  ")),
+                     **{f"a track of {x}": sound(x.encode()) for x in ("avc1 avc3 hvc1 hev1 dvh1 dvhe dva1 dvav dav1 av01 vp09 mp4v mp4a ac-3 ec-3 ac-4 alac fLaC Opus "
+                                                                       "dtsc dtsh dtsl dtse mlpa tx3g text").split()}, "a sound of two kinds of packets": sound(b"mp4a", b"ac-3"),
+                     "a sound some samples of which last a tick": sound(b"mp4a", times=((9, 1), (1, 1024))), "places of 64 bits": film(picture, lambda s: track((big,), (1, s + 2 * big), wide=True)), "QuickTime's own": film(picture, data=2 * big, brand=box(b"ftyp", b"qt  ")),
                      "a cover and room beside it": film(picture, data=2 * big, more=box(b"udta", fill(big // 2))) + box(b"free", fill(small)) + box(b"wide"), "a track of nothing": film(picture, lambda s: track(()), data=2 * big)}
     large = head + movie(table(5)) + (1).to_bytes(4, "big") + b"mdat" + (16 + 5).to_bytes(8, "big") + b"z" * 5
     whole = len(mp4)
@@ -4180,13 +4191,24 @@ def test_whole_and_parts(t):
                  "the init for a segment": said_so(b"init.mp4"), "a segment of a byte": {**named[1], "hls/v0/seg-00002.m4s": b"\n"}, "one cut short": {**named[1], "hls/v0/seg-00002.m4s": a_part[:-1]}, "one whose second fragment is": {**named[1], "hls/v0/seg-00002.m4s": a_part + a_part[:-1]},
                  "one without samples": {**named[1], "hls/v0/seg-00002.m4s": mp4_box(b"moof", b"m") + mp4_box(b"mdat")}, "an init cut short": {**named[1], "hls/v0/init.mp4": named[1]["hls/v0/init.mp4"][:-1]},
                  "a subtitle's rendition without its segment": without("hls/s0/seg"), "without an end": {**named[1], "hls/s0/playlist.m3u8": playlist_of(1, "vtt", False)[:-15]},
-                 "a list of other letters": {**named[1], "hls/v0/playlist.m3u8": b"\xff" + whole_list}}
+                 "a list of other letters": {**named[1], "hls/v0/playlist.m3u8": b"\xff" + whole_list},
+                 "a part of a segment": said_so(b"#EXT-X-BYTERANGE:9@0\n" + two[15:], two[15:]), "a part of an init": said_so(b'"init.mp4",BYTERANGE="9@0"', b'"init.mp4"'), "one of key frames": said_so(b"#EXT-X-I-FRAMES-ONLY\n" + two, two),
+                 "one of renditions": said_so(b"#EXT-X-STREAM-INF:BANDWIDTH=1\n" + two, two), "segments skipped": said_so(b"#EXT-X-SKIP:SKIPPED-SEGMENTS=3\n" + two, two), "a key without a place": said_so(b"#EXT-X-KEY:METHOD=SAMPLE-AES\n" + two, two),
+                 "a key that is there": {**said_so(b'#EXT-X-KEY:METHOD=AES-128,URI="key"\n' + two, two), "hls/v0/key": b"k" * 16}, "a line no one knows": said_so(b"#EXT-X-OTHER\n" + two, two), "one that began before": said_so(b"#EXT-X-MEDIA-SEQUENCE:3\n" + two, two),
+                 "an init behind the first segment": {**named[1], "hls/v0/playlist.m3u8": whole_list.replace(b'#EXT-X-MAP:URI="init.mp4"\n', b"").replace(two, b'#EXT-X-MAP:URI="init.mp4"\n' + two)},
+                 "a duration of 0": said_so(b"#EXTINF:0.000,\nseg-00002", b"#EXTINF:6.000,\nseg-00002"), "one that is no number": said_so(b"#EXTINF:x,\nseg-00002", b"#EXTINF:6.000,\nseg-00002"),
+                 "one without an end": said_so(b"#EXTINF:inf,\nseg-00002", b"#EXTINF:6.000,\nseg-00002"), "another line at its end": said_so(b"# a word\n", b"#EXT-X-ENDLIST\n"),
+                 "both durations before both": {**named[1], "hls/v0/playlist.m3u8": whole_list.replace(b"seg-00001.m4s\n#EXTINF:6.000,\n", b"#EXTINF:6.000,\nseg-00001.m4s\n")}}
         t.eq("a rendition whose playlist is not whole, or names what is not there, in its own folder, listed and whole, keeps the original: whatever else lies there",
              {n: len(asked(files=x)) for n, x in lists.items()}, dict.fromkeys(lists, 1))
         ordinary = {"lines that end otherwise": {**named[1], "hls/v0/playlist.m3u8": whole_list.replace(b"\n", b"\r\n") + b"\r\n\r\n"}, "a stray file beside them": {**named[1], "hls/v0/notes.txt": b"n"},
                     "a break between two": said_so(b"#EXT-X-DISCONTINUITY\n" + two, two), "a second init for the second": {**said_so(b'#EXT-X-MAP:URI="init-2.mp4"\n' + two, two), "hls/v0/init-2.mp4": named[1]["hls/v0/init.mp4"]},
+                    "lines that say nothing of its files": said_so(b"#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-INDEPENDENT-SEGMENTS\n# a word\n#EXTINF:6.000,a title\nseg-00001", b"#EXTINF:6.000,\nseg-00001"),
                     "the pictures of a VobSub without a cue": {**named[1], "subs/1.sub": b"", "subs/1.idx": b""}}
         t.eq("and an ordinary one goes", {n: asked(files=x) for n, x in ordinary.items()}, dict.fromkeys(ordinary, []))
+
+        t.eq("nor does a number of segments that is no count, though it be equal",
+             {str(n): len(asked(of=of(lambda k, n=n: k["renditions"]["audioSurround"][0].update(segments=n)))) for n in (True, 1.0, 1)}, {"True": 1, "1.0": 1, "1": 0})
 
         # an original in its version's own folder: its checksums are of the record and the package
         own = {**named[1], "original.mkv": open(path, "rb").read()}

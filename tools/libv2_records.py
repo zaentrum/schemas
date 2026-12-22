@@ -318,6 +318,12 @@ def qh1_of(f):
 UNSEEN_MAX = 1 << 16
 METADATA_MAX = 1 << 20
 ZEROS_MAX = 1 << 24
+# What a track of an MP4 may be (the types in its stsd) for its table of sizes to say how long its samples are: pictures, sounds
+# and text that lie in it packet by packet. Of an uncompressed sound a reader takes the size from the sound's description, and
+# the table may say another, one channel's perhaps. A type that is not here is taken for such a one.
+PACKET_PICTURES = (b"avc1", b"avc3", b"hvc1", b"hev1", b"dvh1", b"dvhe", b"dva1", b"dvav", b"dav1", b"av01", b"vp09", b"mp4v")
+PACKET_SOUNDS = (b"mp4a", b"ac-3", b"ec-3", b"ac-4", b"alac", b"fLaC", b"Opus", b"dtsc", b"dtsh", b"dtsl", b"dtse", b"mlpa")
+PACKET_TEXTS = (b"tx3g", b"text")
 
 
 def zeros(f, at, end):
@@ -366,20 +372,30 @@ def chunks_end(f, at, end, quick):
     """Where the last byte ends that the tables of one MP4 track (its stbl, whose content is at to end) name, in bytes from the
     file's start, 0 where they name none: each chunk from where stco or co64 says it starts, as long as the samples stsc puts into
     it are by stsz. None where that can't be told: a table that is missing, there twice or cut short, samples left over or too few,
-    a table of what lies beside them (saio), or one size for all samples that may be no size: 1, or any in a file of QuickTime's
-    own brand (quick), which writes a channel's of some sounds."""
-    found = {}
+    a table of what lies beside them (saio), a track that is not known to be packets (stsd: PACKET_PICTURES, PACKET_SOUNDS,
+    PACKET_TEXTS), a sound each sample of which lasts one tick (stts), as an uncompressed one's do and which is read as one, or one
+    size for all samples that may be no size: 1, or any in a file of QuickTime's own brand (quick), which writes a channel's of
+    some sounds."""
+    found, codes = {}, []
     for kind, start, head, length in boxes(f, at, end):
         if kind in found or kind == b"saio":
             return None
-        if kind in (b"stco", b"co64", b"stsc", b"stsz"):
+        if kind == b"stsd":
+            codes = [x[0] for x in boxes(f, start + head + 8, start + length)]
+        if kind in (b"stsd", b"stts", b"stco", b"co64", b"stsc", b"stsz"):
             f.seek(start + head)
             found[kind] = f.read(length - head)
     wide = 8 if b"co64" in found else 4
     starts, runs, sizes = found.get(b"co64" if wide == 8 else b"stco", b""), found.get(b"stsc", b""), found.get(b"stsz", b"")
-    if len(found) != 3 or min(len(starts), len(runs)) < 8 or len(sizes) < 12:
+    times = found.get(b"stts", b"")
+    if len(found) != 5 or min(len(starts), len(runs), len(times)) < 8 or len(sizes) < 12:
         return None
     number = lambda raw, i, n=4: int.from_bytes(raw[i:i + n], "big")  # noqa: E731
+    if not codes or number(found[b"stsd"], 4) != len(codes) or not set(codes) <= {*PACKET_PICTURES, *PACKET_SOUNDS, *PACKET_TEXTS} \
+            or len(times) < 8 + 8 * number(times, 4):
+        return None
+    if set(codes) & set(PACKET_SOUNDS) and {number(times, i) for i in range(12, 8 + 8 * number(times, 4), 8)} == {1}:
+        return None
     chunks, each, count = number(starts, 4), number(sizes, 4), number(sizes, 8)
     if len(starts) < 8 + wide * chunks or len(runs) < 8 + 12 * number(runs, 4) or not each and len(sizes) < 12 + 4 * count \
             or each == 1 or each and quick:
@@ -1441,32 +1457,48 @@ def movie_part(path, *kinds):
         return end == size and found >= set(kinds)
 
 
+# The lines of a media playlist that name no file and leave none out: what the packager's muxer writes, and what says nothing of
+# the files. No other stands in a whole one: a range of bytes, a segment that is missing or skipped, a key, a list of key frames
+# or of renditions, a sequence that began before.
+PLAYLIST_LINE = re.compile(r"#(?!EXT).*|#EXT-X-(VERSION|TARGETDURATION|PLAYLIST-TYPE):.*|#EXT-X-(DISCONTINUITY|INDEPENDENT-SEGMENTS|MEDIA-SEQUENCE:0)")
+
+
 def playlist_lacks(folder, path, listed, segments=None):
     """Why the media playlist of a rendition's folder (path, relative to the version's folder) is not that of a whole one, or
-    None. Its name is playlist.m3u8. It ends (EXT-X-ENDLIST, the last line and no other), has one duration (EXTINF) for each segment it
-    names, none of them twice or said to be missing (EXT-X-GAP), and every file it names, a segment or by a tag's URI, lies in
-    its own folder, not deeper, and is listed with bytes. Of a picture or a sound segments is how many the record says there are: as many it
-    names, and an init too (EXT-X-MAP), each a part of a movie to its last byte (movie_part)."""
+    None. Its name is playlist.m3u8. It begins (EXTM3U) and ends (EXT-X-ENDLIST), and holds between them segments, a duration above 0
+    before each (EXTINF), their inits (EXT-X-MAP, of a URI alone) and lines that say nothing of either (PLAYLIST_LINE). It names no
+    segment twice, and every file it names lies in its own folder, not deeper, and is listed with bytes. Of a picture or a sound
+    segments is how many the record says there are: as many it names, and an init before the first, each a part of a movie to its
+    last byte (movie_part)."""
     name = f"{path}/playlist.m3u8"
     if listed.get(name) in (None, NO_BYTES):
         return "has no playlist.m3u8 its checksums list"
     with open(os.path.join(folder, name), encoding="utf-8", newline="") as f:
         lines = [x for x in (raw.strip(" \t\r") for raw in f.read().split("\n")) if x]
-    parts = [x for x in lines if x[0] != "#"]
-    of_tags = [(x, uri) for x in lines if x[0] == "#" for uri in re.findall(r'[:,]URI="([^"]*)"', x)]
-    inits = [uri for x, uri in of_tags if x.startswith("#EXT-X-MAP:")]
-    if not lines or lines[0] != "#EXTM3U" or lines[-1] != "#EXT-X-ENDLIST" or lines.count("#EXT-X-ENDLIST") != 1:
+    if not lines or lines[0] != "#EXTM3U" or lines[-1] != "#EXT-X-ENDLIST":
         return "has a playlist without a beginning or an end"
-    timed = sum(x.startswith("#EXTINF:") for x in lines)
-    if not parts or timed != len(parts) or len(set(parts)) != len(parts) or any(x.startswith("#EXT-X-GAP") for x in lines):
-        return f"has a playlist of {len(parts)} segments, {len(set(parts))} of them others, and {timed} durations"
-    for uri in [*parts, *(uri for _, uri in of_tags)]:
+    parts, inits, order = [], [], ""
+    for x in lines[1:-1]:
+        init, lasts = re.fullmatch(r'#EXT-X-MAP:URI="([^"]*)"', x), re.fullmatch(r"#EXTINF:([0-9]+(\.[0-9]+)?)(,.*)?", x)
+        if x[0] != "#":
+            parts.append(x)
+            order += "s"
+        elif init:
+            inits.append(init.group(1))
+            order += "i"
+        elif lasts and float(lasts.group(1)) > 0:
+            order += "d"
+        elif not PLAYLIST_LINE.fullmatch(x):
+            return f"has a playlist with the line {x[:80]!r}, which no whole one has"
+    if not parts or len(set(parts)) != len(parts) or order.replace("i", "") != "ds" * len(parts):
+        return f"has a playlist of {len(parts)} segments, {len(set(parts))} of them others, without a duration before each"
+    for uri in [*parts, *inits]:
         if not re.fullmatch(r"[^/\\:?#%]+", uri) or listed.get(f"{path}/{uri}") in (None, NO_BYTES):
             return f"has a playlist that names {uri!r}, which is no file of it its checksums list, or an empty one"
     if segments is None:
         return None
-    if timed != segments or not inits or sum(x.startswith("#EXT-X-MAP:") for x in lines) != len(inits):
-        return f"has a playlist of {timed} segments and {len(inits)} inits, and its record says {segments!r}"
+    if len(parts) != segments or order[0] != "i":
+        return f"has a playlist of {len(parts)} segments, {len(inits)} inits among them, and its record says {segments!r}"
     for uri, kinds in [*((x, (b"moov",)) for x in inits), *((x, (b"moof", b"mdat")) for x in parts)]:
         if not movie_part(os.path.join(folder, path, uri), *kinds):
             return f"has {uri!r}, which is no whole part of a movie"
