@@ -3339,13 +3339,19 @@ def rate_of(value):
 def sound_length(st, plan):
     """How far after the start of the picture (plan's) a sound of a probe ends, in seconds, or None where the probe says
     nothing of its own length: its start and duration, else the longest DURATION tag Matroska gives it (h:mm:ss), which
-    counts from the start of the file and is taken whole (tag_end; lengths_of takes one of 0, which nobody filled in, for
-    none)."""
+    counts from the start of the file and is taken whole. A tag of 0 is one nobody filled in, and one that can't be read
+    hides none that can: a picture's have to be read all (tag_end), as its end is moved by them; a sound's only say more."""
     length = gate_seconds(st.get("duration"))
     if length is not None and length > 0:
         start = gate_seconds(st.get("start_time"))
         return (plan["start"] if start is None else start) + length - plan["start"]
-    return tag_end(st)
+    ends = []
+    for k, v in gate_dict(st.get("tags")).items():
+        if str(k).lower().startswith("duration"):
+            m = re.fullmatch(r"([0-9]{1,6}):([0-9]{2}):([0-9]{2}(?:\.[0-9]{1,12})?)", v) if isinstance(v, str) else None
+            if m:
+                ends.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)))
+    return max((x for x in ends if x > 0), default=None)
 
 
 def lengths_of(record, probe):
@@ -3384,13 +3390,14 @@ def sounds_end(of):
 def length_lost(records, probes, package):
     """Why the package of a version isn't as long as its originals, or None: the length it states, the end of its top video
     rendition's last segment, and of every rendition of a sound of theirs, are the originals' own (lengths_of), of
-    several the sum of them, a sound's where it ends in the last that has it (sounds_end), within the tolerance of each. A
-    length that is missing, 0 or can't be read is not."""
+    several joined in their order, each behind the whole of the one before, its longest stream: the picture ends where the
+    last one's does, a sound where it does in the last that has it (sounds_end), within the tolerance of each. A length
+    that is missing, 0 or can't be read is not."""
     of = [lengths_of(r, p) for r, p in zip(records, probes)]
     if not of or None in of:
         return "how long the original is can't be told"
-    picture, whole, slack = (sum(x[i] for x in of) for i in (0, 2, 3))
-    sounds = sounds_end(of)
+    whole, slack = (sum(x[i] for x in of) for i in (2, 3))
+    picture, sounds = whole - of[-1][2] + of[-1][0], sounds_end(of)
     length = gate_number(package.get("durationMs"))
     if length is None or not picture - slack <= length / 1000 <= whole + slack \
             or length / 1000 < max([picture, *sounds.values()]) - slack:

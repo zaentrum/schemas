@@ -3980,6 +3980,53 @@ def test_ordinary_files(t):
     t.eq("a tag that is short never lets a package lack more of the picture than one that is right: within a frame step and 0.5 s of the "
          "file's end the file's counts, and further from it the scan has to end where the tag says, to a frame step",
          {n: [k for k in alike(lambda m, x=x: gate_of(m, *x)) if k != "records"] for n, (x, _) in lacks.items()}, {n: want for n, (_, want) in lacks.items()})
+
+    def joined(tails, video, more=None):
+        """What the gate names of a version of several files, each a picture of 1000 s with a sound tail of tails' seconds, and of a
+        package of them that is as long as they are and whose picture ends at video's seconds."""
+        of = [tailed(x, more=more)[:2] for x in tails]
+        of = [(dict(s, sourceId=s["sourceId"][:-1] + str(n)), p) for n, (s, p) in enumerate(of)]
+        whole = round(sum(1000 + x for x in tails) * 1000)
+
+        def of_all(k):
+            k.update(durationMs=whole, sourceIds=[s["sourceId"] for s, _ in of])
+            k["renditions"]["video"][0].update(durationMs=round(video * 1000))
+            k["renditions"]["audio"][0].update(durationMs=whole)
+            k["essence"] = rec.package_essence(k, None, None)
+        k = changed(package_of_one, of_all)
+        return alike(lambda m: sorted(m.version_gate(version_of(*of), [s for s, _ in of], k, None, [k], [p for _, p in of], [[] for _ in of])))
+    package_of_one = whole_title(rec)[2]
+    several = {"two, whole": (([10, 10], 2010), []), "two, 10 s short": (([10, 10], 2000), ["duration"]), "two, 11 s short": (([10, 10], 1999), ["duration"]),
+               "two, short by the tolerance of each": (([10, 10], 2008.95), []), "two, by more": (([10, 10], 2008.9), ["duration"]),
+               "three, whole": (([10, 10, 10], 3020), []), "three, 10 s short": (([10, 10, 10], 3010), ["duration"]),
+               "three, 21.5 s short": (([10, 10, 10], 2998.5), ["duration"]),
+               "a tail on the first alone, whole": (([10, 0], 2010), []), "a tail on the first alone, 10 s short": (([10, 0], 2000), ["duration"]),
+               "a tail on the last alone, whole": (([0, 10], 2000), []), "a tail on the last alone, 10 s short": (([0, 10], 1990), ["duration"]),
+               "no tail, whole": (([0, 0], 2000), []), "no tail, 2 s short": (([0, 0], 1998), ["duration"])}
+    t.eq("of several originals each starts behind the whole of the one before, its sound's tail too, so the picture of a package ends where "
+         "the last one's does: one with 10 s less of it keeps them", {n: joined(*x) for n, (x, _) in several.items()}, {n: want for n, (_, want) in several.items()})
+
+    def as_mp4(p):
+        p["format"].update(format_name=rec.CHAPTER_CONTAINER)
+        for st, ends in zip(p["streams"], ("1000.000000", p["format"]["duration"])):
+            st.update(duration=ends)
+            st["tags"].pop("DURATION", None)
+    t.eq("and so of two MP4s, which give their picture and their sound a duration each",
+         {n: "duration" in joined([10, 10], x, as_mp4) for n, x in (("whole", 2010), ("10 s short", 2000))}, {"whole": False, "10 s short": True})
+    long, short = clock(1010.0), clock(900.0)
+    tags = {"a good one alone": {"DURATION": long}, "and one that can't be read": {"DURATION": long, "DURATION-eng": "n/a"},
+            "and one that is no text": {"DURATION-eng": None, "DURATION": long}, "and one of 70 seconds": {"DURATION": long, "DURATION-eng": "00:15:70.0"},
+            "a shorter one, and one of 70 seconds": {"DURATION": short, "DURATION-eng": "00:15:70.0"}, "one of 70 seconds alone": {"DURATION": "00:15:70.0"},
+            "none that can be read": {"DURATION": "n/a"}}
+
+    def sounding(of_sound, sound):
+        s, p, k = whole_title(rec, lambda p: p["streams"][1]["tags"].update(of_sound), lambda m: (
+            m.update(durationMs=max(1000000, sound)), m["renditions"]["audio"][0].update(durationMs=sound)))
+        return alike(lambda m: gate_of(m, s, p, k))
+    ends = {"a shorter one, and one of 70 seconds": 970, "one of 70 seconds alone": 970, "none that can be read": 1000}
+    t.eq("the longest DURATION tag of a sound that can be read says where it ends, whatever stands beside it, in a file whose header says less: "
+         "a package whose sound ends there lets it go, one whose sound ends 10 s before keeps it",
+         {n: [sounding(x, (ends.get(n, 1010) - less) * 1000) for less in (0, 10)] for n, x in tags.items()}, dict.fromkeys(tags, [[], ["duration"]]))
     source, probe, package = tailed(5.0)
     scan_in = lambda s: rec.picture_of(s["streams"])["captionScan"]  # noqa: E731
     scanned = lambda **kw: changed(source, lambda s: scan_in(s).update(**kw))  # noqa: E731

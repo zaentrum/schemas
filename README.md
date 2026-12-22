@@ -946,7 +946,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     of every frame are held to that end as they were to the other, and the scan of every packet more closely, to within one
     frame step, as the package may be a frame step and 0.5 s short of it too. So a tag that is wrong keeps the original, and
     so does a file cut off or with a hole in it, which holds less than its tags say. The package is held to the sound's end
-    as before.
+    as before, and where several originals follow each other in one, each starts behind the sound of the one before. The two
+    steps add up to one picture more than before: nothing to see at 24 a second (0.58 s in place of 0.54), and at one
+    picture a second, the slowest a plan takes, 2.5 s in place of 1.5 s.
   - *H.264 in a transport stream*, where a window's seek lands between two keyframes and the decoder gives nothing before
     the next. Such a window is read once more, a gop further (`again`), and the start's from the file's first packet. The
     gate asks the same of it as before: 24 frames, at its place, none with captions, none interlaced.
@@ -1017,8 +1019,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     says so, and for every original in PQ no scan has looked at. It lies in the packets, so the scan of them looks for it
     (`hdr10plus`);
   - *several files*: `sources`, accepted by nobody. The package of a version of more than one original names them all, in
-    their order (`sourceIds`, new), and is as long as all of them together, a sound to where it ends in the last file that
-    has it. A script or a font says which of them it is of (`sourceIds` of `styled` and of a font, new), or stands for none.
+    their order (`sourceIds`, new), and is as long as all of them together, each behind the whole of the one before, its
+    longest stream: the picture to where the last file's ends, a sound to where it ends in the last file that has it. A
+    script or a font says which of them it is of (`sourceIds` of `styled` and of a font, new), or stands for none.
     A package of one source names it, or its own scan names the file it read; one that says neither may be made of any
     file, and keeps the original;
   - *chapters*: `chapters`, where the version keeps fewer marks than the originals have, marks at one time counted once;
