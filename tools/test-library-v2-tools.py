@@ -3538,6 +3538,12 @@ def test_compared_one_by_one(t):
     script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
     styled = lambda p: p["streams"][2].update(codec_name="ass")  # noqa: E731
     t.eq("and each styled subtitle whose script isn't kept", [lost(styled, of_record=c) for c in (script(), None)], [[], ["styledSubtitle:2", "styledSubtitles"]])
+    named = lambda more, c: [k for k in lost(more, of_record=c) if ":" in k]  # noqa: E731
+    t.eq("a font of no path is no file, nor is a script of none, or of another format",
+         ([named(add(font(3)), kept(dict({"sourceStreamIndex": 3}, path=x))) for x in ("subs/0.ttf", "", " ", None, 7)],
+          [named(styled, script(**x)) for x in ({}, {"path": ""}, {"path": " "}, {"path": None}, {"format": "srt"}, {"format": None})]),
+         ([[], *[["font:3"]] * 4], [[], *[["styledSubtitle:2"]] * 5]))
+    t.eq("a depth the probe states goes before its pix_fmt's", [m.bit_depth({"pix_fmt": "yuv420p", "bits_per_raw_sample": "10"}) for m in readers], [10] * len(readers))
     t.eq("a stream whose index is a list ends no reader: it is no stream of a font's or a script's file",
          [[m.package_essence({"fonts": [{"path": "a", "sourceStreamIndex": i}]}, None, [{"index": [], "type": "attachment", "role": "font"}])["fonts"]
            for i in (3, None)] for m in readers], [[False, False]] * len(readers))
@@ -3591,7 +3597,9 @@ def test_contents_end(t):
     movi = lambda n: chunk(b"LIST", b"movi" + fill(n))  # noqa: E731
     avi = riff(b"AVI ", chunk(b"LIST", b"hdrl" + fill(small)), chunk(b"JUNK", fill(small)), movi(big), chunk(b"idx1", fill(big)))
     avis = {"one film": (avi, "all"), "one that goes on": (avi + riff(b"AVIX", movi(big)), "all"), "a list of an odd length": (riff(b"AVI ", movi(7)), "all"),
-            "a film in its junk": (riff(b"AVI ", movi(9), chunk(b"JUNK", fill(big))), None), "a second one joined to it": (avi * 2, len(avi)),
+            "a film in its junk": (riff(b"AVI ", movi(9), chunk(b"JUNK", fill(big))), None), "in a list of another kind": (riff(b"AVI ", movi(9), chunk(b"LIST", b"INFO" + fill(big))), None),
+            "in junk that calls itself its data": (riff(b"AVI ", movi(9), chunk(b"JUNK", b"movi" + fill(big))), None),
+            "a part of it that is no chunk": (riff(b"AVI ", movi(9), b"JUNK" + b"\xff" * big), None), "a second one joined to it": (avi * 2, len(avi)),
             "a Matroska file joined to it": (avi + mkv, len(avi)), "a sound file's": (riff(b"WAVE", chunk(b"data", fill(9))), None),
             "one cut short": (avi[:-1], None), "nothing": (b"", None)}
     # a transport stream: 188 bytes a packet, its table of programmes, their maps, and what carries the streams
@@ -3903,6 +3911,7 @@ def test_whole_and_parts(t):
             packaged()
             do()
             problems[n] = bool(rec.deletion_problems(path, whole_sha, folder, asked_with))
+        problems["a stale one the gate was asked with"] = bool(rec.deletion_problems(path, whole_sha, folder, packaged(state="stale")))
         packaged()
         problems.update({"another record than the gate's": bool(rec.deletion_problems(path, whole_sha, folder, dict(asked_with, role="canonical"))),
                          "no record of the gate's": bool(rec.deletion_problems(path, whole_sha, folder, None)),
