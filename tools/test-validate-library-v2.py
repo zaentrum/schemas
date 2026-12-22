@@ -210,7 +210,7 @@ def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
     """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, the movie's deleted
     original's by default, none with a caption signature; more, what it says otherwise, a key whose value is None left
     out."""
-    scan = {"form": 2, "codec": codec, "complete": True, "packets": round(length * 24),
+    scan = {"form": 3, "codec": codec, "complete": True, "packets": round(length * 24),
             "span": {"start": 0.0, "end": length}, "captions": False, "hdr10plus": False, **MOVIE_FILE,
             "sha256": MOVIE_SHA256, "endsAt": more.get("sizeBytes", MOVIE_FILE["sizeBytes"]), **more}
     return {k: v for k, v in scan.items() if v is not None}
@@ -1162,7 +1162,10 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(700.0)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan is of another form", False,
-     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=3)))),
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=4)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan is of form 2, which looked into no attachments", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=2)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan read another codec than its picture's", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(codec="hevc")))),
@@ -1301,7 +1304,7 @@ CASES = [
     ("a deletion whose package's read-through gives no sha256", False,
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["scan"]["verified"].pop("sha256"))),
      "deletes an original the gate keeps (interlaced: no scan of a package of the title read every frame", []),
-    ("a scan of form 2 without the file's sha256", False,
+    ("a scan without the file's sha256", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(sha256=None))), "'sha256' is a required property", []),
     ("one that doesn't say whether it found HDR10+", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(hdr10plus=None))), "'hdr10plus' is a required property", []),

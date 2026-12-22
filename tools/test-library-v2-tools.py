@@ -1198,7 +1198,7 @@ def clean_scan(end, codec="h264", start=0.0, **more):
     """A scan of every packet of a picture of codec from start to end (seconds) at 25 frames a second, complete, that
     found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise; an
     endsAt of None is left out."""
-    scan = dict({"form": 2, "codec": codec, "complete": True, "packets": round((end - start) * 25),
+    scan = dict({"form": 3, "codec": codec, "complete": True, "packets": round((end - start) * 25),
                  "span": {"start": start, "end": end}, "captions": False, "hdr10plus": False, **READ_OF, "sha256": WHOLE,
                  "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"])}, **more)
     return {k: v for k, v in scan.items() if k != "endsAt" or v is not None}
@@ -1763,7 +1763,8 @@ def test_captions_and_fields(t):
         # 5000 packets of a byte each at 25 a second, from 0.5 s: the 200 s the probe gives
         coded = dict(probe, format=dict(probe["format"], format_name="matroska,webm"),
                      streams=[*probe["streams"][:2], dict(probe["streams"][2], codec_name="h264")])
-        film = bytes.fromhex("1a45dfa3801853806786ec84") + b"film"  # a Matroska file's head and its segment, a void of four bytes in it
+        # a Matroska file's head and its segment: the cover its probe lists, an attached file of nothing, and a void of four bytes
+        film = bytes.fromhex("1a45dfa380185380678e1941a4698361a780ec84") + b"film"
         coded_plan = rec.plan_of(coded, 200000, {"sizeBytes": len(film), "fixity": {
             "qh1": "sha256:" + hashlib.sha256(film + len(film).to_bytes(8, "big")).hexdigest()}})
         listed = lambda n=5000, size=1, as_="h264": f"#tb 0: 1/100\n#media_type 0: video\n#codec_id 0: {as_}\n" + "".join(
@@ -1793,7 +1794,7 @@ def test_captions_and_fields(t):
             finally:
                 os.environ["PATH"] = path
 
-        every, short_of = b"x" * 5000, {"form": 2, "codec": "h264", "complete": False, "captions": False}
+        every, short_of = b"x" * 5000, {"form": 3, "codec": "h264", "complete": False, "captions": False}
         of_original = dict(of_original, sha256="sha256:" + digest(original))
         for case in ((every, listed()), (every, listed(), "[h264 @ 0x0] error while decoding"), (every, listed(), "", 1),
                      (b"", ""), (found, "", "[h264 @ 0x0] error while decoding", 1), (every[:-1], listed()),
@@ -2198,7 +2199,7 @@ else:
              "of half the picture": clean_scan(500.0), "not from its start": clean_scan(1000.0, start=400.0),
              "of no packets given": {k: v for k, v in clean.items() if k != "packets"},
              "of no span given": {k: v for k, v in clean.items() if k != "span"},
-             "of another form": dict(clean, form=3), "read as another codec": clean_scan(1000.0, "hevc"),
+             "of another form": dict(clean, form=4), "read as another codec": clean_scan(1000.0, "hevc"),
              "complete as a word": dict(clean, complete="true"), "captions null": dict(clean, captions=None),
              "no object": [clean]}
     t.eq("a scan that was cut short, or whose own counts don't cover the picture, of another form or codec, or that "
@@ -2507,7 +2508,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "85ef1001a59b211b0449a7b5d5edea6f52451d7e514710ef33ca20cb5982b7fd"
+PLAN_SHA256 = "3e8b3afce1739a0534407f67f9c83649dc5295739bed1c295c3766288498b70b"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2544,7 +2545,7 @@ def test_plan_and_gate(t):
           sorted(rec.CAPTION_SCAN["codecs"]) == sorted(rec.VIDEO_CODECS),
           {c: rec.CAPTION_SCAN["signatures"][k] for c, k in rec.CAPTION_SCAN["codecs"].items()},
           rec.CAPTION_SCAN["bounds"]),
-         (True, 2, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
+         (True, 3, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
           {"av1": ["b500314741393403", "b500314741393404", "b500314741393405"],
            **dict.fromkeys(("h264", "hevc"), ["b500314741393403", "b500314741393404", "b500314741393405", "04..b5002f03"]),
            **dict.fromkeys(("mpeg1video", "mpeg2video"), ["000001b24741393403", "000001b2434301f8", "000001b20301",
@@ -2724,7 +2725,7 @@ def test_plan_and_gate(t):
          "found -, and of one whose streams are no list; never of one whose six windows and whose packets, read "
          "whole, bear it out, H.264 or HEVC; the same in all three copies",
          held, [[None, bare, carries, carries, None, "its record's streams can't be read", bare, bare, bare]] * len(readers))
-    ended = {"form": 2, "codec": "h264", "complete": False, "captions": True}
+    ended = {"form": 3, "codec": "h264", "complete": False, "captions": True}
     weaker = [("windows alone, a record of logic before 12", picture(), probe, bare),
               ("a whole read alone", picture(captionWindows=[{"at": 0, "start": 0.0, "end": 1000.0, "frames": 25000,
                                                               "captions": False, "whole": True, "packets": 25000,
@@ -2736,7 +2737,7 @@ def test_plan_and_gate(t):
               ("a scan of too few packets", scanned(captionScan=dict(clean, packets=24986)), probe, bare),
               ("a scan that ends before the picture", scanned(captionScan=clean_scan(999.4, packets=25000)), probe, bare),
               ("a scan that starts after it", scanned(captionScan=clean_scan(1000.0, start=0.6, packets=25000)), probe, bare),
-              ("a scan of another form", scanned(captionScan=dict(clean, form=3)), probe, bare),
+              ("a scan of another form", scanned(captionScan=dict(clean, form=4)), probe, bare),
               ("a scan of another codec", scanned(captionScan=clean_scan(1000.0, "hevc")), probe, bare),
               ("a codec the plan knows no signature of", scanned(codec="vp9", captionScan=clean_scan(1000.0, "vp9")),
                of_codec("vp9"), bare),
@@ -2818,9 +2819,9 @@ def test_unclear_read(t):
         "essence": {"closedCaptions": False, "interlaced": False, **({"closedCaptionsKnown": True} if known else {})}}
     knows, unasked = record(True, captionScan=clean, captionSignature=False), record(False)
     of = lambda **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}, **more)
-    ended = {"form": 2, "codec": "h264", "complete": False, "captions": False}
+    ended = {"form": 3, "codec": "h264", "complete": False, "captions": False}
     unclear = {"cut short": ended, "of 100 s": clean_scan(100.0), "of too few packets": dict(clean, packets=24000),
-               "as another codec": clean_scan(1000.0, "hevc"), "of another form": dict(clean, form=3),
+               "as another codec": clean_scan(1000.0, "hevc"), "of another form": dict(clean, form=4),
                "without the file's sha256": {k: v for k, v in clean.items() if k != "sha256"},
                "that never looked for HDR10+": {k: v for k, v in clean.items() if k != "hdr10plus"},
                "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
@@ -2862,13 +2863,17 @@ def test_unclear_read(t):
          ({"none": (None, None), "cut short": (None, None), "cut short, with its counts": (None, None),
            "found": (dict(ended, captions=True), True), "clean": (clean, False)}, True,
           [False] * len(readers), [True] * len(readers)))
-    # the plan's form is 2: scans of form 1, as those before it, without HDR10+ and the file's sha256, and of form 3
+    # the plan's form is 3: scans of form 1, as those before it, without HDR10+ and the file's sha256, of form 2, which looked into
+    # no attachments, and of form 4
     first = {k: v for k, v in dict(clean, form=1).items() if k not in ("hdr10plus", "sha256")}
     older = record(True, captionScan=first, captionSignature=False)
+    second = [[keeps(m, record(True, captionScan=dict(clean, form=2)), of(scan=clean)), keeps(m, record(True, captionScan=dict(clean, form=2))),
+               keeps(m, unasked, of(scan=dict(clean, form=2)))] for m in readers]
+    t.eq("so does one of form 2, though it can say where what it read ends", second, [[False, True, True]] * len(readers))
     got = [[keeps(m, older, of(scan=clean)), keeps(m, record(False, captionScan=dict(ended, form=1)), of(scan=clean)),
             keeps(m, unasked, of(scan=clean), of(scan=first)),
             keeps(m, older), keeps(m, unasked, of(scan=first)),
-            keeps(m, record(False, captionScan=dict(clean, form=3)), of(scan=clean)),
+            keeps(m, record(False, captionScan=dict(clean, form=4)), of(scan=clean)),
             keeps(m, record(False, captionScan=dict(ended, form=1, captions=True)), of(scan=clean)),
             keeps(m, record(False, captionScan=dict(clean, packets=None)), of(scan=clean))] for m in readers]
     t.eq("a scan of an older form that found none counts as no scan: in a record it does not hold the original against a "
@@ -3591,7 +3596,11 @@ def test_contents_end(t):
             "a cover in its metadata": (head + movie(table(big), more=box(b"udta", fill(big))) + box(b"mdat", fill(big)), "all"),
             "a film in its metadata": (head + movie(table(big), more=box(b"udta", fill(rec.METADATA_MAX))) + box(b"mdat", fill(big)), None),
             "a table cut short": (head + movie(table(big)[:-2]) + box(b"mdat", fill(big)), None),
-            "a second movie joined to it": (mp4 * 2, whole), "one without a ftyp": (mp4 + mp4[12:], whole), "zeros after it": (mp4 + b"\0" * 64, whole),
+            "a second movie joined to it": (mp4 * 2, whole), "one without a ftyp": (mp4 + mp4[12:], whole), "zeros after it": (mp4 + b"\0" * 64, "all"),
+            "a few, less than a box's head": (mp4 + b"\0" * 5, "all"), "as many as may be": (mp4 + bytes(rec.ZEROS_MAX), "all"), "one more": (mp4 + bytes(rec.ZEROS_MAX + 1), whole),
+            "zeros and one other byte, the last": (mp4 + bytes(big) + b"\1", whole), "one in the middle": (mp4 + bytes(big) + b"\1" + bytes(big), whole),
+            "zeros, and a film behind them": (mp4 + bytes(big) + mp4, whole), "zeros where data its tables name was": (mp4[:-media - 8] + box(b"mdat", fill(2 * big)) + bytes(big), whole - big),
+            "zeros behind data the tables name less of": (head + movie(table(big)) + box(b"mdat", fill(media)) + bytes(big), None),
             "words after it": (mp4 + b"more of it, no box", whole), "a last box without a length": (mp4 + box(b"mdat", b"1", 0), whole),
             "one cut short": (mp4[:-1], len(mp4) - media - 8), "no movie": (head, None), "nothing": (b"", None)}
     # Matroska: a length of n bytes, 1 to 8, all ones for none known
@@ -3600,7 +3609,30 @@ def test_contents_end(t):
     cluster, void, tags = (lambda n: item("1f43b675", fill(n))), (lambda n: item("ec", fill(n))), (lambda n: item("1254c367", fill(n)))
     ebml = item("1a45dfa3", fill(20))
     mkv = ebml + item("18538067", tags(small) + cluster(big) + cluster(big) + item("1c53bb6b", fill(big)))
-    mkvs = {"one segment": (mkv, "all"), "with an attachment": (ebml + item("18538067", item("1941a469", fill(big)) + cluster(9)), "all"),
+    # an attached file as mkvmerge writes one: its description, name, MIME type and number, and its data; beside them more
+    font = lambda n, more=b"": item("61a7", item("467e", b"of it") + item("466e", b"a.ttf") + item("4660", b"font/ttf") + item("465c", fill(n)) + item("46ae", b"\7") + more)  # noqa: E731
+    beside = lambda *of: ebml + item("18538067", tags(small) + item("1941a469", b"".join(of)) + cluster(big))  # noqa: E731
+    behind = lambda *of: ebml + item("18538067", item("1941a469", font(big)) + cluster(big) + b"".join(of))  # noqa: E731
+    room = lambda *of: ebml + item("18538067", tags(small) + b"".join(of) + cluster(big))  # noqa: E731
+    blank = lambda n, last=b"": item("ec", bytes(n) + last)  # noqa: E731
+    # how many attached files the probe lists; none of any other
+    lists = {"with a font": 1, "with two and a cover": 3, "a font behind the clusters, in no index": 1, "one of three": 2, "none of one": 0, "more than there are": 2, "a font behind the clusters the probe lists": 2,
+             **dict.fromkeys(("a film among its attachments", "small junk among them", "a film beside the data of one", "a second data of one", "a film as its name", "a film of no element among them",
+                              "one in the attached file"), 1)}
+    mkvs = {"one segment": (mkv, "all"), "with a font": (beside(font(big)), "all"), "with two and a cover": (beside(font(big), font(9), font(9)), "all"),
+            "one of three": (beside(font(9), font(9), font(9)), None), "none of one": (beside(font(9)), None), "more than there are": (beside(font(9)), None),
+            "a font behind the clusters, in no index": (behind(item("1941a469", font(big))), None), "a font behind the clusters the probe lists": (behind(item("1941a469", font(big))), "all"),
+            "a film among its attachments": (beside(font(9), item("4d80", fill(big))), None), "small junk among them": (beside(font(9), item("4d80", fill(small))), "all"),
+            "a film beside the data of one": (beside(font(9, item("4675", fill(big)))), None), "a second data of one": (beside(font(9, item("465c", fill(big)))), None),
+            "a film as its name": (beside(font(9, item("466e", fill(rec.METADATA_MAX)))), None), "a film of no element among them": (beside(font(9), b"\0" + fill(big)), None),
+            "one in the attached file": (beside(font(9, b"\0" + fill(big))), None),
+            "a film of its cues": (ebml + item("18538067", cluster(9) + item("1c53bb6b", fill(rec.METADATA_MAX))), None), "in two of them": (ebml + item(
+                "18538067", cluster(9) + item("1c53bb6b", fill(rec.METADATA_MAX // 2)) * 2), None), "as many cues as may be": (ebml + item(
+                    "18538067", cluster(9) + item("1c53bb6b", fill(rec.METADATA_MAX - 12)) + tags(rec.METADATA_MAX - 12)), "all"),
+            "room for an index before the clusters": (room(blank(big)), "all"), "in two": (room(blank(big), blank(big)), "all"), "as much as may be": (room(blank(rec.ZEROS_MAX - 9)), "all"),
+            "more": (room(blank(rec.ZEROS_MAX - 8)), None), "more, in two": (room(blank(rec.ZEROS_MAX // 2), blank(rec.ZEROS_MAX // 2)), None), "a room that is not empty": (room(blank(big, b"\1")), None),
+            "a room behind a cluster": (ebml + item("18538067", cluster(9) + blank(big) + cluster(9)), None), "one behind the segment": (mkv + blank(big), None),
+            "zeros in an element no one knows": (room(item("4d80", bytes(big))), None),
             "a void left in it": (ebml + item("18538067", void(small) + cluster(big)), "all"), "a void behind it": (mkv + void(small), "all"),
             "a film in a void": (ebml + item("18538067", void(big) + cluster(big)), None), "in a void behind it": (mkv + void(big), None),
             "in an element no one knows": (ebml + item("18538067", item("4d80", fill(big)) + cluster(9)), None),
@@ -3650,7 +3682,9 @@ def test_contents_end(t):
                             of += [packets.end(len(data))] if piece > 1 or len(data) < 2000 else []
                         end = of[0] if of == of[:1] * len(of) else of
                     else:
-                        end = rec.contents_end(f, name, len(data))
+                        kinds = [{"codec_type": "attachment"}, {"codec_type": "video", "disposition": {"attached_pic": 1}}, {"codec_type": "attachment", "disposition": {}}]
+                        end = rec.contents_end(f, name, len(data), {"streams": [
+                            {"codec_type": "video", "disposition": {"attached_pic": 0}}, {"codec_type": "audio"}, *kinds[:lists.get(n, 0) if name.startswith("matroska") else 0]]})
                 got[n] = "all" if end == len(data) and want == "all" else end
             ends[name] = (got, {n: want for n, (_, want) in files.items()})
     for name, (got, want) in ends.items():
@@ -3686,6 +3720,30 @@ def test_contents_end(t):
              "error: such a scan tells none only of a file that is one film alone",
              ({n: x[1] for n, x in told.items()}, [n for n, x in told.items() if x[0] and x[2] and not x[1]]),
              ({n: n.startswith("alone") for n in joined}, [n for n in joined if not n.startswith("alone")]))
+        # the room ffmpeg keeps for an index, zeros behind an MP4, and an attached font the probe lists beside one it can't
+        made = ff("-i", at("testsrc2.mkv"), "-c", "copy", "-reserve_index_space", "1000000", at("room.mkv")), \
+            ff("-i", at("testsrc2.mkv"), "-c", "copy", "-attach", at("testsrc2.ts"), "-metadata:s:t", "mimetype=font/ttf", "-metadata:s:t", "filename=a.ttf", at("font.mkv"))
+        raw = {n: open(at(n), "rb").read() for n in ("room.mkv", "font.mkv")}
+        start = raw["font.mkv"].index(bytes.fromhex("18538067")) + 4
+        long = int.from_bytes(raw["font.mkv"][start:start + 8], "big") & (1 << 56) - 1
+        hidden = item("1941a469", font(big))
+        kept_room = raw["room.mkv"].index(bytes(500000))
+        cases = {"room.mkv": raw["room.mkv"], "font.mkv": raw["font.mkv"], "zeros.mp4": data["testsrc2.mp4"] + bytes(100000),
+                 "a font more.mkv": raw["font.mkv"][:start] + size(long + len(hidden)) + raw["font.mkv"][start + 8:] + hidden,
+                 "a room with a film.mkv": raw["room.mkv"][:kept_room + 9] + b"film" * 50000 + raw["room.mkv"][kept_room + 9 + 200000:],
+                 "a film behind zeros.mp4": data["testsrc2.mp4"] + bytes(100000) + data["smptebars.mp4"]}
+        told = {}
+        for name, body in cases.items():
+            with open(at(name), "wb") as f:
+                f.write(body)
+            probe = rec.ffprobe(at(name))
+            scan = rec.caption_scan(at(name), probe)[rec.film_of(probe)["index"]]
+            plan = rec.plan_of(probe, rec.record_duration_ms(probe), {"sizeBytes": len(body), "fixity": {"qh1": rec.qh1(at(name))}})
+            told[name] = (scan["complete"], rec.scan_tells_none(scan, plan), sum(s["codec_type"] == "attachment" for s in probe["streams"]))
+        t.eq("a file with room for an index, zeros behind it or an attached font goes as any; one that hides a font its probe doesn't list, or a film "
+             "in that room or behind those zeros, is kept, though its scan reads it to its end",
+             (made, told), ((True, True), {"room.mkv": (True, True, 0), "font.mkv": (True, True, 1), "zeros.mp4": (True, True, 0), "a font more.mkv": (True, False, 1),
+                                           "a room with a film.mkv": (True, False, 0), "a film behind zeros.mp4": (True, False, 0)}))
 
 
 def test_whole_and_parts(t):
@@ -3718,7 +3776,7 @@ def test_whole_and_parts(t):
         {"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]), lambda k: k["renditions"]["video"][0].update(videoRange="PQ"))
     told = changed(pq[0], lambda s: rec.picture_of(s["streams"])["hdr"].update(format="hdr10plus"))
     ended = lambda src: changed(src, lambda s: rec.picture_of(s["streams"]).update(captionScan={
-        "form": 2, "codec": "h264", "complete": False, "captions": False}))
+        "form": 3, "codec": "h264", "complete": False, "captions": False}))
     light = {"in PQ, its scan found none": (pq, []), "in PQ, its scan found it": ((scanned(pq[0], hdr10plus=True), *pq[1:]), ["hdr10Plus"]),
              "its probe lists it": (listed, ["hdr10Plus"]), "its record says it": ((told, *pq[1:]), ["hdr10Plus"]),
              "in PQ, a scan of form 1": ((changed(pq[0], lambda s: (scan_in(s).update(form=1), scan_in(s).pop("hdr10plus"))), *pq[1:]),
@@ -4135,7 +4193,7 @@ def test_ordinary_files(t):
             "a scan that ends at 60 %": (scanned(packets=15000, span={"start": 0.0, "end": 600.0}), package, ["closedCaptions"]),
             "a scan to the end that counts too few": (scanned(packets=24900), package, ["closedCaptions"]),
             "a scan cut short": (changed(source, lambda s: rec.picture_of(s["streams"]).update(captionScan={
-                "form": 2, "codec": "h264", "complete": False, "captions": False})), package, ["closedCaptions"]),
+                "form": 3, "codec": "h264", "complete": False, "captions": False})), package, ["closedCaptions"]),
             "a read-through that ends at 60 %": (source, through(frames=15000, packets=15000, determined=14000, offCadence=3000), ["interlaced"]),
             "one that saw fields": (source, through(chunksInFields=1), ["interlaced"]),
             "a sound that ends with the picture in the package": (source, changed(package, lambda k: k["renditions"]["audio"][0].update(
