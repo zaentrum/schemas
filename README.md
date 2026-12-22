@@ -487,12 +487,20 @@ original of its version.
 The gate reads no file, and what it went by may be hours old. Whoever deletes an original asks
 `deletion_problems` right before it, and deletes only where it answers with nothing:
 
-- the original, opened, is still the file that was read: its bytes make the `sha256` of the scan the gate
-  went by, or its device, inode, size and modification time are those it had when it was last read whole
-  (`still_the_file`);
+- the original, opened, is still the file that was read: every byte of it, read again, makes the `sha256` of
+  the scan the gate went by (`still_the_file`). It is always read: a file written over in its place whose time
+  was set back has the same inode, size and time;
 - the package that stands for it is still there and whole: `package.json` is the record the gate was asked
   with, and every file its checksums list is in the folder with the bytes it was hashed with
-  (`chain_problems` with `full`). A segment lost since then would be lost with the original.
+  (`chain_problems` with `full`). A segment lost since then would be lost with the original;
+- the checksums list what `package.json` names (`files_lacking`), as they are whole round a package without its
+  sound, too: in the folder of each rendition (`dir`) a playlist, an init and as many files as it says it has
+  segments, none of them empty; the file of every subtitle, of a VobSub both, its script and its own rendition;
+  every font; the master playlist, the thumbnails and each trailer's manifest. No two of them are one folder or
+  one file. A subtitle's file alone may be empty, as one of a stream without a cue is;
+- nothing in the folder is a symbolic link, and neither is the folder (`links_in`): what one leads to is read
+  and hashed as any file, and may be the original that goes. Links above the folder are the library's own
+  business, and a hard link keeps its bytes.
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and

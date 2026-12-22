@@ -1279,6 +1279,24 @@ def gate_of(m, source, probe, package, reads=(), standing=None, packages=None, v
                                  [package] if packages is None else packages, [probe], [list(reads)]))
 
 
+def ordinary_package():
+    """What a package record names of the files beside it, and those files, {path: bytes}, as the packager writes them: two rungs,
+    a stereo sound and its companion of more channels, a WebVTT with its script and its own rendition, a VobSub, a PGS of a stream without a cue,
+    a font, thumbnails and the master playlist."""
+    folders = {"hls/v0": 2, "hls/v1": 1, "hls/a0": 2, "hls/a1": 1}
+    files = {f"{d}/{n}": f"{d}/{n}".encode() for d, many in folders.items()
+             for n in ("init.mp4", "playlist.m3u8", *(f"seg-{i:05d}.m4s" for i in range(1, many + 1)))}
+    of = lambda *dirs: [{"dir": d, "segments": folders[d]} for d in dirs]  # noqa: E731
+    files.update({"hls/v0/iframes.m3u8": b"i", "hls/s0/playlist.m3u8": b"s0", "hls/s0/seg-1.vtt": b"WEBVTT", "subs/0.vtt": b"WEBVTT", "subs/0.ass": b"[Script Info]",
+                  "subs/1.idx": b"idx", "subs/1.sub": b"sub", "subs/2.sup": b"", "subs/fonts/3.ttf": b"font", "hls/master.m3u8": b"master",
+                  "trickplay/thumbnails.vtt": b"WEBVTT", "trickplay/sprite-0001.jpg": b"jpg"})
+    return {"renditions": {"video": of("hls/v0", "hls/v1"), "audio": of("hls/a0"), "audioSurround": of("hls/a1")},
+            "subtitles": [{"path": "subs/0.vtt", "format": "webvtt", "hls": "hls/s0", "styled": {"path": "subs/0.ass", "format": "ass"}},
+                          {"path": "subs/1.idx", "format": "vobsub"}, {"path": "subs/2.sup", "format": "pgs"}],
+            "fonts": [{"path": "subs/fonts/3.ttf"}], "trickplay": {"vttPath": "trickplay/thumbnails.vtt"}, "hls": {"master": "hls/master.m3u8"},
+            "trailers": []}, files
+
+
 def stream_read(film):
     """What a read-through says of the stream it read, of a probe's film (film_of)."""
     return {"streamIndex": film["index"], "codec": film["codec_name"]} if film else {}
@@ -3861,34 +3879,35 @@ def test_whole_and_parts(t):
             with open(path, "rb") as f:
                 return rec.still_the_file(f, *a)
         at, made, ends = seen()
-        first = [still(made), still(made, at), still("sha256:" + "0" * 64, at), still("sha256:" + "0" * 64), still(None), made == "sha256:" + digest(path)]
+        first = [still(made), still("sha256:" + "0" * 64), still(None), made == "sha256:" + digest(path)]
         with open(path, "r+b") as f:
             f.seek(150000)
             f.write(b"y")
-        os.utime(path, ns=(at[3] + 10**9, at[3] + 10**9))
-        t.eq("right before a deletion the file is the one that was read where its inode, size and time are, or where its bytes "
-             "make the sha256; one changed in its middle is not, though its qh1 is the same",
-             (first, [still(made), still(made, at), seen()[2] == ends]), ([True, True, True, False, False, True], [False, False, True]))
-        t.eq("not one of the four is enough by itself: another inode, size or device with the same time is another file",
-             [still(made, tuple(v if i == n else v + 1 for i, v in enumerate(seen()[0]))) for n in range(4)]
-             + [still(made, tuple(v + 1 if i == n else v for i, v in enumerate(seen()[0]))) for n in range(4)], [False] * 8)
+        os.utime(path, ns=(at[3], at[3]))
+        now = seen()
+        t.eq("right before a deletion the file is the one that was read where its bytes make the sha256, and by nothing else: one written over in its "
+             "middle is not, though its inode, its size, its time, set back, and its qh1 are the same",
+             (first, still(made), now[0] == at, now[2] == ends), ([True, False, False, True], False, True, True))
         with open(path, "wb") as f:
             f.write(b"x" * 300000)
         # the one check of whoever deletes: the original's file and every file of the package that stands for it
-        folder = os.path.join(tmp, "v")
+        folder, named = os.path.join(tmp, "v"), ordinary_package()
 
-        def packaged(**kw):
+        def packaged(files=named[1], of=named[0], links=(), **kw):
+            """The folder of a version whose package is of, of files, those of links links to what they give."""
             shutil.rmtree(folder, ignore_errors=True)
-            os.makedirs(os.path.join(folder, "hls", "v0"))
-            for n in ("a.m4s", "b.m4s"):
-                with open(os.path.join(folder, "hls", "v0", n), "wb") as f:
-                    f.write(n.encode() * 9)
-            jwrite(os.path.join(folder, "version.json"), {"originalFiles": []})
-            lines = {n: digest(os.path.join(folder, n)) for n in ("hls/v0/a.m4s", "hls/v0/b.m4s", "version.json")}
-            with open(os.path.join(folder, rec.SUMS), "w") as f:
-                f.write("".join(f"{h}  {n}\n" for n, h in sorted(lines.items())))
-            doc = dict({"state": "complete", "checksums": {"file": rec.SUMS, "algorithm": "sha256", "sha256": "sha256:" + digest(os.path.join(folder, rec.SUMS)),
-                                                          "files": len(lines), "bytes": sum(os.path.getsize(os.path.join(folder, n)) for n in lines)}}, **kw)
+            files = {**files, "version.json": b'{"originalFiles": []}'}
+            for n, body in files.items():
+                os.makedirs(os.path.dirname(os.path.join(folder, n)), exist_ok=True)
+                if n in links:
+                    os.symlink(body, os.path.join(folder, n))
+                else:
+                    with open(os.path.join(folder, n), "wb") as f:
+                        f.write(body)
+            data, sums = rec.checksums([(n, digest(os.path.join(folder, n)), os.path.getsize(os.path.join(folder, n))) for n in files])
+            with open(os.path.join(folder, rec.SUMS), "wb") as f:
+                f.write(data)
+            doc = dict({"state": "complete", **of, "checksums": sums}, **kw)
             jwrite(os.path.join(folder, "package.json"), doc)
             with open(os.path.join(folder, ".complete"), "w") as f:
                 f.write("sha256:" + digest(os.path.join(folder, "package.json")) + "\n")
@@ -3904,7 +3923,7 @@ def test_whole_and_parts(t):
             return do
         asked_with, problems = packaged(), {}
         whole_sha = "sha256:" + digest(path)
-        for n, do in {"nothing": lambda: None, "a segment gone": damage("hls/v0/a.m4s"), "a segment of other bytes": damage("hls/v0/a.m4s", b"b.m4s" * 9),
+        for n, do in {"nothing": lambda: None, "a segment gone": damage("hls/v0/seg-00001.m4s"), "a segment of other bytes": damage("hls/v0/seg-00001.m4s", b"hls/v0/seg-00002.m4s"),
                       "no marker": damage(".complete"), "no checksums": damage(rec.SUMS), "no version": damage("version.json"), "no record": damage("package.json"),
                       "a record that can't be read": damage("package.json", b"{"), "a stale one": lambda: packaged(state="stale"),
                       "pending": lambda: packaged(checksums={"pending": True, "files": 3, "bytes": 0}), "no folder": lambda: shutil.rmtree(folder)}.items():
@@ -3919,6 +3938,70 @@ def test_whole_and_parts(t):
                          "no original": bool(rec.deletion_problems(path + "x", whole_sha, folder, asked_with)), "a folder for it": bool(rec.deletion_problems(tmp, whole_sha, folder, asked_with))})
         t.eq("whoever deletes asks one question (deletion_problems): whether the original is the file that was read, and the package the gate was "
              "asked with is there, whole, with every file of the bytes it was hashed with", problems, {n: n != "nothing" for n in problems})
+
+        # a package whose chain is whole, round less than its record names
+        asked = lambda **kw: rec.deletion_problems(path, whole_sha, folder, packaged(**kw))  # noqa: E731
+        without = lambda *names: {n: b for n, b in named[1].items() if not n.startswith(names)}  # noqa: E731
+        emptied = lambda name: {**named[1], name: b""}  # noqa: E731
+        of = lambda change: changed(named[0], change)  # noqa: E731
+        lacking = {"a rung's folder": without("hls/v1/"), "the sound's": without("hls/a0/"), "the companion's": without("hls/a1/"), "its last segment": without("hls/a1/seg"),
+                   "one of two segments": without("hls/v0/seg-00002"), "an init": without("hls/v0/init"), "a playlist": without("hls/a0/playlist"),
+                   "the subtitle": without("subs/0.vtt"), "its script": without("subs/0.ass"), "its rendition": without("hls/s0/"), "the pictures of the VobSub": without("subs/1.sub"),
+                   "the subtitle without a cue": without("subs/2.sup"), "the font": without("subs/fonts/"), "the master playlist": without("hls/master"), "the thumbnails": without("trickplay/thumb"),
+                   "a segment without bytes": emptied("hls/v0/seg-00002.m4s"), "a script without": emptied("subs/0.ass"), "a font without": emptied("subs/fonts/3.ttf"),
+                   "an init without": emptied("hls/a0/init.mp4"), "its segments, deeper": {**without("hls/a0/seg"), "hls/a0/b/seg-00001.m4s": b"1", "hls/a0/b/seg-00002.m4s": b"2"},
+                   "a segment, two playlists more": {**without("hls/v0/seg-00002"), "hls/v0/b.m3u8": b"b", "hls/v0/c.m3u8": b"c"}}
+        said = {n: asked(files=files) for n, files in lacking.items()}
+        t.eq("a package that holds all its record names lets its original go; one whose checksums list as much as there is, and that lacks a rendition, "
+             "a segment, a subtitle, a script, a font or a playlist its record names, keeps it: whole by its chain, and named by one reason",
+             (asked(), {n: len(x) for n, x in said.items()}), ([], dict.fromkeys(lacking, 1)))
+        renditions = lambda kind, value: of(lambda k: k["renditions"].update({kind: value}))  # noqa: E731
+        first = lambda **kw: of(lambda k: k["renditions"]["audio"][0].update(kw))  # noqa: E731
+        records = {"no rendition": of(lambda k: k.pop("renditions")), "no video": renditions("video", []), "a rendition that is none": renditions("audio", ["hls/a0"]),
+                   "renditions that are no list": renditions("audio", {}), "subtitles that are none": of(lambda k: k.update(subtitles="subs/0.vtt")),
+                   "fonts that are none": of(lambda k: k.update(fonts=[None])), "a folder without a name": first(dir=None), "an empty name": first(dir=""),
+                   "another's folder": first(dir="hls/v0"), "a folder out of the package": first(dir="../hls/a0"), "no count of segments": of(lambda k: k["renditions"]["audio"][0].pop("segments")),
+                   "none": first(segments=0), "a count that is a text": first(segments="2"), "more than there are": first(segments=3),
+                   "another's file": of(lambda k: k["subtitles"][1].update(path="subs/0.vtt", format="webvtt")), "another's rendition": of(lambda k: k["subtitles"][1].update(hls="hls/a0")),
+                   "a script without a name": of(lambda k: k["subtitles"][0].update(styled={})), "a font without one": of(lambda k: k["fonts"].append({})),
+                   "a trailer that is not there": of(lambda k: k.update(trailers=[{"manifestPath": "trailers/0/master.m3u8"}])), "a master without one": of(lambda k: k.update(hls={}))}
+        t.eq("so does a record whose renditions, subtitles or fonts can't be read, or are two times one file",
+             {n: bool(asked(of=x)) for n, x in records.items()}, dict.fromkeys(records, True))
+        t.eq("a package names no more than it has: without subtitles, fonts, thumbnails and a master in its record it goes as well",
+             asked(of={"renditions": named[0]["renditions"]}), [])
+
+        # links
+        beside = os.path.join(tmp, "beside")
+        shutil.rmtree(beside, ignore_errors=True)
+        shutil.copytree(os.path.join(folder, "hls", "a0"), beside)
+        links = {"a segment, to the original": ("hls/v0/seg-00002.m4s", path), "to a file beside it": ("hls/v0/seg-00002.m4s", "seg-00001.m4s"), "a subtitle": ("subs/0.vtt", path)}
+        linked = {n: asked(files={**named[1], at: to}, links=[at]) for n, (at, to) in links.items()}
+
+        def with_link(where, to, first=lambda: None):
+            packaged()
+            first()
+            os.symlink(to, os.path.join(folder, where) if where else folder)
+            return rec.deletion_problems(path, whole_sha, folder, json.load(open(os.path.join(folder, "package.json"))))
+        moved = lambda where: lambda: shutil.move(os.path.join(folder, where) if where else folder, os.path.join(tmp, "moved " + where.replace("/", " ")))  # noqa: E731
+        linked["a rendition's folder"] = with_link("hls/a0", beside, lambda: shutil.rmtree(os.path.join(folder, "hls", "a0")))
+        linked["the folder of all of them"] = with_link("hls", os.path.join(tmp, "moved hls"), moved("hls"))
+        linked["the version's own folder"] = with_link("", os.path.join(tmp, "moved "), moved(""))
+        linked["the same, by a path that ends in a slash"] = rec.deletion_problems(path, whole_sha, folder + "/", json.load(open(os.path.join(folder, "package.json"))))
+        os.remove(folder)
+        linked["one no file of the package goes by"] = with_link("hls/.DS_Store", path)
+        linked["one that leads nowhere"] = with_link("notes", os.path.join(tmp, "nowhere"))
+        t.eq("a link in the folder of a version keeps its original, wherever it leads and whatever hashes through it: what it leads to may be what is deleted",
+             {n: any("is a link" in x for x in said) for n, said in linked.items()}, dict.fromkeys(linked, True))
+        packaged()
+        os.remove(os.path.join(folder, "hls/v0/seg-00002.m4s"))
+        os.link(os.path.join(tmp, "o.mkv"), os.path.join(tmp, "second name"))
+        with open(os.path.join(tmp, "segment"), "wb") as f:
+            f.write(named[1]["hls/v0/seg-00002.m4s"])
+        os.link(os.path.join(tmp, "segment"), os.path.join(folder, "hls/v0/seg-00002.m4s"))
+        above = os.path.join(tmp, "above")
+        os.symlink(tmp, above)
+        t.eq("a second name of a segment's bytes is no such link, as they stay when one goes; and the library may lie behind one",
+             (rec.deletion_problems(path, whole_sha, folder, asked_with), rec.deletion_problems(path, whole_sha, os.path.join(above, "v"), asked_with)), ([], []))
     t.eq("a package record names the sources its manifest does, and none where that gives no list of ids",
          [rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", {"sourceIds": x}, [])[0].get("sourceIds") for x in (ids, "x", [], ["x"], ids[:1] * 2)],
          [ids, None, None, None, None])

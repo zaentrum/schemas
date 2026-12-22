@@ -1289,40 +1289,121 @@ def sha256_of(f, until=None, each=None):
     return "sha256:" + h.hexdigest()
 
 
-def still_the_file(f, sha256, seen=None):
+def still_the_file(f, sha256):
     """The check to make right before an original is deleted, on the file opened by its path (f): whether it is still the
-    one whose contents its scan and its read-through read. True where it has the inode, size and time seen of it when it
-    was last read whole (seen: the (st_dev, st_ino, st_size, st_mtime_ns) of that open file), or where every byte of it, read
-    again, makes sha256. The gate itself reads no file: a qh1 is of a file's two ends and its size alone, and doesn't
-    see a change between them."""
-    try:
-        st = os.fstat(f.fileno())
-    except (OSError, ValueError):
-        return False
-    if seen is not None and tuple(seen) == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns):
-        return True
+    one whose contents its scan and its read-through read: every byte of it, read again, makes sha256. Always read: an
+    inode, a size and a time are those of a file written over in its place whose time was set back, and a qh1, all the gate
+    has, is of a file's two ends and its size alone. None of them sees a change between."""
     return isinstance(sha256, str) and sha256_of(f) == sha256
 
 
-def deletion_problems(original, sha256, folder, package, seen=None):
+def links_in(folder):
+    """The symbolic links of a version's folder, by path relative to it, sorted ('.' for the folder itself): one to a file or
+    to a folder, whatever its name and wherever it leads. OSError where a folder can't be listed."""
+    def fail(e):
+        raise e
+    top = os.path.normpath(folder)
+    out = ["."] if os.path.islink(top) else []
+    for base, dirs, files in os.walk(top, onerror=fail):
+        out += [os.path.relpath(p, top) for p in (os.path.join(base, n) for n in dirs + files) if os.path.islink(p)]
+    return sorted(out)
+
+
+NO_BYTES = hashlib.sha256(b"").hexdigest()
+
+
+def files_lacking(package, listed):
+    """What a package record names that the checksums beside it (listed: {path: hex sha256}, read_sums) don't hold, [why]:
+    checksums that list what there is close a chain round a package without its sound as well.
+
+    The folder of each rendition (dir) holds, not deeper, a playlist, the init its segments need (init.*), and as many files
+    beside those as the rendition says it has segments, at least one; a subtitle's file is listed, of vobsub the .sub
+    beside its .idx too, and so are its script (styled), its own rendition's playlist (hls), every font, the master playlist, the
+    trickplay's thumbnails and each trailer's manifest. A file of no bytes is none, but a subtitle's: a stream without a
+    cue makes one. No two of them are one folder or one file: what one of them has would be said of both. A part of the record that can't be read is lacking."""
+    out, taken, inside = [], set(), {}
+    for path, digest in listed.items():
+        base, _, name = path.rpartition("/")
+        if digest != NO_BYTES:
+            inside.setdefault(base, []).append(name)
+
+    def rows(of, key, what):
+        value = of.get(key)
+        if value is None:
+            return []
+        if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
+            out.append(f"{what} of package.json can't be read")
+            return []
+        return value
+
+    def need(what, path, empty=False):
+        if not isinstance(path, str) or path not in listed or listed[path] == NO_BYTES and not empty:
+            out.append(f"{what}, {path!r}, is no file its checksums list, or an empty one")
+        elif path in taken:
+            out.append(f"{what}, {path!r}, is another's too")
+        else:
+            taken.add(path)
+
+    def need_folder(what, path, segments=None):
+        names = inside.get(path, []) if isinstance(path, str) and path else []
+        lists, inits = ([n for n in names if hit(n)] for hit in (lambda n: n.endswith(".m3u8"), lambda n: n.startswith("init.")))
+        if not lists or segments is not None and (not inits or not gate_count(segments)
+                                                  or len(names) - len(lists) - len(inits) < segments):
+            out.append(f"{what}, {path!r}, does not hold what it is made of: {len(names) - len(lists) - len(inits)} segments of {segments!r}, "
+                       f"{len(inits)} init, {len(lists)} playlists")
+        elif path in taken:
+            out.append(f"{what}, {path!r}, is another's too")
+        else:
+            taken.add(path)
+
+    package = gate_dict(package)
+    ren = package.get("renditions")
+    if not isinstance(ren, dict) or not ren.get("video"):
+        out.append("package.json names no video rendition")
+    for kind in ("video", "audio", "audioSurround"):
+        for n, x in enumerate(rows(gate_dict(ren), kind, f"renditions.{kind}")):
+            need_folder(f"the folder of renditions.{kind}[{n}]", x.get("dir"), x.get("segments") if gate_count(x.get("segments")) else 0)
+    for n, x in enumerate(rows(package, "subtitles", "subtitles")):
+        path = x.get("path")
+        need(f"the file of subtitles[{n}]", path, empty=True)
+        if x.get("format") == "vobsub":
+            need(f"the pictures of subtitles[{n}]", os.path.splitext(path)[0] + ".sub" if isinstance(path, str) else None, empty=True)
+        if x.get("styled") is not None:
+            need(f"the script of subtitles[{n}]", gate_dict(x["styled"]).get("path"))
+        if x.get("hls") is not None:
+            need_folder(f"the rendition of subtitles[{n}]", x["hls"])
+    for n, x in enumerate(rows(package, "fonts", "fonts")):
+        need(f"the file of fonts[{n}]", x.get("path"))
+    for n, x in enumerate(rows(package, "trailers", "trailers")):
+        need(f"the manifest of trailers[{n}]", x.get("manifestPath"))
+    for key, inner, what in (("hls", "master", "the master playlist"), ("trickplay", "vttPath", "the thumbnails")):
+        if package.get(key) is not None:
+            need(what, gate_dict(package[key]).get(inner))
+    return out
+
+
+def deletion_problems(original, sha256, folder, package):
     """The one check whoever deletes an original makes right before it, after version_gate named nothing but what a person
     accepted: what is wrong now with the original's file and with the package that stands for it, on the disk. An empty
     list, and only that, lets it go. The gate itself reads no file, and what it went by may be hours old.
 
     original is the path of the file about to be deleted, sha256 what the scan and the read-through the gate went by say of
-    it, and seen what still_the_file takes. folder is the folder of the version whose package stands for it, and package the
+    it: it is read whole, always (still_the_file). folder is the folder of the version whose package stands for it, and package the
     package record the gate was asked with: the one there has to be the same, its chain whole, and every file it lists there
-    with the bytes it was hashed with (chain_problems, full), none of its checksums pending. It reads the original once,
-    where seen doesn't tell, and every file of the folder; an original the folder keeps is one of those."""
+    with the bytes it was hashed with (chain_problems, full), none of its checksums pending. The checksums have to list what
+    the record names (files_lacking), and nothing in the folder may be a symbolic link (links_in): the bytes behind one lie
+    elsewhere, in the very original that goes perhaps, and are read as well as any today. It reads the original once,
+    and every file of the folder; an original the folder keeps is one of those."""
     out = []
     f = open_original(original)
     if f is None:
         out.append("the original can't be opened as a file")
     else:
         with f:
-            if not still_the_file(f, sha256, seen):
+            if not still_the_file(f, sha256):
                 out.append("the original is not the file its scan and its read-through read")
     try:
+        out += [f"{rel} is a link: what it leads to is no part of the package" for rel in links_in(folder)]
         with open(os.path.join(folder, "version.json"), encoding="utf-8") as g:
             kept = json.load(g).get("originalFiles") or []
         with open(os.path.join(folder, "package.json"), encoding="utf-8") as g:
@@ -1333,6 +1414,7 @@ def deletion_problems(original, sha256, folder, package, seen=None):
                             sha_file(os.path.join(folder, SUMS))):
             out.append("the package does not stand: it is not complete, or its checksums are pending or not the ones it names")
         out += chain_problems(folder, kept=kept, full=True)
+        out += files_lacking(now, read_sums(os.path.join(folder, SUMS))[0])
     except (OSError, ValueError, AttributeError, TypeError) as e:
         out.append(f"the package can't be read: {type(e).__name__}")
     return out
