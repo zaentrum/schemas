@@ -1185,11 +1185,16 @@ def test_records(t):
 A53_CC = bytes([0xB5, 0x00, 0x31]) + b"GA94" + bytes([0x03, 0x40 | 2, 0xFF, 0xFC, 0x94, 0x2C, 0xFC, 0xC8, 0x49, 0xFF])
 
 
+# The file block of a source record of the tests' made-up originals, and what a scan of that file says it read.
+ORIGINAL = {"name": "original.mkv", "kind": "stream-container", "sizeBytes": 4 << 30, "fixity": {"qh1": "sha256:" + "5a" * 32}}
+READ_OF = {"sizeBytes": ORIGINAL["sizeBytes"], "qh1": ORIGINAL["fixity"]["qh1"]}
+
+
 def clean_scan(end, codec="h264", start=0.0, **more):
     """A scan of every packet of a picture of codec from start to end (seconds) at 25 frames a second, complete, that
-    found no caption signature, as a record or a deletion's read keeps it; more, what it says otherwise."""
+    found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise."""
     return dict({"form": 1, "codec": codec, "complete": True, "packets": round((end - start) * 25),
-                 "span": {"start": start, "end": end}, "captions": False}, **more)
+                 "span": {"start": start, "end": end}, "captions": False, **READ_OF}, **more)
 
 
 def captioned_clips(tmp):
@@ -1298,9 +1303,10 @@ def test_captions_and_fields(t):
     rec = load_tool(RECORDS)
 
     def source(probe, captions=None, signature=None):
-        doc, _ = rec.source_record(str(uuid.uuid4()), "Example Film (2024).mkv", 1, taken_at=GOLDEN_AT,
+        path = probe["format"]["filename"]
+        doc, _ = rec.source_record(str(uuid.uuid4()), "Example Film (2024).mkv", os.path.getsize(path), taken_at=GOLDEN_AT,
                                    taken_by="packager", library_path="Example Film (2024)/Example Film (2024).mkv",
-                                   qh1="sha256:" + "0" * 64, probe=probe, probe_version="ffprobe test",
+                                   qh1=rec.qh1(path), probe=probe, probe_version="ffprobe test",
                                    **({} if captions is None else {"captions": captions}),
                                    **({} if signature is None else {"signature": signature}))
         return doc
@@ -1391,7 +1397,8 @@ def test_captions_and_fields(t):
                   **{n: ([0], {"codec": "h264", "complete": False, "captions": True})
                      for n in ("LATE", "LATER", "LONG_CC", "TAIL", "BETWEEN", "NO_KEY")},
                   **{n: ([0], {"codec": "h264", "complete": True, "captions": False, "packets": e * 25,
-                               "span": {"start": 0.0, "end": float(e)}})
+                               "span": {"start": 0.0, "end": float(e)}, "sizeBytes": os.path.getsize(clips[n]),
+                               "qh1": rec.qh1(clips[n])})
                      for n, e in (("PLAIN", 2), ("LONG", 120), ("SHORT60", 60))}})
             # captions no window sees: past the last one, and between two
             gone_blind = {}
@@ -1413,6 +1420,16 @@ def test_captions_and_fields(t):
                  "by the scan alone",
                  gone_blind, {"TAIL": (six_none, [True] * 6), "BETWEEN": (six_none, [True] * 6),
                               "LONG": (six_none, [True, True, False, True, True, False])})
+            other = dict(read["LONG"][0], scan=scans["LONG"][0])
+            of_other = {}
+            for n in ("BETWEEN", "LONG"):
+                plan = rec.plan_of(probes[n], 120000, source(probes[n])["file"])
+                goes = lambda r, *reads: "closedCaptions" not in rec.deletion_gate(
+                    [rec.essence_as_read(r["essence"], list(reads), plan)], {}, rec.gate_holds([r], (), [probes[n]], list(reads)))
+                of_other[n] = [goes(source(probes[n]), other), goes(source(probes[n], read["LONG"], scans["LONG"]))]
+            t.eq("a scan speaks for the file it read alone: the read of a picture without captions, given for another file "
+                 "of the same length, codec, rate and pictures that has them, in its deletion or in its record, tells "
+                 "nothing of it; given for its own it does", of_other, {"BETWEEN": [False, False], "LONG": [True, True]})
             windows, rec.CAPTION_WINDOWS = rec.CAPTION_WINDOWS, (0.0,)
             try:
                 first = rec.caption_windows(clips["LATE"], probes["LATE"])
@@ -1564,20 +1581,25 @@ def test_captions_and_fields(t):
         said = []
         # 5000 packets of a byte each at 25 a second, from 0.5 s: the 200 s the probe gives
         coded = dict(probe, streams=[*probe["streams"][:2], dict(probe["streams"][2], codec_name="h264")])
-        coded_plan = rec.plan_of(coded, 200000)
-        listed = lambda n=5000, size=1: "#tb 0: 1/100\n#media_type 0: video\n" + "".join(
+        coded_plan = rec.plan_of(coded, 200000, {"sizeBytes": 11, "fixity": {
+            "qh1": "sha256:" + hashlib.sha256(b"an original" + (11).to_bytes(8, "big")).hexdigest()}})
+        listed = lambda n=5000, size=1, as_="h264": f"#tb 0: 1/100\n#media_type 0: video\n#codec_id 0: {as_}\n" + "".join(
             f"0, {50 + i * 4 - 8}, {50 + i * 4}, {4}, {size}, 0x0000{', F=0x0' if i else ''}\n" for i in range(n))
         found = b"\xb5\x00\x31GA94\x03" + b"x" * 64
 
         original = os.path.join(tmp, "o.mkv")
         with open(original, "wb") as f:
             f.write(b"an original")
+        of_original = {"sizeBytes": 11, "qh1": rec.qh1(original)}
 
         def scanning(out, listing_, err="", code=0, body="", file=original, of=coded):
             with open(fake_ffmpeg, "w") as f:
                 f.write(f"#!{sys.executable}\nimport os, sys, time\na = sys.argv\n"
                         "assert '-xerror' in a and a.count('-copyinkf') == 2 and a[a.index('-threads') + 1] == '1', a\n"
                         f"assert ('-ignore_editlist' in a) is {of['format'].get('format_name') == rec.CHAPTER_CONTAINER}, a\n"
+                        "assert a[a.index('-i') + 1].startswith('/dev/fd/'), a\n"
+                        f"assert a[a.index('-copyts') - 2:a.index('-copyts')] == ['-f', '{of['format']['format_name'].split(',')[0]}'] "
+                        f"or {of['format']['format_name']!r} not in {rec.CONTAINERS!r}, a\n"
                         f"os.write(int(a[-1].split(':')[1]), {listing_!r}.encode())\n"
                         f"sys.stdout.buffer.write({out!r}); sys.stdout.flush()\n{body}\n"
                         f"sys.stderr.write({err!r})\nsys.exit({code})\n")
@@ -1597,7 +1619,7 @@ def test_captions_and_fields(t):
              "nothing, and listed as many bytes as it handed on; one that said an error, exited with one, handed on "
              "other bytes than it listed, or whose listing can't be read is cut short, and one that handed on "
              "nothing tells nothing; a signature found is found whatever came after",
-             said, [(clean_scan(200.5, start=0.5), {2: False}), (short_of, {}), (short_of, {}), (None, {}),
+             said, [(clean_scan(200.5, start=0.5, **of_original), {2: False}), (short_of, {}), (short_of, {}), (None, {}),
                     (dict(short_of, captions=True), {2: True}), (short_of, {}), (short_of, {}), (short_of, {})])
         t.eq("and a scan that ends without an error but before the picture does is no none: the gate holds what it "
              "read to the probe's length",
@@ -1611,10 +1633,23 @@ def test_captions_and_fields(t):
              (scanning(every, listed(), body=f"open({changing!r}, 'a').write('more')", file=changing)[0],
               scanning(every, listed(), of=dict(coded, format=dict(coded["format"], format_name=rec.CHAPTER_CONTAINER)))[0],
               scanning(found, "", of=dict(coded, streams=[dict(coded["streams"][2], codec_name="vc1")]))),
-             (short_of, clean_scan(200.5, start=0.5), (None, {})))
+             (short_of, clean_scan(200.5, start=0.5, **of_original), (None, {})))
         t.eq("a path that can't be read as a file - none there, a name ffmpeg would read as a protocol of its own, a "
              "folder - is never read whole, whatever ffmpeg made of it: nothing is told",
              [scanning(every, listed(), file=x) for x in ("/nowhere/o.mkv", "file:" + original, tmp)], [(None, {})] * 3)
+        swapped, other = os.path.join(tmp, "swapped.mkv"), os.path.join(tmp, "other.mkv")
+        for path_, data in ((swapped, b"the one opened"), (other, b"the one put there meanwhile")):
+            with open(path_, "wb") as f:
+                f.write(data)
+        was = {"sizeBytes": 14, "qh1": rec.qh1(swapped)}
+        opened = scanning(every, listed(), file=swapped, body=f"os.replace({other!r}, {swapped!r}) if os.path.exists({other!r}) else None\n"
+                          "assert open(a[a.index('-i') + 1], 'rb').read() == b'the one opened', a")[0]
+        t.eq("the file is opened once: what is read, and the size and the qh1 the scan carries, are that open file's, "
+             "never those of one put at its path meanwhile; and ffmpeg is told the container the probe found",
+             (opened, open(swapped, "rb").read()), (clean_scan(200.5, start=0.5, **was), b"the one put there meanwhile"))
+        t.eq("a listing that names another codec than the probe's picture, or none, is no scan of that picture",
+             [scanning(every, listed(as_="mpeg2video"))[0], scanning(every, listed().replace("#codec_id", "#codec"))[0]],
+             [short_of] * 2)
         bounds = dict(rec.CAPTION_SCAN["bounds"])
         hung = []
         try:
@@ -1893,11 +1928,11 @@ else:
     picture = {"format": {"duration": "1000.0", "format_name": "matroska,webm", "start_time": "0.000000"}, "streams": [
         {"index": 0, "codec_type": "video", "codec_name": "h264", "height": 1080, "field_order": "progressive",
          "disposition": {}, "start_time": "0.000000", "avg_frame_rate": "25/1"}]}
-    plan = rec.plan_of(picture, 1000000)
+    plan = rec.plan_of(picture, 1000000, ORIGINAL)
     planned = lambda *more: {"windows": [win(a, p, False) for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))],
                              "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **dict(more)}
     clean = clean_scan(1000.0)
-    essence = lambda read=None, scan=None: rec.probed(picture, captions={0: read} if read is not None else None,
+    essence = lambda read=None, scan=None: rec.probed(picture, file=ORIGINAL, captions={0: read} if read is not None else None,
                                                       signature={0: scan} if scan is not None else None)["essence"]
     has = essence([win(0.1, 100.0, False), win(0.5, 500.0)])
     none = essence(planned(), clean)
@@ -1915,7 +1950,7 @@ else:
     t.eq("a picture's windows that show none make it know it has none only where its packets, read whole, carry no "
          "caption signature, HEVC as H.264, and a scan proves it was whole: a signature said to be not there, as "
          "records before record logic 12 kept it, does not",
-         [[rec.probed(of, captions={0: nothing}, signature=sig)["essence"].get("closedCaptionsKnown")
+         [[rec.probed(of, file=ORIGINAL, captions={0: nothing}, signature=sig)["essence"].get("closedCaptionsKnown")
            for sig in (None, {0: False}, {0: clean_scan(1000.0, codec)}, {0: True})]
           for of, codec in ((picture, "h264"), (hevc, "hevc"))],
          [[None, None, True, True]] * 2)
@@ -1932,14 +1967,14 @@ else:
           rec.scan_tells_none(clean, None)), (dict.fromkeys(wrong, False), True, False))
     unknown = dict(picture, streams=[dict(picture["streams"][0], codec_name="vc1")])
     t.eq("nor does a scan of a codec the plan knows no signature of, however whole it says it was",
-         (rec.scan_tells_none(clean_scan(1000.0, "vc1"), rec.plan_of(unknown, 1000000)),
-          rec.probed(unknown, captions={0: nothing}, signature={0: clean_scan(1000.0, "vc1")})["essence"].get(
+         (rec.scan_tells_none(clean_scan(1000.0, "vc1"), rec.plan_of(unknown, 1000000, ORIGINAL)),
+          rec.probed(unknown, file=ORIGINAL, captions={0: nothing}, signature={0: clean_scan(1000.0, "vc1")})["essence"].get(
               "closedCaptionsKnown")), (False, None))
     off = lambda fmt, codec="h264", *more: rec.probed(
         {"format": {"duration": "1000.0", "format_name": fmt}, "streams": [
             {"index": 0, "codec_type": "video", "codec_name": codec, "height": 1080, "disposition": {},
              "start_time": "0.000000", "avg_frame_rate": "25/1"}, *more]},
-        captions={0: planned()}, signature={0: clean_scan(1000.0, codec)})
+        captions={0: planned()}, signature={0: clean_scan(1000.0, codec)}, file=ORIGINAL)
     data = {"index": 1, "codec_type": "data", "codec_name": "bin_data", "codec_tag_string": "[0][0][0][0]"}
     cover = {"index": 1, "codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
     offs = [off("asf"), off("matroska,webm", "vc1"), off("mpegts", "h264", data),
@@ -1949,7 +1984,7 @@ else:
             off("matroska,webm", "h264", dict(cover, codec_name="h264", disposition={})),
             off("matroska,webm", "h264", dict(cover, nb_frames="2400")),
             rec.probed({"format": {"duration": "1000.0", "format_name": "mpegts"}, "streams": [
-                dict(picture["streams"][0], height=486)]}, captions={0: nothing}, signature={0: clean})]
+                dict(picture["streams"][0], height=486)]}, captions={0: nothing}, signature={0: clean}, file=ORIGINAL)]
     t.eq("off the closed lists of how captions are carried — a container, a film's codec or a stream not on them, "
          "one axis at a time, in the analyzer's names —, windows and a scan of every packet that show none do not make a "
          "file know it has none; a cover is no film, a timecode track is on them, a Matroska caption track ffmpeg "
@@ -1989,7 +2024,7 @@ else:
                                                                             "codec_tag_string": "c708"}]}])],
          [{"closedCaptions": "a stream of its record is closed captions of its own"},
           {"closedCaptions": "a stream of its probe is closed captions of its own"}])
-    counted = rec.probed(picture, captions={0: planned(("windows", [dict(planned()["windows"][0], interlacedFrames=3),
+    counted = rec.probed(picture, file=ORIGINAL, captions={0: planned(("windows", [dict(planned()["windows"][0], interlacedFrames=3),
                                                                      *planned()["windows"][1:]]))})
     t.eq("a picture whose field order says progressive but a window of which counted interlaced frames is in "
          "fields",
@@ -2020,19 +2055,20 @@ else:
              windows_only(reads[0]), windows_only(reads[7]), *(dict(reads[0], scan=s) for s in wrong.values()),
              dict(reads[0], scan={"form": 1, "codec": "h264", "complete": False, "captions": True})))],
          [(False, None)] * (2 + len(wrong)) + [(True, True)])
-    hevc_plan = rec.plan_of(hevc, 1000000)
+    hevc_plan = rec.plan_of(hevc, 1000000, ORIGINAL)
     gone = lambda probe, record, r, over: sorted(
         k for k in rec.deletion_gate([rec.essence_as_read(record["essence"], r, over)], {},
                                      rec.gate_holds([record], probes=[probe], reads=[r]))
         if k in ("closedCaptions", "interlaced"))
     keeps = ["closedCaptions"]
+    taken = lambda p, **more: dict(rec.probed(p, file=ORIGINAL, **more), file=ORIGINAL)
     t.eq("the gate keeps an original whose packets were not read whole for a caption signature, though a deletion's "
          "read of windows tells none - a whole read of it too -, HEVC as H.264, and one whose record says no "
          "signature was found without the scan that proves it; and lets one go whose scan, the read's, found none",
-         [[gone(p, rec.probed(p), windows_only(reads[0]), over), gone(p, rec.probed(p), windows_only(reads[7]), over),
-           gone(p, rec.probed(p, signature={0: False}), windows_only(reads[0]), over),
-           gone(p, rec.probed(p), dict(reads[0], scan=clean_scan(1000.0, other)), over),
-           gone(p, rec.probed(p), dict(reads[0], scan=clean_scan(1000.0, codec)), over)]
+         [[gone(p, taken(p), windows_only(reads[0]), over), gone(p, taken(p), windows_only(reads[7]), over),
+           gone(p, taken(p, signature={0: False}), windows_only(reads[0]), over),
+           gone(p, taken(p), dict(reads[0], scan=clean_scan(1000.0, other)), over),
+           gone(p, taken(p), dict(reads[0], scan=clean_scan(1000.0, codec)), over)]
           for p, codec, other, over in ((picture, "h264", "hevc", plan), (hevc, "hevc", "h264", hevc_plan))],
          [[keeps, keeps, keeps, keeps, []]] * 2)
     t.eq("and the worst of several reads decides: one that shows captions, or one that failed, beside a clean one",
@@ -2231,7 +2267,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "33bcaca9b6cc17235b1f3dae68deea53e62a73aeb9bbc955522e5afc76bc6cfb"
+PLAN_SHA256 = "b3f55187ff365a0a9700ccf410444880e94c634eefd531ef7300eb81ce0c055b"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2276,7 +2312,7 @@ def test_plan_and_gate(t):
     stream = {"codec_type": "video", "disposition": {}, "start_time": "2.5", "duration": "100.0",
               "avg_frame_rate": "25/1", "r_frame_rate": "50/1"}
     drop = lambda *keys: {k: v for k, v in stream.items() if k not in keys}
-    span_of = lambda p: p and {k: v for k, v in p.items() if k != "codec"}
+    span_of = lambda p: p and {k: v for k, v in p.items() if k in ("start", "end", "step")}
     of = lambda st, fmt=None, ms=None: span_of(rec.plan_of({"format": fmt or {}, "streams": [st]}, ms))
     t.eq("the plan names the picture's codec as the stored probe gives it, and none where it gives none",
          [rec.plan_of({"format": {}, "streams": [st]})["codec"]
@@ -2416,7 +2452,7 @@ def test_plan_and_gate(t):
                           "disposition": {}, "start_time": "0.000000", "avg_frame_rate": "25/1"}]}
     six = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
            for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(rec.plan_of(probe, 1000000)))]
-    claims = lambda streams: {"streams": streams, "offList": [], "container": {"durationMs": 1000000},
+    claims = lambda streams: {"file": ORIGINAL, "streams": streams, "offList": [], "container": {"durationMs": 1000000},
                               "essence": {"closedCaptions": False, "closedCaptionsKnown": True, "interlaced": False}}
     picture = lambda **more: dict({"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive",
                                    "dispositions": {}, "captionWindows": six, "captionSpan": {"start": 0.0, "end": 1000.0},
@@ -2460,6 +2496,12 @@ def test_plan_and_gate(t):
                of_codec("vp9"), bare),
               ("a scan that found captions no window shows", scanned(captionScan=ended, captionSignature=True), probe, carries),
               ("a scan that found captions, its signature said not there", scanned(captionScan=ended), probe, carries),
+              ("a scan of a file of another size", scanned(captionScan=dict(clean, sizeBytes=clean["sizeBytes"] + 1)), probe, bare),
+              ("a scan of a file of another qh1", scanned(captionScan=dict(clean, qh1="sha256:" + "5b" * 32)), probe, bare),
+              ("a scan that names no size", scanned(captionScan={k: v for k, v in clean.items() if k != "sizeBytes"}), probe, unreadable),
+              ("a scan that names no qh1", scanned(captionScan={k: v for k, v in clean.items() if k != "qh1"}), probe, unreadable),
+              ("a scan whose qh1 is none", scanned(captionScan=dict(clean, qh1="5a" * 32)), probe, unreadable),
+              ("a scan that says more than a scan does", scanned(captionScan=dict(clean, partial=True)), probe, unreadable),
               ("a scan with no codec", scanned(captionScan={k: v for k, v in clean.items() if k != "codec"}), probe, unreadable),
               ("a scan that is null", scanned(captionScan=None), probe, unreadable),
               ("a complete scan of no span", scanned(captionScan=dict(clean, span=None)), probe, unreadable),
@@ -2470,10 +2512,16 @@ def test_plan_and_gate(t):
          "another form or codec, or can't be read, however its windows look; the same in all three copies",
          [[(n, m.gate_holds([claims([p])], (), [of]).get("closedCaptions")) for n, p, of, _ in weaker] for m in readers],
          [[(n, why) for n, _, _, why in weaker]] * len(readers))
+    whose = [ORIGINAL, None, {}, {"sizeBytes": ORIGINAL["sizeBytes"]}, {"fixity": ORIGINAL["fixity"]},
+             dict(ORIGINAL, sizeBytes=str(ORIGINAL["sizeBytes"])), dict(ORIGINAL, fixity={"qh1": None}), dict(ORIGINAL, fixity="x")]
+    t.eq("no scan speaks for a file its record gives no size or no qh1 of: only one of the very file the record "
+         "describes lets the original go; the same in all three copies",
+         [[m.gate_holds([dict(claims([scanned()]), file=f)], (), [probe]).get("closedCaptions") is None for f in whose]
+          for m in readers], [[True] + [False] * 7] * len(readers))
     # the deletion's own read stands for the scan its record lacks, of a version of one source alone
     of_read = lambda scan=None, **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0},
                                              **({} if scan is None else {"scan": scan}), **more)
-    plan_ = rec.plan_of(probe, 1000000)
+    plan_ = rec.plan_of(probe, 1000000, ORIGINAL)
     old, new = claims([picture()]), claims([scanned()])
     goes = lambda m, sources, *reads: "closedCaptions" not in m.deletion_gate(
         [m.essence_as_read(s["essence"], list(reads), plan_) for s in sources], {},
@@ -2501,10 +2549,10 @@ def test_gate_film_and_counts(t):
             "start_time": "0.000000", "avg_frame_rate": "25/1"}
     probe = lambda *streams: {"format": {"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"},
                               "streams": list(streams or [film])}
-    plan = rec.plan_of(probe(), 1000000)
+    plan = rec.plan_of(probe(), 1000000, ORIGINAL)
     six = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
            for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
-    record = lambda *streams: {"streams": list(streams), "offList": [], "container": {"durationMs": 1000000},
+    record = lambda *streams: {"file": ORIGINAL, "streams": list(streams), "offList": [], "container": {"durationMs": 1000000},
                                "essence": {"closedCaptions": False, "closedCaptionsKnown": True, "interlaced": False}}
     picture = lambda **more: dict({"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive",
                                    "dispositions": {}, "captionWindows": six, "captionSpan": {"start": 0.0, "end": 1000.0},
@@ -2647,8 +2695,8 @@ def test_gate_film_and_counts(t):
          "read (N/A): only for 0/0",
          [rec.plan_of({"streams": [dict(film, duration="100.0", avg_frame_rate=r, r_frame_rate="25/1")]})
           for r in ("1/100", "1/1", "1/2", "0/1", "N/A", "0/0")],
-         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264"}, None, None, None,
-          {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264"}])
+         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "file": (None, None)}, None, None, None,
+          {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "file": (None, None)}])
     rates = [({"r_frame_rate": "25/1"}, None), ({"avg_frame_rate": None, "r_frame_rate": "25/1"}, None),
              ({"avg_frame_rate": 25, "r_frame_rate": "25/1"}, None), ({"avg_frame_rate": "25"}, None),
              ({"avg_frame_rate": " 25/1"}, None), ({"avg_frame_rate": "+25/1"}, None),

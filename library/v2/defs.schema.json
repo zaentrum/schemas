@@ -135,18 +135,20 @@
     "captionGop": { "type": "number", "minimum": 0, "description": "The longest run between two keyframes among the picture's first 1200 packets, in seconds at its frame step, as the read found it; 0 where they list fewer than two keyframes. A window counts only where its first frame lies within max(10 s, this + 0.5 s) of its place (up to 30 s before it with keyframeBefore), and of a gop of 0 only at its place; where two places lie closer than 48 frame steps, this and 0.5 s, the picture is read whole." },
     "captionScan": {
       "type": "object",
-      "description": "A scan of every packet of a picture, none decoded, for a closed-caption signature, by the plan of library/v2/caption-windows.json (scan; libv2_records.caption_scan). It reads every byte of the original, so it is asked for only when a deletion of it is considered, never for every analysis: a picture or a read without one was read in windows alone, and that is how the two are told apart. Only a scan that is complete, of the plan's form, of the codec the stored probe gives, one whose signature the plan knows, over the plan's span and of packets enough to cover it, and that found none, tells none, beside windows that show none; any other is not known, and the deletion gate keeps the original.",
+      "description": "A scan of every packet of a picture, none decoded, for a closed-caption signature, by the plan of library/v2/caption-windows.json (scan; libv2_records.caption_scan). It reads every byte of the original, so it is asked for only when a deletion of it is considered, never for every analysis: a picture or a read without one was read in windows alone, and that is how the two are told apart. Only a scan that is complete, of the plan's form, of the file the source record describes (sizeBytes and qh1), of the codec the stored probe gives, one whose signature the plan knows, over the plan's span and of packets enough to cover it, and that found none, tells none, beside windows that show none; any other is not known, and the deletion gate keeps the original.",
       "required": ["form", "codec", "complete", "captions"],
       "additionalProperties": false,
       "if": { "properties": { "complete": { "const": true } } },
-      "then": { "required": ["packets", "span"] },
+      "then": { "required": ["packets", "span", "sizeBytes", "qh1"] },
       "properties": {
         "form": { "type": "integer", "minimum": 1, "description": "The plan's form of the scan (scan.form): which signatures it looks for, and how it reads. A scan of another form tells no none." },
         "codec": { "type": "string", "minLength": 1, "description": "The codec the picture was read as, as ffprobe names it: it says which signatures were looked for." },
         "complete": { "type": "boolean", "description": "Every packet was read, from the file's first to its last, without an error, a line on stderr or a bound hit, and the file was the same after it as before. False: cut short - at the first signature, or by a failure - and then only captions true tells anything." },
         "packets": { "type": "integer", "minimum": 0, "description": "Of a complete scan: how many packets it read." },
         "span": { "$ref": "#/$defs/captionSpan", "description": "Of a complete scan: the first presentation time of its packets to the end of the last one's, in seconds on the file's own timeline." },
-        "captions": { "type": "boolean", "description": "Whether a packet carries a signature. True is enough on its own, however far the scan came: the picture has closed captions." }
+        "captions": { "type": "boolean", "description": "Whether a packet carries a signature. True is enough on its own, however far the scan came: the picture has closed captions." },
+        "sizeBytes": { "type": "integer", "minimum": 0, "description": "Of a complete scan: the size of the file it read, taken from the open file it read, not from its path before or after. The gate takes the scan only where this is the source record's file.sizeBytes." },
+        "qh1": { "$ref": "#/$defs/sha256", "description": "Of a complete scan: the qh1 of the file it read, sha256(first 64 KiB || last 64 KiB || uint64be(size)), taken from the open file it read. The gate takes the scan only where this is the source record's file.fixity.qh1." }
       }
     },
     "essence": {

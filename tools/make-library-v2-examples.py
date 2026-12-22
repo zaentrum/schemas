@@ -185,11 +185,12 @@ def caption_read(duration_s, captions=True, counted=False):
             "span": {"start": 0.0, "end": duration_s}, "gop": 2.0}
 
 
-def packet_scan(duration_s, codec):
+def packet_scan(duration_s, codec, file):
     """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature, as
-    a deletion asks for it (the plan's scan)."""
+    a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block)."""
     return {"form": 1, "codec": codec, "complete": True, "packets": int(duration_s * 24),
-            "span": {"start": 0.0, "end": duration_s}, "captions": False}
+            "span": {"start": 0.0, "end": duration_s}, "captions": False, "sizeBytes": file["sizeBytes"],
+            "qh1": file["fixity"]["qh1"]}
 
 
 def picture_read(duration_s, captions=True, counted=False):
@@ -490,7 +491,7 @@ def movie():
           reason="space on the archive volume",
           accepted=["surround", "maxAudioChannels", "subtitleLanguages:en", "subtitleTracks"],
           captionsRead={**caption_read(734.0, captions=False, counted=True),
-                        "scan": packet_scan(734.0, src1["streams"][0]["codec"]), "at": "2026-09-20T08:00:00Z"})
+                        "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"]), "at": "2026-09-20T08:00:00Z"})
 
     # --- version two: the director's cut, in two files, both kept next to the package, each under the
     # name the library gives a part. What the names they arrived under and their folder claimed is in labels.

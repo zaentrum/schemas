@@ -271,13 +271,20 @@ def sha_file(p):
 def qh1(p):
     """sha256(first 64 KiB || last 64 KiB || uint64be(size)): cheap proof a large file is the one
     recorded, two reads however big the file is."""
-    size = os.path.getsize(p)
-    h = hashlib.sha256()
     with open(p, "rb") as f:
-        h.update(f.read(65536))
-        if size > 65536:
-            f.seek(max(size - 65536, 0))
-            h.update(f.read(65536))
+        return qh1_of(f)
+
+
+def qh1_of(f):
+    """qh1() of the open file f, from what it is open on, whatever its path names by now."""
+    size = os.fstat(f.fileno()).st_size
+    h = hashlib.sha256()
+    for at in (0, size - 65536) if size > 65536 else (0,):
+        f.seek(at)
+        left = 65536
+        while left and (part := f.read(left)):
+            h.update(part)
+            left -= len(part)
     h.update(size.to_bytes(8, "big"))
     return "sha256:" + h.hexdigest()
 
@@ -1028,28 +1035,46 @@ def caption_signature(path, probe):
     return {i: s["captions"] for i, s in caption_scan(path, probe).items() if s["captions"] or s["complete"]}
 
 
-def file_identity(path):
-    """What says the file at path is the one it was: its device, inode, size and time, or None where there is no
-    regular file."""
+def open_original(path):
+    """The regular file at path, open for reading, or None where there is none that can be: no file, a name no file
+    can have, a folder, a device, a pipe (never waited for)."""
     try:
-        st = os.stat(path)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     except (OSError, ValueError):  # ValueError: a name no file can have
         return None
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        return None
+    return os.fdopen(fd, "rb", buffering=0)  # what is read again is read from the file, never from a buffer
+
+
+def file_identity(f):
+    """What says the open file f is the one it was, or None where it can't be read: its device, inode, size and time,
+    and its qh1 (qh1_of), each from the open file, never from its path."""
+    try:
+        st = os.fstat(f.fileno())
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, qh1_of(f)
+    except (OSError, ValueError):
+        return None
 
 
 def caption_scan(path, probe):
     """The scan of every packet of the picture of the file at path (picture_stream) for a closed-caption signature,
     none decoded, by the plan (its scan, CAPTION_SCAN), as a record keeps it, by its stream index: {index: {form,
-    codec, complete, packets, span, captions}}. It reads every byte of the file: it is asked for only when a
-    deletion of the original is considered, never for every analysis.
+    codec, complete, packets, span, captions, sizeBytes, qh1}}. It reads every byte of the file: it is asked for only
+    when a deletion of the original is considered, never for every analysis.
+
+    The file is opened once, and everything is that open file's: its size and its qh1, which a complete scan carries
+    (sizeBytes, qh1) for the gate to hold it to its record's, and the bytes ffmpeg reads, which is given the open
+    file (/dev/fd) and never the path. Another file put at the path meanwhile is not the one read, and the scan does
+    not say it is. ffmpeg reads it as the container the probe found (-f), where the closed lists have it.
 
     One ffmpeg copies the packets twice in one read of the file: their bytes, searched for the signatures of the
     picture's codec, and their listing (framecrc: each one's times and size). Every packet: those before the first
     keyframe (-copyinkf), and those an MP4's edit list hides (-ignore_editlist). captions is true at the first
     packet that carries one, and the scan ends there. complete is true only where ffmpeg, stopping at the first
-    error (-xerror), exited 0 and said nothing, its listing could be read whole and counts exactly the bytes it
-    handed on, and the file is the same after it as before; packets and span ({start, end}: the first presentation
+    error (-xerror), exited 0 and said nothing, its listing could be read whole, names the codec the probe gives and
+    counts exactly the bytes it handed on, and the file is the same after it as before (file_identity); packets and span ({start, end}: the first presentation
     time to the last one's end, on the file's own timeline) are kept of such a scan alone, for the gate to hold it
     to the file's length by (scan_tells_none). A scan that ended otherwise is complete false: it tells nothing.
 
@@ -1061,18 +1086,31 @@ def caption_scan(path, probe):
     codec = str((v or {}).get("codec_name"))
     if v is None or codec not in CAPTION_SCAN["codecs"] or not shutil.which("ffmpeg"):
         return {}
-    bounds, before = CAPTION_SCAN["bounds"], file_identity(path)
+    original = open_original(path)
+    if original is None:
+        return {}
+    with original:
+        return scan_open(original, path, probe, v, codec)
+
+
+def scan_open(original, path, probe, v, codec):
+    """caption_scan() of the picture v, of codec, of the open file original; path only names it in what is raised."""
+    bounds, before = CAPTION_SCAN["bounds"], file_identity(original)
     if before is None:
         return {}
-    mp4 = ((probe.get("format") or {}).get("format_name")) == CHAPTER_CONTAINER
+    name = (probe.get("format") or {}).get("format_name")
+    mp4 = name == CHAPTER_CONTAINER
+    original.seek(0)  # /dev/fd may share the place the file is read at
     listing, handed = os.pipe()
     each = ["-map", f"0:{v['index']}", "-c", "copy", "-copyinkf", "-copypriorss", "1", "-f"]
     try:
         p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", str(bounds["threads"]),
-                              *(["-ignore_editlist", "1"] if mp4 else []), "-copyts", "-i", path,
+                              *(["-ignore_editlist", "1"] if mp4 else []),
+                              *(["-f", name.split(",")[0]] if name in CONTAINERS else []),
+                              "-copyts", "-i", f"/dev/fd/{original.fileno()}",
                               *each, "data", "pipe:1", *each, "framecrc", f"pipe:{handed}"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             pass_fds=(handed,), preexec_fn=lambda: read_bounds(bounds))
+                             pass_fds=(handed, original.fileno()), preexec_fn=lambda: read_bounds(bounds))
     except (OSError, subprocess.SubprocessError):
         os.close(listing)
         return {}
@@ -1080,7 +1118,7 @@ def caption_scan(path, probe):
         os.close(handed)
     moved, stalled, said = threading.Event(), threading.Event(), []
     until = time.monotonic() + bounds["timeoutS"]
-    seen = {"packets": 0, "bytes": 0, "base": None, "start": None, "end": None, "sound": True}
+    seen = {"packets": 0, "bytes": 0, "base": None, "codec": None, "start": None, "end": None, "sound": True}
 
     def errors():
         for line in p.stderr:
@@ -1095,6 +1133,9 @@ def caption_scan(path, probe):
                     base = re.match(rb"#tb 0: ([0-9]+)/([0-9]+)\s*$", line)
                     if base and int(base.group(2)):
                         seen["base"] = int(base.group(1)) / int(base.group(2))
+                    named = re.match(rb"#codec_id 0: (\S+)\s*$", line)
+                    if named:
+                        seen["codec"] = named.group(1).decode("ascii", "replace")
                     continue
                 m = re.match(rb"\s*0,\s*(-?[0-9]+),\s*(-?[0-9]+),\s*([0-9]+),\s*([0-9]+),\s*0x", line)
                 if m is None or seen["base"] is None:
@@ -1153,9 +1194,10 @@ def caption_scan(path, probe):
     if not total:
         return {}
     if code == 0 and not said and seen["sound"] and seen["bytes"] == total and seen["start"] is not None \
-            and not any(r.is_alive() for r in readers) and file_identity(path) == before:
+            and seen["codec"] == codec and not any(r.is_alive() for r in readers) and file_identity(original) == before:
         scan.update(complete=True, packets=seen["packets"],
-                    span={"start": round(seen["start"], 3), "end": round(seen["end"], 3)})
+                    span={"start": round(seen["start"], 3), "end": round(seen["end"], 3)},
+                    sizeBytes=before[2], qh1=before[4])
     return {v["index"]: scan}
 
 
@@ -1179,8 +1221,8 @@ def norm_stream(s, head=None, captions=None, signature=None):
         read = captions if isinstance(captions, dict) else {"windows": captions}
         windows = caption_windows_of(read.get("windows"))
         scan = scan_of(signature)
-        if scan is not None:
-            signature = True if scan["captions"] else False if scan["complete"] else None
+        if scan is not None or scan_shows(signature):
+            signature = True if signature["captions"] else False if signature["complete"] else None
         base.update({
             "type": "video", "profile": s.get("profile"),
             "level": s.get("level") if isinstance(s.get("level"), (int, float)) and s.get("level") >= 0 else None,
@@ -1207,8 +1249,7 @@ def norm_stream(s, head=None, captions=None, signature=None):
         if isinstance(signature, bool):
             base["captionSignature"] = signature
         if scan is not None:
-            base["captionScan"] = {k: scan[k] for k in ("form", "codec", "complete", "packets", "span", "captions")
-                                   if k in scan}
+            base["captionScan"] = {k: scan[k] for k in SCAN_KEYS if k in scan}
         return base
     if t == "audio":
         codec = (s.get("codec_name") or "").lower()
@@ -1532,8 +1573,8 @@ CAPTION_PLAN_JSON = r'''{
     "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
     "words": {
       "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures (hex) of its codec's kind (codecs), across the packets' borders too: t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as H.264, HEVC and AV1 carry it, prefix or suffix; userData, A53, DVD and SCTE-20 captions in an MPEG-1 or MPEG-2 picture's user data. A picture of a codec that is not in codecs is not scanned, and is not known",
-      "record": "{form, codec, complete, packets, span, captions}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end",
-      "none": "a scan tells none only where its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
+      "record": "{form, codec, complete, packets, span, captions, sizeBytes, qh1}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file. The windows of the same read are of that open file too: a writer that puts windows read earlier beside a scan first holds the size and the qh1 of the file they were read of to the scan's",
+      "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"
     }
   },
@@ -1720,9 +1761,19 @@ def frame_step_of(stream):
     return step if step is not None and 0 < step <= 1 / CAPTION_PLAN["minRate"] else None
 
 
-def plan_of(probe, duration_ms=None):
+def file_told(file):
+    """(size, qh1) of the file block of a source record (file: {sizeBytes, fixity: {qh1}}), or of a scan ({sizeBytes,
+    qh1}), each None where it gives none a file can have."""
+    file = gate_dict(file)
+    qh1 = file.get("qh1", gate_dict(file.get("fixity")).get("qh1"))
+    return gate_count(file.get("sizeBytes")), \
+        qh1 if isinstance(qh1, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", qh1) else None
+
+
+def plan_of(probe, duration_ms=None, file=None):
     """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step,
-    codec}, codec its picture's codec_name (what a scan of its packets is held to: scan_tells_none), start its picture's start_time (the format's where the picture gives none), end that plus its duration -
+    codec, file}, codec its picture's codec_name and file the size and the qh1 of the record's file (its file block,
+    file: file_told), what a scan of its packets is held to (scan_tells_none); start its picture's start_time (the format's where the picture gives none), end that plus its duration -
     where the picture gives none, the record's container.durationMs (duration_ms), and the format's duration
     only where the record gives none -, step its frame step (frame_step_of); its picture the probe's film
     (film_of). None where the probe is no probe, has no film or more than one, or gives no start, length or
@@ -1744,7 +1795,8 @@ def plan_of(probe, duration_ms=None):
     step = frame_step_of(picture)
     if start is None or length is None or length <= 0 or step is None:
         return None
-    return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name")}
+    return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name"),
+            "file": file_told(file)}
 
 
 def film_of(probe):
@@ -1860,18 +1912,24 @@ def windows_tell_none(read, plan):
     return all(b["start"] >= a["end"] and b["start"] > a["start"] for a, b in zip(ws, ws[1:]))
 
 
+# What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
+SCAN_KEYS = ("form", "codec", "complete", "packets", "span", "captions", "sizeBytes", "qh1")
+
+
 def scan_of(scan):
     """A scan of every packet of a picture (the plan's scan: a record's captionScan, or scan of a deletion's
-    captionsRead) where it can be read as one, else None: an object whose form is a whole number from 1, codec a
-    text, complete and captions booleans and, where it is complete, packets a whole number from 0 and span
-    {start, end}, numbers, end not before start."""
+    captionsRead) where it can be read as one, else None: an object of SCAN_KEYS alone whose form is a whole number
+    from 1, codec a text, complete and captions booleans and, where it is complete, packets a whole number from 0,
+    span {start, end}, numbers, end not before start, and sizeBytes and qh1 those of the file it read (file_told)."""
     if not isinstance(scan, dict) or not gate_count(scan.get("form")) or not isinstance(scan.get("codec"), str) \
-            or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool):
+            or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool) \
+            or any(k not in SCAN_KEYS for k in scan):
         return None
     if scan["complete"]:
         span = gate_dict(scan.get("span"))
         start, end = gate_number(span.get("start")), gate_number(span.get("end"))
-        if gate_count(scan.get("packets")) is None or start is None or end is None or end < start:
+        if gate_count(scan.get("packets")) is None or start is None or end is None or end < start \
+                or None in file_told(scan):
             return None
     return scan
 
@@ -1884,7 +1942,8 @@ def scan_shows(scan):
 
 def scan_tells_none(scan, plan):
     """Whether a scan tells that no packet of its picture carries a caption signature, by the plan (its scan, none)
-    over the plan's span the gate knows (plan_of): it can be read as one (scan_of), is of the plan's form, was read
+    over the plan's span the gate knows (plan_of): it can be read as one (scan_of), is of the plan's form, read the
+    file the record describes - the size and the qh1 it took of the file it read are both the record's -, was read
     as the codec the stored probe gives its picture, one whose signature the plan knows (codecs), to its end
     (complete), found none, and its own counts bear the end out: packets enough at the frame step to cover the
     plan's span, and a span that is the plan's, within the tolerance at either end (caption_tolerance). No scan, one
@@ -1892,7 +1951,7 @@ def scan_tells_none(scan, plan):
     scan = scan_of(scan)
     if plan is None or scan is None or scan["complete"] is not True or scan["captions"] is not False \
             or scan["form"] != CAPTION_SCAN["form"] or scan["codec"] not in CAPTION_SCAN["codecs"] \
-            or scan["codec"] != plan["codec"]:
+            or scan["codec"] != plan["codec"] or None in plan["file"] or file_told(scan) != plan["file"]:
         return False
     tol = caption_tolerance(plan)
     return (scan["packets"] * plan["step"] >= plan["end"] - plan["start"] - tol
@@ -2252,7 +2311,7 @@ def gate_holds(sources, packages=(), probes=(), reads=()):
                 out.setdefault("closedCaptions", f"its record's picture is {picture.get('codec')}, where its probe's "
                                                  f"film is {film.get('codec_name')}")
         essence = gate_dict(s.get("essence"))
-        plan = plan_of(probe, gate_dict(s.get("container")).get("durationMs"))
+        plan = plan_of(probe, gate_dict(s.get("container")).get("durationMs"), s.get("file"))
         scanned = len(sources) == 1 and bool(reads) and all(read_tells_none(r, plan) for r in reads) \
             and windows_tell_none(caption_read_of(picture), plan)
         if essence.get("closedCaptionsKnown") is True and not captions_known(streams, off, plan) and not scanned:
@@ -2404,14 +2463,15 @@ def fidelity(streams, container):
     return {"class": "derivative" if evidence else "unknown", "fingerprint": fingerprint, "evidence": evidence}
 
 
-def probed(probe, heads=None, captions=None, signature=None):
+def probed(probe, heads=None, captions=None, signature=None, file=None):
     """What a probe found in a file, in the terms a source record and an extra share: its container,
     every stream, whether it was already a re-encode, its essence, and what of it is off the closed lists
     of how captions and fields are carried (offList, which a source record keeps). The container's title tag is
     not among them, in any case: it routinely names where the file came from. heads are the first bytes
     of the attachments the probe gives no role by itself, by stream index (attachment_heads),
     captions a picture's caption read, by stream index (caption_windows), and signature the scan of its
-    packets for a caption signature, by stream index (caption_scan, or caption_signature)."""
+    packets for a caption signature, by stream index (caption_scan, or caption_signature); file is the record's file
+    block ({sizeBytes, fixity: {qh1}}), which a scan is held to: without it none tells that there is nothing."""
     fmt = probe.get("format") or {}
     tags = {k: text(v) for k, v in (fmt.get("tags") or {}).items() if text(v) and str(k).lower() != "title"}
     streams = [norm_stream(s, (heads or {}).get(s.get("index")), (captions or {}).get(s.get("index")),
@@ -2423,7 +2483,7 @@ def probed(probe, heads=None, captions=None, signature=None):
                  "writingApp": tags.get("writing_application"),
                  "creationTime": tags.get("creation_time"), "tags": tags}
     off = off_list(probe)
-    essence = source_essence(streams, probe.get("chapters") or [], off, plan_of(probe, container["durationMs"]))
+    essence = source_essence(streams, probe.get("chapters") or [], off, plan_of(probe, container["durationMs"], file))
     picture = picture_stream(probe)
     read = (captions or {}).get(picture["index"]) if picture is not None else None
     if picture is not None and picture["index"] in (captions or {}) \
@@ -2574,7 +2634,7 @@ def source_record(source_id, name, size_bytes, *, taken_at, taken_by, library_pa
     rec["labels"] = labels(name, folder)
     raw = None
     if probe:
-        facts = probed(probe, heads, captions, signature)
+        facts = probed(probe, heads, captions, signature, file)
         raw = json_bytes(scrub_probe(probe, file["name"]))
         rec.update(container=facts["container"], offList=facts["offList"], fidelity=facts["fidelity"],
                    streams=facts["streams"],

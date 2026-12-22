@@ -194,11 +194,20 @@ def after_scan_rule(r):
     rename_event(deletion(r), "20261224T081500Z-f2c3e669-original-deleted")
 
 
+def read_file(record):
+    """What a scan of the file a source record describes says of the file it read: its size and its qh1."""
+    return {"sizeBytes": record["file"]["sizeBytes"], "qh1": record["file"]["fixity"]["qh1"]}
+
+
+MOVIE_FILE = read_file(json.load(open(gone_sources(EXAMPLES)[0])))  # the movie's deleted original
+
+
 def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
-    """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, none with a caption
-    signature; more, what it says otherwise, a key whose value is None left out."""
+    """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, the movie's deleted
+    original's by default, none with a caption signature; more, what it says otherwise, a key whose value is None left
+    out."""
     scan = {"form": 1, "codec": codec, "complete": True, "packets": round(length * 24),
-            "span": {"start": 0.0, "end": length}, "captions": False, **more}
+            "span": {"start": 0.0, "end": length}, "captions": False, **MOVIE_FILE, **more}
     return {k: v for k, v in scan.items() if v is not None}
 
 
@@ -207,7 +216,7 @@ def knows_none(path, scan=None, signature=False):
     that its essence knows it has no captions."""
     knows_captions(path)
     edit(path, lambda d: picture(d).update(captionSignature=signature, captionScan=scan or clean_scan(
-        d["container"]["durationMs"] / 1000)))
+        d["container"]["durationMs"] / 1000, **read_file(d))))
 
 
 def probe_film(d):
@@ -1144,6 +1153,23 @@ CASES = [
     ("a deletion whose scan read another codec than its picture's", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(codec="hevc")))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan read a file of another size than its record's", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(sizeBytes=6300000001)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a deletion whose scan read a file of another qh1 than its record's", False,
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(
+         qh1="sha256:" + "0" * 64)))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
+    ("a complete scan that says no file it read", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(qh1=None))),
+     "'qh1' is a required property", []),
+    ("a source record whose scan read another file than the record's", False,
+     lambda r: (knows_none(movie_source(r), clean_scan(sizeBytes=1)), edit(movie_source(r), lambda d: d["essence"].pop(
+         "closedCaptionsKnown"))), "the scan of the picture's packets read another file than the record's: 1 bytes", []),
+    ("a deletion after the rule of an original its record knew none of by its windows, no read, made while they were "
+     "enough: a note", True,
+     lambda r: (later(r), [knows_captions(p) for p in gone_sources(r)], edit(deletion(r), lambda d: d.pop("captionsRead"))),
+     "deleted, before 2026-12-23, an original whose windows alone told no closed captions", []),
     ("a deletion whose scan found captions no window shows", False,
      lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(
          complete=False, captions=True, packets=None, span=None))), "the read it carries shows closed captions", []),
