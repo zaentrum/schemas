@@ -1280,9 +1280,12 @@ def captioned_clips(tmp):
 # and of what lies in the same place and is none: active format description, bar data, a 3D signal, nothing known.
 USER_DATA = {"A53": b"GA94\x03\x42\xff", "DVD": b"CC\x01\xf8\x9e\xff", "SCTE-20": b"\x03\x01\x0b", "SCTE-20, marked": b"\x03\x81\x0b",
              "Dish Network": b"\x05\x02\x02\x04", "ReplayTV 4000": b"\xbb\x02\x94\x2c\xcc\x02\x94\x2c",
-             "ReplayTV 5000": b"\x99\x02\x94\x2c\xaa\x02\x94\x2c"}
+             "ReplayTV 5000": b"\x99\x02\x94\x2c\xaa\x02\x94\x2c", "GA94, additional EIA-608 data": b"GA94\x04\x41\xff",
+             "GA94, luma PAM data": b"GA94\x05\x41\xff", "Divicom": b"\x02\x09\x04\x94\x2c", "DirecTV": b"\x06\x02\x07\x94\x2c",
+             "GXF": b"\x73\x52\x21\x06\x94\x2c"}
 # And SEI messages of an H.264 picture: type 4, a size, the T.35 message.
-SEI_DATA = {"H.264, A53": b"\x04\x0b\xb5\x00\x31GA94\x03\x41\xff\xfc", "H.264, DirecTV": b"\x04\x09\xb5\x00\x2f\x03\x05\x41\xff\xfc\x94",
+SEI_DATA = {"H.264, A53": b"\x04\x0b\xb5\x00\x31GA94\x03\x41\xff\xfc", "H.264, additional EIA-608 data": b"\x04\x0b\xb5\x00\x31GA94\x04\x41\xff\xfc",
+            "H.264, luma PAM data": b"\x04\x0b\xb5\x00\x31GA94\x05\x41\xff\xfc", "H.264, DirecTV": b"\x04\x09\xb5\x00\x2f\x03\x05\x41\xff\xfc\x94",
             "H.264, DirecTV, longer": b"\x04\xfe\xb5\x00\x2f\x03" + b"\x55" * 250}
 NO_SEI_DATA = {"H.264, bar data": b"\x04\x0a\xb5\x00\x31GA94\x06\x0f", "H.264, DirecTV of another type": b"\x04\x08\xb5\x00\x2f\x04\x05\x41\xff\xfc",
                "H.264, DirecTV's bytes elsewhere": b"\x05\x14" + b"\x55" * 16 + b"\xb5\x00\x2f\x03"}
@@ -1482,8 +1485,9 @@ def test_captions_and_fields(t):
                  "of the same length, codec, rate and pictures that has them, in its deletion or in its record, tells "
                  "nothing of it; given for its own it does", of_other, {"BETWEEN": [False, False], "LONG": [True, True]})
             t.eq("a scan finds closed captions in an MPEG-2 picture's user data in every form a release of ffmpeg's "
-                 "decoder reads, A53, DVD, SCTE-20 and Dish Network's, and in ReplayTV's two, in three of its pictures "
-                 "alone; and in an H.264 picture's SEI A53 and DirecTV's; and none in what user data and an SEI carry "
+                 "decoder reads, A53, DVD, SCTE-20 and Dish Network's, and in those it does not, ReplayTV's two, "
+                 "Divicom's, DirecTV's, a GXF file's and GA94 of types 4 and 5, in three of its pictures alone; and in an "
+                 "H.264 picture's SEI A53, GA94 of types 4 and 5, and DirecTV's; and none in what user data and an SEI carry "
                  "beside them, DirecTV's four bytes where no SEI message of type 4 begins among them",
                  scans_of_forms(rec, tmp, clips, {**USER_DATA, **NO_USER_DATA, **SEI_DATA, **NO_SEI_DATA}),
                  {**dict.fromkeys([*USER_DATA, *SEI_DATA], (True, False)),
@@ -2335,7 +2339,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "693dbfbf67b25c65fb3780e0f4cb75b503f11ee1f195186603339f760012c96a"
+PLAN_SHA256 = "2c28849c2511ceb7772976d1be9c8a0fb232902c96a495b5726c525d5a738736"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2373,9 +2377,12 @@ def test_plan_and_gate(t):
           {c: rec.CAPTION_SCAN["signatures"][k] for c, k in rec.CAPTION_SCAN["codecs"].items()},
           rec.CAPTION_SCAN["bounds"]),
          (True, 1, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
-          {"av1": ["b500314741393403"], **dict.fromkeys(("h264", "hevc"), ["b500314741393403", "04..b5002f03"]),
+          {"av1": ["b500314741393403", "b500314741393404", "b500314741393405"],
+           **dict.fromkeys(("h264", "hevc"), ["b500314741393403", "b500314741393404", "b500314741393405", "04..b5002f03"]),
            **dict.fromkeys(("mpeg1video", "mpeg2video"), ["000001b24741393403", "000001b2434301f8", "000001b20301",
-                                                          "000001b20381", "000001b20502", "000001b2bb02", "000001b29902"])},
+                                                          "000001b20381", "000001b20502", "000001b2bb02", "000001b29902",
+                                                          "000001b24741393404", "000001b24741393405", "000001b20209",
+                                                          "000001b20602", "000001b273522106"])},
           {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600}))
     stream = {"codec_type": "video", "disposition": {}, "start_time": "2.5", "duration": "100.0",
               "avg_frame_rate": "25/1", "r_frame_rate": "50/1"}
