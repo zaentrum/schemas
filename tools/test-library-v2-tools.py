@@ -2736,6 +2736,43 @@ def test_said_anywhere(t):
          [dict.fromkeys(told, (["closedCaptions"],) * 2)] * len(readers))
 
 
+def test_another_probe(t):
+    """A probe kept beside a record that is of another file than it, by its size, its container or its own bytes, lets
+    nothing go: the plan's span, the film and its field order are its word."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    probe = lambda **fmt: {
+        "format": dict({"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"}, **fmt),
+        "streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "field_order": "progressive", "disposition": {},
+                     "start_time": "0.000000", "avg_frame_rate": "25/1"}]}
+    plan = rec.plan_of(probe(), 1000000, ORIGINAL)
+    record = {"file": ORIGINAL, "offList": [], "container": {"durationMs": 1000000, "format": "matroska,webm"},
+              "streams": [{"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive", "dispositions": {},
+                           "captionWindows": [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False}
+                                              for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))],
+                           "captionSpan": {"start": 0.0, "end": 1000.0}, "captionGop": 1.0, "captionSignature": False,
+                           "captionScan": clean_scan(1000.0)}],
+              "essence": {"closedCaptions": False, "closedCaptionsKnown": True, "interlaced": False}}
+    size, both = ORIGINAL["sizeBytes"], ["closedCaptions", "interlaced"]
+    cases = [("no size", probe(), []), ("the record's size", probe(size=str(size)), []), ("another", probe(size=str(size - 1)), both),
+             ("one that can't be read", probe(size="N/A"), both), ("another container on the lists", probe(format_name="mpegts"), both)]
+    t.eq("a probe whose size or container is not its record's is of another file, and keeps the original for both of the "
+         "gate's own keys; the same in all three copies",
+         [[(n, sorted(m.gate_holds([record], (), [p]))) for n, p, _ in cases] for m in readers],
+         [[(n, want) for n, _, want in cases]] * len(readers))
+    with tempfile.TemporaryDirectory() as tmp:
+        sid = str(uuid.uuid4())
+        path = os.path.join(tmp, "sources", sid, "ffprobe.json")
+        jwrite(path, probe())
+        of = dict(record, sourceId=sid, probe={"sha256": "sha256:" + digest(path)})
+        said = lambda: [(sorted(m.title_holds(tmp, [of])), m.plan_for(tmp, of) == plan, m.plan_for(tmp, of)) for m in readers[1:]]
+        before = said()
+        jwrite(path, probe(tags={}))
+        t.eq("and a probe whose bytes are not the ones its record names (probe.sha256) is no probe of it: the rebuild and "
+             "the validator take no plan from it, and keep the original", (before, said()),
+             ([([], True, plan)] * len(readers[1:]), [(both, False, None)] * len(readers[1:])))
+
+
 def test_gate_film_and_counts(t):
     """The record's picture and the probe's film, numbers that aren't finite, a gop past its listing, a whole read
     too short for its span, frames without a time, the cover rule's counts and marks, a rate below one frame a
@@ -8626,6 +8663,7 @@ def main():
                         ("a read that says nothing clearly", test_unclear_read),
                         ("closed captions said anywhere", test_said_anywhere),
                         ("a signature beside a scan", test_signature_beside_a_scan),
+                        ("a probe of another file", test_another_probe),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

@@ -2327,11 +2327,34 @@ def captions_said(sources, packages=(), probes=()):
     return None
 
 
+def probe_of_another(record, probe):
+    """Why the probe kept beside a source record is not of the file the record describes, or None: it gives a size
+    (format.size) that is not the record's (file.sizeBytes), or a container (format.format_name) where the record
+    gives another (container.format). The plan's span, the film and its field order are the probe's word, so a probe
+    of another file lets nothing go."""
+    fmt, record = gate_dict(gate_dict(probe).get("format")), gate_dict(record)
+    if "size" in fmt and (gate_digits(fmt["size"]) is None or gate_digits(fmt["size"]) != file_told(record.get("file"))[0]):
+        return "its probe is of a file of another size than its record's"
+    box = gate_dict(record.get("container"))
+    if "format" in box and "format_name" in fmt and box["format"] != fmt["format_name"]:
+        return "its probe is of a file of another container than its record's"
+    return None
+
+
 def contradicted(sources, packages=(), probes=()):
     """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
-    gate_holds held it for before: a field anywhere that says there are closed captions (captions_said)."""
+    gate_holds held it for before: a probe that is of another file than its record (probe_of_another), for both keys;
+    a field anywhere that says there are closed captions (captions_said)."""
+    out = {}
+    for s, p in zip(sources, probes):
+        why = probe_of_another(s, p)
+        if why:
+            out.setdefault("closedCaptions", why)
+            out.setdefault("interlaced", why)
     why = captions_said(sources, packages, probes)
-    return {"closedCaptions": why} if why else {}
+    if why:
+        out.setdefault("closedCaptions", why)
+    return out
 
 
 def gate_holds(sources, packages=(), probes=(), reads=()):

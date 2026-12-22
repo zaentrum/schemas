@@ -964,11 +964,34 @@ def captions_said(sources, packages=(), probes=()):
     return None
 
 
+def probe_of_another(record, probe):
+    """Why the probe kept beside a source record is not of the file the record describes, or None: it gives a size
+    (format.size) that is not the record's (file.sizeBytes), or a container (format.format_name) where the record
+    gives another (container.format). The plan's span, the film and its field order are the probe's word, so a probe
+    of another file lets nothing go."""
+    fmt, record = gate_dict(gate_dict(probe).get("format")), gate_dict(record)
+    if "size" in fmt and (gate_digits(fmt["size"]) is None or gate_digits(fmt["size"]) != file_told(record.get("file"))[0]):
+        return "its probe is of a file of another size than its record's"
+    box = gate_dict(record.get("container"))
+    if "format" in box and "format_name" in fmt and box["format"] != fmt["format_name"]:
+        return "its probe is of a file of another container than its record's"
+    return None
+
+
 def contradicted(sources, packages=(), probes=()):
     """What holds an original since 2026-12-23 where the records contradict one another ({key: why}), beside what
-    gate_holds held it for before: a field anywhere that says there are closed captions (captions_said)."""
+    gate_holds held it for before: a probe that is of another file than its record (probe_of_another), for both keys;
+    a field anywhere that says there are closed captions (captions_said)."""
+    out = {}
+    for s, p in zip(sources, probes):
+        why = probe_of_another(s, p)
+        if why:
+            out.setdefault("closedCaptions", why)
+            out.setdefault("interlaced", why)
     why = captions_said(sources, packages, probes)
-    return {"closedCaptions": why} if why else {}
+    if why:
+        out.setdefault("closedCaptions", why)
+    return out
 
 
 def gate_holds(sources, packages=(), probes=(), reads=()):
@@ -1229,14 +1252,22 @@ def readable(p):
     return doc if isinstance(doc, dict) else None
 
 
+def kept_probe(d, src):
+    """The probe kept beside the source record src in the item folder d (sources/<sourceId>/ffprobe.json), or None
+    where there is none, it can't be read, or it is not the one the record was written of (probe.sha256)."""
+    sid = gate_dict(src).get("sourceId")
+    if not d or not isinstance(sid, str) or not UUID.match(sid):
+        return None
+    path = os.path.join(d, "sources", sid, "ffprobe.json")
+    probe = readable(path)
+    return probe if probe is not None and sha_file(path) == gate_dict(src.get("probe")).get("sha256") else None
+
+
 def plan_for(d, src):
     """The plan's span of a source record's picture (plan_of), of the probe kept beside it in the item folder d,
     its container's length and its file; None where either can't be read."""
-    if not d or not isinstance(src, dict) or not isinstance(src.get("sourceId"), str) \
-            or not UUID.match(src["sourceId"]):
-        return None
-    probe = readable(os.path.join(d, "sources", src["sourceId"], "ffprobe.json"))
-    return plan_of(probe, gate_dict(src.get("container")).get("durationMs"), src.get("file"))
+    src = gate_dict(src)
+    return plan_of(kept_probe(d, src), gate_dict(src.get("container")).get("durationMs"), src.get("file"))
 
 
 def reads_by_source(events):
@@ -1252,11 +1283,8 @@ def reads_by_source(events):
 def title_records(d, records):
     """What the gate reads beside the source records records of a version of the item folder d (None of one that can't
     be read), as (packages, probes): the package record of every version of the title, finished or not, None of one
-    there that can't be read; and the probe kept of each source (sources/<sourceId>/ffprobe.json), None where there is
-    none or it can't be read."""
-    probes = [readable(os.path.join(d, "sources", r["sourceId"], "ffprobe.json"))
-              if isinstance(r, dict) and isinstance(r.get("sourceId"), str) and UUID.match(r["sourceId"]) else None
-              for r in records]
+    there that can't be read; and the probe kept of each source (kept_probe), None where there is none to go by."""
+    probes = [kept_probe(d, r) for r in records]
     base = os.path.join(d, "versions")
     names = listdir(base) if os.path.isdir(base) else []
     packages = [readable(os.path.join(base, n, "package.json")) for n in names
