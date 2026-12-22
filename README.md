@@ -484,6 +484,20 @@ is not as long as the original, or doesn't say so —, `copiedPicture` — its p
 known encoder, and nothing proves a copy whole — and `sources` — it is not known to be made of every
 original of its version, or its picture not of their film.
 
+What the original has is the probe's word, so the gate asks whether the probe can say it (`probe_unsure`), and holds the
+original on `records` where it can't: it holds an error; it lists other than as many streams as it counts (`nb_streams`);
+or its record doesn't say that an ffprobe of 7.1 or later wrote it (`probe.version`), as an older one has no word for
+object sound or a second view and lists neither. What the probe doesn't tell is lost by the name of what it may be: HDR10
+metadata of a picture in PQ (`hdr10Metadata`), which may lie in the stream alone, until every rendition in PQ says that it has
+it; whether a sound is lossless, of a codec on neither list (`losslessAudio`); the range of a picture that names no
+transfer, and primaries or a matrix of another range than SDR (`videoRange`). And what it tells and no package keeps has a
+name too: `pictureMetadata`, side data of the picture that is on no list (`PICTURE_SIDE_DATA`), as a crop, a sphere or another
+maker's metadata of its light; `alpha`, a transparent picture; `programs`, a file of more than one programme.
+
+The gate is only as true as the numbers of the streams. The packager finds a rendition's stream by its place among those
+of its kind and codec in the encode it packages, which keeps the original's order, and writes that stream's index in the
+original (`sourceStreamIndex`); nothing in a record proves that the sound or the text in it is that stream's.
+
 The gate reads no file, and what it went by may be hours old. Whoever deletes an original asks
 `deletion_problems` right before it, and deletes only where it answers with nothing:
 
@@ -495,6 +509,8 @@ The gate reads no file, and what it went by may be hours old. Whoever deletes an
   (`chain_problems` with `full`). A segment lost since then would be lost with the original. An original the
   version keeps in its own folder is none of these files, as its checksums don't list it, and that is no
   reason to keep it; where they do list one, it is held to them;
+- the file to delete is an original's: a file of the version's folder is refused, by whatever name it is given
+  (`of_package`), but one at its top that `version.json` names among its `originalFiles`;
 - the checksums list what `package.json` names (`files_lacking`), as they are whole round a package without its
   sound, too: the file of every subtitle, of a VobSub both, its script; every font; the master playlist, the
   thumbnails and each trailer's manifest; and what each rendition's folder (`dir`, a subtitle's `hls`) is made of. No
@@ -517,7 +533,7 @@ its own, or keeps the original:
 |---|---|
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
 | colours, but for range and depth | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
-| metadata of a scene's light, but for HDR10+ and Dolby Vision | A player shows the picture without it, and no rendition's record states it |
+| metadata of a scene's light that lies in the packets alone, but for HDR10+ | No probe lists it. What one does list is asked (`pictureMetadata`) |
 | a picture turned by its display matrix | A package may have turned the picture or lost the mark; no field tells which |
 | a rung below the top one | Nothing is lost with it that the top one has |
 | a track's title and flags | The source record keeps them, and the probe beside it |
@@ -525,6 +541,8 @@ its own, or keeps the original:
 | whether a subtitle has all its lines | An empty one is an ordinary thing: a stream without a cue |
 | whether a sound's own tag of its length is out of date | It is what the file says; a sound that says nothing is as long as the file |
 | what lies in a stream, or in a cluster or an AVI's list of data, and no probe tells | A reader skips it, so nothing says what it was. What lies outside of them is asked (`contents_end`) |
+| a picture of 10 bits that names no transfer, no primaries and no matrix | Most of them are SDR, and nothing in the file says otherwise |
+| side data of a sound | Its loudness and the samples to skip at its ends: the encode has its own |
 | whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number its playlist is held to (`playlist_lacks`) |
 | whether another package has taken the version's place | Whoever deletes asks with the package that stands for the version now |
 
@@ -969,6 +987,39 @@ package that never finished, a version's or an extra's, and an extra its writer 
 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
+
+- **2026-12-22** — ten more gaps of the deletion gate (record logic 17). In each an original went whose package was less than
+  it, or whose probe did not say so, with nothing named.
+
+  **In what the scan reads** (`contents_end`, form 4 of the plan's scan):
+  - *an MP4's data is what its tracks name, each byte once* (`track_tables`, `bytes_named`). The sizes of all tracks were
+    summed, so two tracks of the same bytes made room for as many that no table names. A place outside the data names none;
+  - *a table is as long as it says*, and says no more entries than the track has samples. What stands behind them, and any box
+    among the tables that is none, counts towards the 64 KiB no reader looks at. A film in a free box there went as a table;
+  - *an AVI's index is entries of its data* (`no_index`), each behind the one before; it could be of any size, and anything;
+  - *a Matroska file has as many chapters as the probe lists*, those of every edition and those in a chapter counted, or where it
+    ends can't be told; and a tag's binary, a font perhaps, counts towards the 64 KiB.
+
+  **In what the probe says**, all told in "The deletion gate" above:
+  - *a probe that can't say it* (`probe_unsure`): an error, streams it counts and doesn't list, an ffprobe before 7.1. `records`;
+  - *HDR10 metadata it doesn't list*, of a picture in PQ: `hdr10Metadata`;
+  - *sound that is lossless*: every `pcm_*` but alaw and mulaw, `s302m`, `wmalossless`, `mp4als`, `tak`; and sound that is on no
+    list, which may be: `losslessAudio`;
+  - *the range of a picture that names no transfer* is SDR only where its primaries and its matrix are SDR's, or untold;
+  - *Dolby Vision by a transport stream's tag* (`DOVI`), two views by the numbers its codec lists (`view_ids_available`), by a
+    Stereo 3D entry without a type and by a `stereo_mode` tag in any case;
+  - *the shape of a picture of square samples*, which was held to its width alone, and of one whose probe says it is shown in
+    another than its size makes (`display_aspect_ratio`): `maxVideoWidth`;
+  - *what no package keeps*: `pictureMetadata`, `alpha` and `programs`, new names a person may accept.
+
+  **Right before a deletion** (`deletion_problems`): *the file to delete is an original's*. A file of the package itself was
+  hashed, was the one it was said to be, and could go.
+
+  Every record stays valid, and no field is new. A source record whose sound, second view or Dolby Vision is told now and was
+  not is held on `records` until it is written again from its probe, and so is one of an older ffprobe until its original is
+  probed again. A scan of form 3 that found no captions counts as no scan. An original in PQ goes only where the packager says
+  `hdr10Metadata` of every rendition in PQ; one that has none can't be told from one whose metadata nobody read, and stays until a
+  person accepts it.
 
 - **2026-12-22** — gaps of the deletion gate, and three kinds of ordinary originals it kept for ever (record logic
   16). Each let an original go whose package was less than it, with nothing named.
