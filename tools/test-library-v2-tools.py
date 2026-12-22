@@ -3148,7 +3148,7 @@ def test_signature_beside_a_scan(t):
     otherwise, and the captions are not known."""
     rec = load_tool(RECORDS)
     readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
-    plan = {"start": 0.0, "end": 1000.0, "step": 0.04, "codec": "h264", "pictures": 0, "file": rec.file_told(ORIGINAL)}
+    plan = {"start": 0.0, "end": 1000.0, "step": 0.04, "codec": "h264", "pictures": 0, "file": rec.file_recorded(ORIGINAL), "sha256": []}
     picture = {"index": 0, "type": "video", "codec": "h264", "dispositions": {}, "captionSpan": {"start": 0.0, "end": 1000.0},
                "captionWindows": [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
                                   for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))],
