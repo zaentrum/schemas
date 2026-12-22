@@ -153,7 +153,7 @@
     },
     "essence": {
       "type": "object",
-      "description": "What a file or package carries, reduced to the properties that cannot be recovered once lost. Comparing a package's essence with its original's is the check before the original is deleted.",
+      "description": "What a file or package carries, reduced to the properties that cannot be recovered once lost. Comparing a package's essence with its original's is the check before the original is deleted. The deletion gate computes both itself, the original's from its record's streams and its kept probe, the package's from its renditions, subtitles and fonts, and trusts neither as stated here: one that states more loss than the gate computes counts too, one that states less, is empty or contradicts what was computed lets nothing go (libv2_records.version_gate).",
       "additionalProperties": false,
       "properties": {
         "maxAudioChannels": { "type": "integer", "minimum": 0 },

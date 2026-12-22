@@ -219,6 +219,13 @@ def picture_read(duration_s, captions=True, counted=False):
     return {"captionWindows": read["windows"], "captionSpan": read["span"], "captionGop": read["gop"]}
 
 
+# The HDR10 static metadata of the sample's HDR pictures, as ffprobe gives it: P3 primaries, 1000 nits.
+MASTERING = {"red_x": "34000/50000", "red_y": "16000/50000", "green_x": "13250/50000", "green_y": "34500/50000",
+             "blue_x": "7500/50000", "blue_y": "3000/50000", "white_point_x": "15635/50000",
+             "white_point_y": "16450/50000", "min_luminance": "50/10000", "max_luminance": "10000000/10000"}
+LIGHT = {"max_content": 1000, "max_average": 400}
+
+
 def video(index, codec, w, h, depth=8, hdr="sdr"):
     return {"index": index, "type": "video", "codec": codec, "language": None, "languageRaw": None, "title": None,
             "dispositions": {"default": True}, "profile": "Main" if depth == 8 else "Main 10", "level": None,
@@ -227,7 +234,8 @@ def video(index, codec, w, h, depth=8, hdr="sdr"):
             "bitrate": None,
             "colour": {"primaries": "bt709" if hdr == "sdr" else "bt2020",
                        "transfer": "bt709" if hdr == "sdr" else "smpte2084", "matrix": None, "range": "tv"},
-            "hdr": {"format": hdr, "masteringDisplay": None, "contentLightLevel": None, "dolbyVision": None},
+            "hdr": {"format": hdr, "masteringDisplay": None if hdr == "sdr" else dict(MASTERING),
+                    "contentLightLevel": None if hdr == "sdr" else dict(LIGHT), "dolbyVision": None},
             "stereo3d": None, "closedCaptions": False, "encoder": None}
 
 
@@ -262,7 +270,12 @@ def probe_stream(st):
         out["channels"] = st["channels"]
     if st["type"] == "video":
         out.update(width=st.get("width"), height=st.get("height"), start_time="0.000000",
-                   avg_frame_rate=st.get("frameRate") or "24/1", r_frame_rate=st.get("frameRate") or "24/1")
+                   avg_frame_rate=st.get("frameRate") or "24/1", r_frame_rate=st.get("frameRate") or "24/1",
+                   pix_fmt=st["pixelFormat"], sample_aspect_ratio=st["sampleAspectRatio"],
+                   color_transfer=st["colour"]["transfer"], color_primaries=st["colour"]["primaries"])
+        if st["hdr"]["masteringDisplay"]:
+            out["side_data_list"] = [{"side_data_type": "Mastering display metadata", **st["hdr"]["masteringDisplay"]},
+                                     {"side_data_type": "Content light level metadata", **st["hdr"]["contentLightLevel"]}]
         if st.get("fieldOrder") is not None:
             out["field_order"] = st["fieldOrder"]
     return out
@@ -358,8 +371,9 @@ def checksums(vdir, record="version.json", originals=(), folders=PACKAGE_DIRS):
 
 def renditions(width, height, hdr, source_channels, ladder=False):
     rungs = [(width, height, 8000000)] + ([(width * 2 // 3, height * 2 // 3, 3000000)] if ladder else [])
+    profile = "2.4" if hdr else "1.6"  # Main 10, or Main
     return {
-        "video": [{"id": f"v{i}", "dir": f"hls/v{i}", "codec": "hev1.1.6.L120.B0" if i == 0 else "hev1.1.6.L93.B0",
+        "video": [{"id": f"v{i}", "dir": f"hls/v{i}", "codec": f"hev1.{profile}.L{120 if i == 0 else 93}.B0",
                    "width": w, "height": h, "bitrateBps": br, "hdr": hdr, "frameRate": "24/1", "segments": 10,
                    "targetDuration": 6, "dynamicRange": "hdr10" if hdr else "sdr", "sourceStreamIndex": 0}
                   for i, (w, h, br) in enumerate(rungs)],

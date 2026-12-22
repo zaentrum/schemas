@@ -127,7 +127,7 @@ rule and checks the tool notices:
   no writer's    records changed at random places and files that are no JSON end no tool with a
                  traceback, and what can't be read lets no original go
 """
-import ast, base64, collections, contextlib, datetime, glob, hashlib, importlib.util, io, json, os, random, re, shutil
+import ast, base64, collections, contextlib, copy, datetime, glob, hashlib, importlib.util, io, json, os, random, re, shutil
 import subprocess, sys, tempfile, time, uuid
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -413,15 +413,17 @@ def test_pieces(t):
          rec.naming("Show - S07E23-24.mkv"))
 
     gate = load_tool(REBUILD).deletion_gate
-    known = {"closedCaptions": False, "closedCaptionsKnown": True, "interlaced": False}
-    source = {"surround": True, "maxAudioChannels": 6, "subtitleLanguages": ["en", "de"], "chapters": True, **known}
-    package = {"surround": False, "maxAudioChannels": 2, "subtitleLanguages": ["en"]}
+    known = {"closedCaptionsKnown": True}
+    # an essence that states every fact, of a silent picture
+    silent = dict(load_tool(RECORDS).source_essence([], []), maxVideoHeight=1080, videoBitDepth=8)
+    source = dict(silent, surround=True, maxAudioChannels=6, subtitleLanguages=["de", "en"], chapters=True, **known)
+    package = dict(silent, surround=False, maxAudioChannels=2, subtitleLanguages=["en"])
     t.eq("the deletion gate names what the package failed to carry", gate([source], package, {}),
          ["maxAudioChannels", "subtitleLanguages:de", "surround"])
     t.eq("a package that carries everything costs nothing",
          gate([dict(package, **known)], package, {}), [])
     t.eq("chapter marks are never a loss: the version keeps them, not the file",
-         gate([{"chapters": True, **known}], {}, {}), [])
+         gate([dict(silent, chapters=True, **known)], silent, {}), [])
 
 
 # ---------------------------------------------------------------- the records the packager writes
@@ -1217,6 +1219,52 @@ def proven(file=None, packets=25000, more=(), **verified):
             "matchedUnsure": 0, "seen": 0, "blindRun": 12, "combedOut": 3, "combedOutRun": 1, "repeats": 2,
             "offCadence": decoded // 5, "droppedDistinct": 0, "uncertainCycles": 0, "sizeBytes": file["sizeBytes"],
             "qh1": file["fixity"]["qh1"]}, **verified)}, **more)}
+
+
+def whole_title(rec, of_probe=None, of_manifest=None):
+    """A title whose original the whole gate lets go (version_gate names nothing), as (source record, its probe, package
+    record): 1000 s of H.264, a stereo sound and a subtitle, both English, read by the plan's windows and a scan of
+    every packet, no captions in either; and a package that carries all of it, whose scan proves the original whole
+    frames. The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
+    them."""
+    probe = {"format": {"filename": "original.mkv", "format_name": "matroska,webm", "start_time": "0.000000", "duration": "1000.000000",
+                        "size": str(ORIGINAL["sizeBytes"]), "tags": {}}, "chapters": [],
+             "streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "profile": "High", "pix_fmt": "yuv420p",
+                          "width": 1920, "height": 800, "sample_aspect_ratio": "1:1", "color_transfer": "bt709",
+                          "field_order": "progressive", "start_time": "0.000000", "avg_frame_rate": "25/1", "r_frame_rate": "25/1",
+                          "disposition": {"default": 1}, "tags": {}},
+                         {"index": 1, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": 2,
+                          "disposition": {"default": 1}, "tags": {"language": "eng"}},
+                         {"index": 2, "codec_type": "subtitle", "codec_name": "subrip", "disposition": {"default": 0},
+                          "tags": {"language": "eng"}}]}
+    manifest = {"packagedAt": "2026-12-23T09:00:00Z", "packager": "tests", "durationMs": 1000000, "scan": proven()["scan"],
+                "renditions": {
+                    "video": [{"id": "v0", "dir": "hls/v0", "codec": "hev1.1.6.L120.B0", "width": 1920, "height": 800,
+                               "bitrateBps": 8000000, "hdr": False, "frameRate": "25/1", "segments": 167, "targetDuration": 6,
+                               "videoRange": "SDR", "encoder": "hevc_nvenc", "sourceStreamIndex": 0}],
+                    "audio": [{"id": "a0", "dir": "hls/a0", "codec": "mp4a.40.2", "language": "eng", "default": True, "channels": 2,
+                               "bitrateBps": 192000, "segments": 167, "sourceStreamIndex": 1, "sourceChannels": 2}]},
+                "subtitles": [{"id": "sub0", "path": "subs/0.vtt", "language": "eng", "sourceStreamIndex": 2}]}
+    if of_probe:
+        of_probe(probe)
+    if of_manifest:
+        of_manifest(manifest)
+    film = rec.film_of(probe) or probe["streams"][0]
+    plan = rec.plan_of(probe, 1000000, ORIGINAL)
+    windows = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
+               for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
+    source, _ = rec.source_record("5b0e4f0e-8d0b-5a53-9a4e-7f3f0d3a1c11", "original.mkv", ORIGINAL["sizeBytes"],
+                                  taken_at="2026-12-23T08:00:00Z", taken_by="tests", library_path="original.mkv",
+                                  qh1=ORIGINAL["fixity"]["qh1"], probe=copy.deepcopy(probe),
+                                  captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
+                                  signature={film["index"]: clean_scan(1000.0, film["codec_name"])})
+    package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
+    return source, probe, package
+
+
+def gate_of(m, source, probe, package, reads=(), standing=None, packages=None):
+    """The whole gate (version_gate) of the tool module m of a title of one source, its keys sorted."""
+    return sorted(m.version_gate([source], package, standing, [package] if packages is None else packages, [probe], [list(reads)]))
 
 
 def stream_read(film):
@@ -3091,8 +3139,9 @@ def test_said_anywhere(t):
             "a package's rendition": (record(), probe(), [package({"closedCaptions": True})]),
             "a package's rendition's window": (record(), probe(), [package({"captionWindows": [dict(six[0], captions=True)]})])}
     read = {"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": clean}
-    keeps = lambda m, r, p, packages, *reads: m.deletion_gate(
+    keeps = lambda m, r, p, packages, *reads: [k for k in m.deletion_gate(
         [m.essence_as_read(r["essence"], list(reads), plan)], {}, m.gate_holds([r], [*packages, proven()], [p], list(reads)))
+        if k in m.CARRIED_KEYS]
     t.eq("an original of clean windows and a clean scan goes where no field of its record, its probe or its title's "
          "packages says closed captions; the same in all three copies",
          [{n: (keeps(m, *x), keeps(m, *x, read)) for n, x in silent.items()} for m in readers],
@@ -3132,12 +3181,121 @@ def test_another_probe(t):
         jwrite(path, probe())
         jwrite(os.path.join(tmp, "versions", str(uuid.uuid4()), "package.json"), proven())
         of = dict(record, sourceId=sid, probe={"sha256": "sha256:" + digest(path)})
-        said = lambda: [(sorted(m.title_holds(tmp, [of])), m.plan_for(tmp, of) == plan, m.plan_for(tmp, of)) for m in readers[1:]]
+        gates = [lambda m: m.title_gate(tmp, [of], os.path.join(tmp, "versions", "none"), [[]]),
+                 lambda m: m.title_gate(tmp, [of], None, None)]
+        said = lambda: [(sorted(k for k in gate(m) if k in both), m.plan_for(tmp, of) == plan, m.plan_for(tmp, of))
+                        for m, gate in zip(readers[1:], gates)]
         before = said()
         jwrite(path, probe(tags={}))
         t.eq("and a probe whose bytes are not the ones its record names (probe.sha256) is no probe of it: the rebuild and "
              "the validator take no plan from it, and keep the original", (before, said()),
              ([([], True, plan)] * len(readers[1:]), [(both, False, None)] * len(readers[1:])))
+
+
+def changed(doc, change):
+    """A copy of the record doc that change made otherwise."""
+    doc = copy.deepcopy(doc)
+    change(doc)
+    return doc
+
+
+def test_essence_computed(t):
+    """What an original and its package carry is computed from their records: a stated essence that is not what its own
+    record says, a record that is not its probe's and a package that does not stand keep the original, and nobody may
+    accept that."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    source, probe, package = whole_title(rec)
+    t.eq("a package that carries everything of an original read whole lets it go: the gate names nothing; the same in all "
+         "three copies", [m.version_gate([source], package, None, [package], [probe], [[]]) for m in readers], [{}] * len(readers))
+    t.eq("the keys no deletion accepts", [sorted(m.NEVER_ACCEPTED) for m in readers],
+         [["closedCaptions", "interlaced", "package", "records"]] * len(readers))
+    sound = lambda i, language: {"index": i, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": 2,
+                                 "disposition": {}, "tags": {"language": language}}
+    japanese = whole_title(rec, lambda p: p["streams"].append(sound(3, "jpn")))
+    three = ("fonts", "chapters", "maxVideoHeight")
+    of_source = {
+        "a sound its probe lists and it doesn't": (source, japanese[1]),
+        "a stream it lists and its probe doesn't": (japanese[0], probe),
+        "a stream of another kind than its probe's": (changed(source, lambda s: s["streams"][2].update(type="data")), probe),
+        "a stream of another codec": (changed(source, lambda s: s["streams"][1].update(codec="mp3")), probe),
+        "a stream of another language": (changed(source, lambda s: s["streams"][1].update(language="de", languageRaw="ger")), probe),
+        "a picture of another size": (changed(source, lambda s: s["streams"][0].update(height=720)), probe),
+        "fewer channels than its probe's": (source, changed(probe, lambda p: p["streams"][1].update(channels=6))),
+        "HDR10 metadata its probe has and it hasn't": (source, changed(probe, lambda p: p["streams"][0].update(side_data_list=[
+            {"side_data_type": "Content light level metadata", "max_content": 1000, "max_average": 400}]))),
+        "two streams of one index": (changed(source, lambda s: s["streams"].append(s["streams"][1])), probe),
+        "a stream of no index": (source, changed(probe, lambda p: p["streams"][1].pop("index"))),
+        "a stream that is no object": (changed(source, lambda s: s["streams"].append("sound")), probe),
+        "an essence without a language its streams have": (changed(japanese[0], lambda s: s["essence"].update(audioLanguages=["en"])),
+                                                           japanese[1]),
+        "an essence of three facts": (changed(source, lambda s: s.update(essence={k: s["essence"][k] for k in three})), probe),
+        "an essence of nulls": (changed(source, lambda s: s.update(essence=dict.fromkeys(s["essence"]))), probe),
+        "an essence of nothing": (changed(source, lambda s: s.update(essence={})), probe),
+        "no essence": (changed(source, lambda s: s.pop("essence")), probe),
+        "a fact it gives another word for": (changed(source, lambda s: s["essence"].update(fonts=0)), probe),
+        "chapters its probe has and its essence hasn't": (source, changed(probe, lambda p: p["chapters"].append({"start_time": "0"})))}
+    t.eq("a source record that is not its probe's, or whose stated essence is not its own streams', keeps the original "
+         "(records), whatever else it names; the same in all three copies",
+         [{n: "records" in gate_of(m, s, p, package) for n, (s, p) in of_source.items()} for m in readers],
+         [dict.fromkeys(of_source, True)] * len(readers))
+    t.eq("and what its streams or its probe say was there and its essence doesn't is lost by its name",
+         [gate_of(m, *of_source["an essence without a language its streams have"], package) for m in readers],
+         [["audioLanguages:ja", "records"]] * len(readers))
+    of_package = {
+        "no sound, its essence English": lambda k: k["renditions"].update(audio=[]),
+        "fonts it lists none of": lambda k: k["essence"].update(fonts=True),
+        "fonts as a text": lambda k: k["essence"].update(fonts="false"),
+        "metadata as a word": lambda k: k["essence"].update(hdr10Metadata="no"),
+        "styled subtitles as a list": lambda k: k["essence"].update(styledSubtitles=[0]),
+        "a picture taller than its rendition": lambda k: k["renditions"]["video"][0].update(height=720),
+        "subtitles it lists none of": lambda k: k.update(subtitles=[]),
+        "an essence of nothing": lambda k: k.update(essence={}), "no essence": lambda k: k.pop("essence")}
+    t.eq("a package whose stated essence is not what its renditions, subtitles and fonts say keeps the original; the same "
+         "in all three copies",
+         [{n: "records" in gate_of(m, source, probe, changed(package, c)) for n, c in of_package.items()} for m in readers],
+         [dict.fromkeys(of_package, True)] * len(readers))
+    t.eq("and what they don't carry is lost by its name, whatever the essence says",
+         [[gate_of(m, source, probe, changed(package, of_package[n])) for n in ("no sound, its essence English", "subtitles it lists none of")]
+          for m in readers],
+         [[["audioLanguages:en", "maxAudioChannels", "records"], ["records", "subtitleLanguages:en", "subtitleTracks"]]] * len(readers))
+    raw = json.dumps(package).encode()
+    good, sums = "sha256:" + hashlib.sha256(raw).hexdigest(), package["checksums"]["sha256"]
+    stands = {
+        "a finished one": ((package, good + "\n", good, sums), True),
+        "none": ((None, None, None, None), False), "one that can't be read": (([], good, good, sums), False),
+        "one without a .complete": ((package, None, good, sums), False),
+        "one whose .complete names another record": ((package, "sha256:" + "0" * 64, good, sums), False),
+        "a stale one": ((dict(package, state="stale"), good, good, sums), False),
+        "one of no state": (({k: v for k, v in package.items() if k != "state"}, good, good, sums), False),
+        "one whose checksums are pending": ((dict(package, checksums={"file": "checksums.sha256", "algorithm": "sha256", "pending": True}),
+                                             good, good, sums), False),
+        "one without checksums": ((dict(package, checksums=None), good, good, sums), False),
+        "one without its checksums file": ((package, good, good, None), False),
+        "one beside another checksums file": ((package, good, good, "sha256:" + "0" * 64), False)}
+    t.eq("a package stands for an original only where it is there, finished, not stale, its checksums filled and those "
+         "beside it; the same in all three copies",
+         [{n: m.package_standing(*a) is None for n, (a, _) in stands.items()} for m in readers],
+         [{n: want for n, (_, want) in stands.items()}] * len(readers))
+    t.eq("and one that doesn't keeps the original (package), and so does no package, of which everything is lost too",
+         [(gate_of(m, source, probe, package, standing="its package is stale"),
+           gate_of(m, source, probe, None, standing=m.package_standing(None, None, None, None), packages=[])) for m in readers],
+         [(["package"], ["audioLanguages:en", "interlaced", "maxAudioChannels", "maxVideoHeight", "package", "subtitleLanguages:en",
+                         "subtitleTracks", "videoBitDepth"])] * len(readers))
+    unsaid = {"left out": lambda e, k: e.pop(k), "null": lambda e, k: e.update({k: None}), "0": lambda e, k: e.update({k: 0}),
+              "a text": lambda e, k: e.update({k: "false"}), "a list": lambda e, k: e.update({k: [0]})}
+    flags = [k for k in rec.LOSS_FLAGS if k != "closedCaptions"]
+    whole = dict(package["essence"], **dict.fromkeys(flags, True))
+    t.eq("a flag counts only as true or false: of an original any other value may be carried, of a package none is, for "
+         "each flag; the same in all three copies",
+         [{n: [k for k in flags if k in m.deletion_gate([changed(source["essence"], lambda e: c(e, k))], dict(whole, **{k: False}), {})]
+           == flags == [k for k in flags if k in m.deletion_gate([dict(source["essence"], **{k: True})], changed(whole, lambda e: c(e, k)), {})]
+           for n, c in unsaid.items()} for m in readers], [dict.fromkeys(unsaid, True)] * len(readers))
+    lists = [k for k in rec.LOSS_LANGUAGES]
+    t.eq("and languages that are no list, or a count that is no number, can't be told kept",
+         [[sorted(m.deletion_gate([dict(source["essence"], **{k: v})], package["essence"], {})) for k, v in (
+             [(k, None) for k in lists] + [("subtitleTracks", "1"), ("maxAudioChannels", None)])] for m in readers],
+         [[[f"{k}:unreadable"] for k in lists] + [["subtitleTracks"], ["maxAudioChannels"]]] * len(readers))
 
 
 def test_gate_film_and_counts(t):
@@ -3217,8 +3375,7 @@ def test_gate_film_and_counts(t):
     clean = {"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": clean_scan(1000.0)}
     t.eq("a record whose picture says HEVC, over an H.264 film, its essence not knowing its captions and a read "
          "telling none, keeps its captions by its own word; the same in all three copies",
-         [sorted(m.deletion_gate([m.essence_as_read(hevc_record["essence"], [clean], plan)], {},
-                                 m.gate_holds([hevc_record], [proven()], [probe()], [clean]))) for m in readers],
+         [sorted(m.gate_holds([hevc_record], [proven()], [probe()], [clean])) for m in readers],
          [["closedCaptions"]] * len(readers))
     nan, inf = float("nan"), float("inf")
     read = lambda **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}, **more)
@@ -3638,8 +3795,8 @@ def test_misshapen(t):
         told(rebuild, root, "--out", out)
         lost = [v["permanentLoss"] for s in jload(out)["storage"] if s["itemId"] == os.path.basename(movie)
                 for v in s["versions"]]
-        t.ok("an item whose record can't be read makes no row, and every version of it lost both of the gate's own keys",
-             lost and all(x == ["closedCaptions", "interlaced"] for x in lost)
+        t.ok("an item whose record can't be read makes no row, and every version of it is kept for every key no deletion accepts",
+             lost and all(x == sorted(load_tool(REBUILD).NEVER_ACCEPTED) for x in lost)
              and os.path.basename(movie) not in {r["id"] for r in jload(out)["items"]}, lost)
         people = [p["id"] for p in jload(out)["people"]]
         person = next(p for p in files if os.path.basename(p) == "person.json")
@@ -9044,6 +9201,7 @@ def main():
                         ("the values of a read-through", test_values_of_a_read_through),
                         ("a signature beside a scan", test_signature_beside_a_scan),
                         ("a probe of another file", test_another_probe),
+                        ("the essence is computed, not taken", test_essence_computed),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

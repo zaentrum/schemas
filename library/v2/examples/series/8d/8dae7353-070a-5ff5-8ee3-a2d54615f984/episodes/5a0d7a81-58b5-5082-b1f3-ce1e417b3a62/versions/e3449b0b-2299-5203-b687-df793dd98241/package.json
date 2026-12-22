@@ -16,7 +16,7 @@
       {
         "id": "v0",
         "dir": "hls/v0",
-        "codec": "hev1.1.6.L120.B0",
+        "codec": "hev1.2.4.L120.B0",
         "width": 3840,
         "height": 2160,
         "bitrateBps": 8000000,

@@ -470,12 +470,16 @@ first. Five kinds, and what each one changes:
 | `note` | Nothing. It is something a person recorded that no other record holds; it may name an extra by its `extraId`. |
 
 The **deletion gate** — what deleting a version's originals would cost — is not recorded anywhere.
-A reader computes it as the essence of the version's sources minus the essence of its package, so it
-stays right however often the version is re-packaged, and a version with an original and nothing
-packaged can still answer it. The only fact is a person's answer: `accepted` on an `original-deleted`
-event, named in essence terms (`surround`, `maxAudioChannels`, `subtitleLanguages:en`). It is a
-subset of the gate and not necessarily all of it, because someone who measures again before deleting
-may accept less.
+A reader computes it (`version_gate` of `libv2_records.py`) as what the version's sources are minus what
+its package carries: the first from the source records' streams and the probes kept beside them, the
+second from the package's renditions, subtitles and fonts. The `essence` either record states is held
+to that and never taken for it. So the gate stays right however often the version is re-packaged, and
+a version with an original and nothing packaged can still answer it. The only fact is a person's
+answer: `accepted` on an `original-deleted` event, named in essence terms (`surround`,
+`maxAudioChannels`, `subtitleLanguages:en`). It is a subset of the gate, and from 2026-12-23 on it names
+every loss, or the original stays. Four names are nobody's to accept: `closedCaptions` and `interlaced`
+(ADR-0015), `package` — no package that is whole, current and hashed stands for the original — and
+`records` — a record can't be read, or contradicts its probe or itself.
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
 outside a version or extra folder, every write-once folder's checksums cover exactly its records and
@@ -918,6 +922,31 @@ package that never finished, a version's or an extra's, and an extra its writer 
 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
+
+- **2026-12-22** — the deletion gate computes what it compares (record logic 14). It took both essences as the records
+  state them: a source record that forgot a sound its own probe lists, or a package that claimed a surround it has no
+  rendition of, let the original go with nothing named. And only the validator's own rules asked whether there is a
+  package at all.
+
+  **One gate for every reader** (`version_gate`): the source records of a version, the probe kept beside each, the reads
+  of its deletions, its package and the packages of the whole title go in, `{key: why}` comes out. What the original is
+  comes from its record's streams and its probe, what the package carries from its renditions, subtitles and fonts. The
+  validator, the rebuild (`permanentLoss`) and `library-v2-from-catalog.py` ask it, so they name the same losses.
+
+  **`records`, new, accepted by nobody**: a source record or a probe that can't be read; a stream one of them has and the
+  other hasn't, or of another kind, codec, language, size, channel count, colour or HDR (`record_against_probe`); a stated
+  essence, of a source or of the package, that is not what its record makes, one left empty among them.
+
+  **`package`, new, accepted by nobody**: no package, one without the `.complete` that names its record, one whose `state`
+  is not `complete`, one whose checksums are pending or whose checksums file is not the one it names
+  (`package_standing`).
+
+  **A flag is true or false.** Of an original anything else may be there, of a package anything else is not. A count or a
+  list of languages that is none can't be told kept, and is lost.
+
+  **The validator** holds an `original-deleted` event dated 2026-12-23 or later to all of it: it names every loss. One
+  dated before is a note, as is a contradicting record written before then; from then on such a record is an error. No
+  record gets a new required field.
 
 - **2026-12-22** — what each value of a read-through means, and which of them prove that an original has no fields
   (record logic 13). `ok` and `complete` were enough before, with `chunksInFields: 0`: a scan whose own counts said that

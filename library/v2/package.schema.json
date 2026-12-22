@@ -174,7 +174,7 @@
         "droppedSourceStreams": { "type": "array", "items": { "type": "integer" } }
       }
     },
-    "essence": { "$ref": "defs.schema.json#/$defs/essence", "description": "What this package carries, in the same reduced terms as the source's, so the two can be compared. What the originals would cost to delete is not here but on the version, which can answer it whether or not anything has been packaged." },
+    "essence": { "$ref": "defs.schema.json#/$defs/essence", "description": "What this package carries, in the same reduced terms as the source's, so the two can be compared. What the originals would cost to delete is not here: the deletion gate computes it from the records, and takes no essence as stated (libv2_records.version_gate)." },
 
     "checksums": {
       "type": "object",

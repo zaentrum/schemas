@@ -1294,10 +1294,399 @@ def essence_as_read(essence, reads, plan):
     return out
 
 
+# ---- what the originals and the package carry, computed from their records: a stated essence is trusted nowhere
+ISO639 = {
+    "eng": "en", "ger": "de", "deu": "de", "fre": "fr", "fra": "fr", "ita": "it", "spa": "es", "jpn": "ja",
+    "chi": "zh", "zho": "zh", "dut": "nl", "nld": "nl", "por": "pt", "rus": "ru", "pol": "pl", "cze": "cs",
+    "ces": "cs", "ukr": "uk", "hin": "hi", "kor": "ko", "swe": "sv", "nor": "no", "nob": "nb", "dan": "da",
+    "fin": "fi", "tur": "tr", "ara": "ar", "heb": "he", "hun": "hu", "gre": "el", "ell": "el", "rum": "ro",
+    "ron": "ro", "tha": "th", "vie": "vi", "ind": "id", "may": "ms", "msa": "ms", "cat": "ca", "hrv": "hr",
+    "slv": "sl", "slo": "sk", "slk": "sk", "srp": "sr", "bul": "bg", "est": "et", "lav": "lv", "lit": "lt",
+    "ice": "is", "isl": "is", "fil": "fil", "tel": "te", "tam": "ta", "und": "und", "zxx": "zxx", "mul": "mul",
+    "baq": "eu", "eus": "eu", "glg": "gl", "kan": "kn", "mal": "ml", "ben": "bn", "mar": "mr", "urd": "ur",
+    "per": "fa", "fas": "fa", "wel": "cy", "cym": "cy", "arm": "hy", "hye": "hy", "geo": "ka", "kat": "ka",
+    "mac": "mk", "mkd": "mk", "alb": "sq", "sqi": "sq", "tgl": "tl", "lao": "lo", "khm": "km", "bur": "my",
+    "mya": "my", "sin": "si", "nep": "ne", "pan": "pa", "guj": "gu", "tib": "bo", "bod": "bo", "mon": "mn",
+    "kaz": "kk", "uzb": "uz", "aze": "az", "bel": "be", "bos": "bs", "gle": "ga", "bre": "br", "ltz": "lb",
+    "afr": "af", "swa": "sw", "zul": "zu", "xho": "xh", "amh": "am", "som": "so", "hau": "ha", "yor": "yo",
+    "ibo": "ig", "epo": "eo", "lat": "la", "yid": "yi", "jav": "jv", "sun": "su", "mao": "mi", "mri": "mi",
+    "grn": "gn", "que": "qu", "nno": "nn", "fao": "fo", "kal": "kl", "iku": "iu", "tat": "tt", "kur": "ku",
+    "pus": "ps", "tuk": "tk", "kir": "ky", "tgk": "tg", "mlt": "mt", "roh": "rm", "sco": "sco", "haw": "haw",
+}
+
+
+def lang(raw):
+    """(BCP 47 code, the code the file carried) — 'eng' becomes 'en' and keeps 'eng' beside it."""
+    if not raw:
+        return None, None
+    r = str(raw).strip().lower()
+    if re.fullmatch(r"[a-z]{2}(-[a-z0-9]{2,8})?", r):
+        return r, None
+    if r in ISO639:
+        return ISO639[r], r
+    if re.fullmatch(r"[a-z]{3}", r):
+        return r, None
+    return "und", r
+
+
+# The subtitles that are pictures and those that are styled, and the sound that is lossless, by ffprobe's codec_name;
+# the formats of a package's subtitle that is one of pictures; and the format of a subtitle's styled original: an ASS
+# or SSA script, as libass reads either (its [Script Info] says which), its text and styles as the stream or the file
+# had them.
+IMAGE_SUBS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
+STYLED_SUBS = ("ass", "ssa")
+LOSSLESS_AUDIO = ("truehd", "mlp", "flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_bluray", "pcm_dvd",
+                  "wavpack", "ape", "tta")
+IMAGE_FORMATS = ("pgs", "sup", "vobsub", "dvb")
+STYLED_FORMATS = ("ass",)
+# What says an attachment is a font (font_named): a MIME type in any of the words a font's carries —
+# font/ttf, font/otf, font/collection, application/x-truetype-font, application/vnd.ms-opentype,
+# application/font-sfnt, application/x-font-ttf — or a font's file name.
+FONT_MIME_RE = re.compile(r"font|opentype|truetype|sfnt", re.I)
+FONT_FILE_RE = re.compile(r"\.(ttf|otf|ttc|woff2?)$", re.I)
+
+
+def font_named(mime, filename):
+    """Whether an attachment is a font by its MIME type or its file name."""
+    return bool(mime and FONT_MIME_RE.search(str(mime)) or filename and FONT_FILE_RE.search(str(filename).strip()))
+
+
+def sound_kind(codec, profile):
+    """(lossless, objectAudio) of a sound stream by ffprobe's codec_name and profile."""
+    codec, profile = str(codec or "").lower(), str(profile or "")
+    return (codec in LOSSLESS_AUDIO or codec == "dts" and "MA" in profile,
+            "atmos" if "atmos" in profile.lower() else "dts-x" if "dts:x" in profile.lower() else "none")
+
+
+def subtitle_form(codec):
+    """image for a subtitle stream of pictures, by ffprobe's codec_name, else text."""
+    return "image" if str(codec or "").lower() in IMAGE_SUBS else "text"
+
+
+def bit_depth(st):
+    """The bits a sample of a probe's video stream has: bits_per_raw_sample, else as its pix_fmt says; None untold."""
+    bits = gate_digits(st.get("bits_per_raw_sample"))
+    if bits:
+        return bits
+    pixels = st.get("pix_fmt") if isinstance(st.get("pix_fmt"), str) else ""
+    m = re.search(r"p([0-9]{2})(le|be)?$", pixels)
+    return int(m.group(1)) if m else (8 if pixels else None)
+
+
+def side_data(st):
+    """The side data of a probe's stream, [(its type, the entry)]."""
+    return [(str(x.get("side_data_type") or ""), x) for x in map(gate_dict, gate_list(st.get("side_data_list")))]
+
+
+def stereo3d(st):
+    """How a probe's video stream holds two views (its stereo_mode tag, its Stereo 3D side data), None for one view."""
+    tags = gate_dict(st.get("tags"))
+    mode = str(tags.get("stereo_mode") or tags.get("STEREO_MODE") or "").lower()
+    for kind, x in side_data(st):
+        if "Stereo 3D" in kind:
+            mode = str(x.get("type") or mode or "").lower()
+    return None if not mode or mode in ("mono", "2d") else mode
+
+
+def gate_same(a, b):
+    """Whether two values of records are one: of the same JSON type and equal, all the way down (1 is not true, nor 1.0)."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def probe_facts(st):
+    """What a probe says of a stream that its record has to repeat: its kind, codec and language; of a video stream
+    whether it is a cover, its size, its bit depth, its HDR10 metadata, Dolby Vision and two views; of sound its
+    channels, one where the probe gives none, as a record writes it, and what it is by its codec and profile; of a
+    subtitle its form; of an attachment whether it is a font."""
+    kind, codec = st.get("codec_type"), st.get("codec_name")
+    out = {"kind": kind, "codec": codec, "language": lang(gate_dict(st.get("tags")).get("language"))}
+    if kind == "video":
+        said = side_data(st)
+        out.update(cover=attached_picture(st), width=st.get("width"), height=st.get("height"), bitDepth=bit_depth(st),
+                   dolbyVision=any("DOVI" in k for k, _ in said), stereo3d=stereo3d(st),
+                   hdr10Metadata=any(("Mastering display" in k or "Content light" in k) and set(x) > {"side_data_type"}
+                                     for k, x in said))
+    elif kind == "audio":
+        out.update(channels=gate_digits(st.get("channels")) or 1, sound=sound_kind(codec, st.get("profile")))
+    elif kind == "subtitle":
+        out.update(form=subtitle_form(codec), styled=str(codec or "").lower() in STYLED_SUBS)
+    elif kind == "attachment":
+        out.update(font=font_named(gate_dict(st.get("tags")).get("mimetype"), gate_dict(st.get("tags")).get("filename")))
+    return out
+
+
+def record_facts(x):
+    """The same of a stream of a source record. An attachment that is a font by its first bytes alone is no font by what
+    its probe says, and its record says by which bytes (signature)."""
+    kind = x.get("type")
+    out = {"kind": kind, "codec": x.get("codec"), "language": (x.get("language"), x.get("languageRaw"))}
+    if kind == "video":
+        hdr = gate_dict(x.get("hdr"))
+        out.update(cover=gate_dict(x.get("dispositions")).get("attachedPic", False), width=x.get("width"),
+                   height=x.get("height"), bitDepth=x.get("bitDepth"), dolbyVision=hdr.get("format") == "dolby-vision",
+                   stereo3d=x.get("stereo3d"),
+                   hdr10Metadata=bool(hdr.get("masteringDisplay") or hdr.get("contentLightLevel")))
+    elif kind == "audio":
+        out.update(channels=x.get("channels"), sound=(x.get("lossless"), x.get("objectAudio")))
+    elif kind == "subtitle":
+        out.update(form=x.get("form"), styled=x.get("styled"))
+    elif kind == "attachment":
+        out.update(font=x.get("role") == "font" and not x.get("signature"))
+    return out
+
+
+def record_against_probe(record, probe):
+    """Why a source record is not the one of the probe kept beside it, or None: the two list the same streams, by their
+    index, and the record says of each what the probe does (probe_facts, record_facts). A stream the record leaves out
+    would be lost without a word."""
+    streams, of = gate_dict(record).get("streams"), gate_dict(probe).get("streams")
+    if not isinstance(streams, list) or not isinstance(of, list) or not all(isinstance(x, dict) for x in streams + of):
+        return "the streams of its record, or of its probe, can't be read"
+    mine, theirs = ([gate_count(x.get("index")) for x in side] for side in (streams, of))
+    if None in mine + theirs or len(set(mine)) < len(mine) or len(set(theirs)) < len(theirs):
+        return "a stream of its record, or of its probe, has no index of its own"
+    if set(mine) != set(theirs):
+        return "its record and its probe do not list the same streams: " \
+            + ", ".join(str(i) for i in sorted(set(mine) ^ set(theirs)))
+    told = {gate_count(x.get("index")): record_facts(x) for x in streams}
+    for st in of:
+        i = gate_count(st.get("index"))
+        facts = probe_facts(st)
+        if told[i]["kind"] != facts["kind"]:
+            return f"stream {i} is {facts['kind']} by its probe, {told[i]['kind']} by its record"
+        other = [k for k in facts if not gate_same(facts[k], told[i][k])]
+        if other:
+            return f"its record says otherwise than its probe of stream {i}: {', '.join(other)}"
+    return None
+
+
+def track_essence(audio, subs, closed_captions):
+    """What a file's or a package's tracks are for, the same for both."""
+    def langs(items, purposes):
+        return sorted({lang(x.get("language"))[0] for x in items if x.get("purpose") in purposes and x.get("language")})
+    return {"commentarySubtitles": sum(1 for x in subs if x.get("purpose") == "commentary"),
+            "audioDescriptionTracks": sum(1 for x in audio if x.get("purpose") == "description"),
+            "sdhSubtitleLanguages": langs(subs, ("sdh",)),
+            "forcedSubtitleLanguages": langs(subs, ("forced", "signs-songs")),
+            "closedCaptions": bool(closed_captions)}
+
+
+def most_channels(tracks):
+    """The most channels a track has, 0 of no track; None where a track doesn't say how many it has."""
+    counts = [gate_count(x.get("channels")) for x in tracks]
+    return None if None in counts else max(counts, default=0)
+
+
+def source_essence(streams, chapters, off=None, plan=None):
+    """What a file carries, reduced to what a package can fail to carry. Its closed captions are its
+    first picture's, or a stream's that is closed captions of its own (closedCaptions of a subtitle or
+    data stream), and known (closedCaptionsKnown) where such a stream or the picture's caption signature
+    (captionSignature) says them, or where the picture's caption read tells them — a window or the scan of its
+    packets shows them, or every window was read and none does, AND a scan of every packet of it (captionScan)
+    found no caption signature, of a file on the closed lists of how captions are carried (off,
+    its off_list, empty): of a stream read in windows alone, however many of them, of one a window of which could
+    not be read (no frames, captions false) and none
+    shows them, or of a file off the lists, closedCaptions false says nothing was seen, not that there is
+    nothing, and the deletion gate keeps the original for it.
+    Its picture is in fields (interlaced) where its field order marks it so (tt, bb, tb, bt) or a caption
+    window of it counted interlaced frames (windows_count_fields). The picture's read tells none as
+    read_tells_none holds it over the plan's span of its probe (plan, plan_of): six at their places, on
+    frames of their own, each of half its packets and 24 frames, or the whole picture, and the scan (captions_known)."""
+    streams = [x for x in gate_list(streams) if isinstance(x, dict)]
+    a, sub = ([x for x in streams if x.get("type") == kind] for kind in ("audio", "subtitle"))
+    v0 = picture_of(streams) or {}
+    hdr = gate_dict(v0.get("hdr"))
+    most = most_channels(a)
+    words = lambda items: sorted({x["language"] for x in items if x.get("language") and isinstance(x["language"], str)})
+    return {
+        "maxAudioChannels": most, "surround": None if most is None else most > 2,
+        "losslessAudio": any(x.get("lossless") for x in a),
+        "objectAudio": any(x.get("objectAudio") in ("atmos", "dts-x") for x in a),
+        "maxVideoHeight": v0.get("height"), "videoBitDepth": v0.get("bitDepth"),
+        "hdr10Metadata": bool(hdr.get("masteringDisplay") or hdr.get("contentLightLevel")),
+        "dolbyVision": hdr.get("format") == "dolby-vision", "stereo3d": bool(v0.get("stereo3d")),
+        "interlaced": (v0.get("fieldOrder") or "progressive") not in ("progressive", "unknown", None)
+        or "captionWindows" in v0 and windows_count_fields(v0.get("captionWindows")),
+        "audioLanguages": words(a), "subtitleLanguages": words(sub),
+        "subtitleTracks": len(sub), "imageSubtitles": any(x.get("form") == "image" for x in sub),
+        "styledSubtitles": any(x.get("styled") for x in sub),
+        "fonts": any(x.get("type") == "attachment" and x.get("role") == "font" for x in streams),
+        "chapters": bool(chapters),
+        "commentaryTracks": sum(1 for x in a if x.get("purpose") == "commentary"),
+        **track_essence(a, sub, v0.get("closedCaptions", False)
+                        or any(x.get("closedCaptions") for x in streams if x.get("type") in ("subtitle", "data"))),
+        **({"closedCaptionsKnown": True} if captions_known(streams, off, plan) else {}),
+    }
+
+
+def package_essence(man, source=None, streams=None):
+    """What a package carries, in the terms of a source's essence. The 5.1 companions under
+    renditions.audioSurround count for the channels and the languages it carries; a track is counted
+    once, by its stereo rendition, for what a track is for. A top video rendition that is the
+    original's own stream, copied (encoder 'copy'), in PQ, carries the HDR10 metadata in its bitstream
+    when the original — source, its essence — had it, and so does a package every video rendition of
+    which in PQ, the top one among them, says its init segment carries the original's (hdr10Metadata),
+    encoded or not. One in PQ that says nothing of it — one whose init segment could not take it — and
+    anything else re-encoded is taken to have lost it.
+
+    A package has closed captions when its top video rendition says its own stream carries them
+    (closedCaptions): CEA-608/708 captions in the stream's SEI, as the packager read them from the
+    rendition's frames — a copy of the original's stream keeps the original's, an encode those
+    its encoder wrote. The top rendition is the package's full picture, as a source's essence has the
+    captions of its first video stream: what a lower rung lacks, the top one still carries. A top
+    rendition that says nothing of them has none, and neither has the package.
+
+    A package that says what its picture is as far as fields go (scan) has what was done of it (scan: its done),
+    and none says nothing of it.
+
+    A package has styled subtitles when a subtitle keeps its styled original (styled), and fonts when
+    it lists a font file (fonts). Where the source's streams are given — a source record's streams —
+    it has them only when it carries them for every stream that has them: each styled subtitle stream
+    by a subtitle made from it that keeps its original, each font attachment by a font file taken from
+    it, both by sourceStreamIndex. A styled track kept as WebVTT alone, or a font left out, so leaves
+    the package without them, and the deletion gate names them."""
+    man = gate_dict(man)
+    ren = gate_dict(man.get("renditions"))
+    vids, auds, more, subs, files = ([x for x in gate_list(v) if isinstance(x, dict)] for v in (
+        ren.get("video"), ren.get("audio"), ren.get("audioSurround"), man.get("subtitles"), man.get("fonts")))
+    every = auds + more
+    v0 = vids[0] if vids else {}
+    codec = v0.get("codec") if isinstance(v0.get("codec"), str) else ""
+    copied_pq = v0.get("encoder") == "copy" and v0.get("videoRange") == "PQ"
+    declared = v0.get("videoRange") == "PQ" and all(
+        x.get("hdr10Metadata") is True for x in vids if x.get("videoRange") == "PQ")
+    named = lambda x: isinstance(x.get("path"), str) and bool(x["path"].strip())
+    styled = {gate_count(x.get("sourceStreamIndex")) for x in subs if named(gate_dict(x.get("styled")))
+              and x["styled"].get("format") in STYLED_FORMATS}
+    fonts = {gate_count(x.get("sourceStreamIndex")) for x in files if named(x)}
+    most = most_channels([dict(x, channels=x.get("channels") or 0) for x in every])
+    words = lambda items: sorted({lang(x["language"])[0] for x in items if x.get("language")})
+    done = gate_dict(man.get("scan")).get("done")
+
+    def carried(taken, has):
+        # every stream of the source that has it is one the package took it from
+        return bool(taken) and (streams is None or all(x.get("index") in taken for x in gate_list(streams)
+                                                       if isinstance(x, dict) and has(x)))
+
+    return {
+        "maxAudioChannels": most, "surround": None if most is None else most > 2,
+        "losslessAudio": False, "objectAudio": False, "maxVideoHeight": v0.get("height"),
+        "videoBitDepth": 10 if codec.startswith(("hev1.2", "hvc1.2")) else (8 if codec else None),
+        "hdr10Metadata": bool((copied_pq or declared) and gate_dict(source).get("hdr10Metadata")),
+        "dolbyVision": False,
+        "stereo3d": False, "interlaced": False,
+        "audioLanguages": words(every), "subtitleLanguages": words(subs),
+        "subtitleTracks": len(subs),
+        "imageSubtitles": any(x.get("format") in IMAGE_FORMATS for x in subs),
+        "styledSubtitles": carried(styled, lambda x: x.get("type") == "subtitle" and x.get("styled")),
+        "fonts": carried(fonts, lambda x: x.get("type") == "attachment" and x.get("role") == "font"),
+        "chapters": False,
+        "commentaryTracks": sum(1 for x in auds if x.get("purpose") == "commentary"),
+        **track_essence(auds, subs, v0.get("closedCaptions") is True),
+        **({"scan": done.strip()} if isinstance(done, str) and done.strip() else {}),
+    }
+
+
+# The keys of the gate no person's answer lets an original go by: its closed captions and its fields (ADR-0015), and what
+# is not known because the records can't be held to each other (records), or the package is not there to stand for it
+# (package). Every other key is a loss a person may accept by its name.
+CARRIED_KEYS = ("closedCaptions", "interlaced")
+NEVER_ACCEPTED = (*CARRIED_KEYS, "package", "records")
+
+
+def essence_against(stated, computed, skip=()):
+    """Which keys of an essence as a record states it are not what its own record makes of it (computed): left out,
+    another value, or one the record gives no reason for. skip, those another rule holds. All of them where the essence
+    is no object."""
+    stated = gate_dict(stated)
+    return sorted(k for k in set(stated) | set(computed) if k not in skip
+                  and not (k in stated and k in computed and gate_same(stated[k], computed[k])))
+
+
+def source_against(record, probe):
+    """Why what a source record says its original carries can't be relied on, or None: it is not the record of the probe
+    kept beside it (record_against_probe), or its stated essence is not what its own streams and the probe's chapters
+    make (source_essence). What it knows of its closed captions is gate_holds' to hold."""
+    if not isinstance(record, dict):
+        return "a source record of it can't be read"
+    why = record_against_probe(record, probe)
+    if why:
+        return why
+    other = essence_against(record.get("essence"), source_essence(record.get("streams"), gate_dict(probe).get("chapters")),
+                            ("closedCaptionsKnown",))
+    return "the essence its record states is not what its streams and its probe say: " + ", ".join(other) if other else None
+
+
+def package_against(package, essence, streams):
+    """Why what a package record says it carries can't be relied on, or None: its stated essence is not what its own
+    renditions, subtitles and fonts make (package_essence) for the original of essence, whose record's streams are
+    streams."""
+    other = essence_against(gate_dict(package).get("essence"), package_essence(package, essence, streams))
+    return "the essence its package states is not what its renditions, subtitles and fonts say: " + ", ".join(other) \
+        if other else None
+
+
+def package_standing(package, marker, record_sha, sums_sha):
+    """Why the package of a version does not stand for an original, or None where it does: its record (package) is
+    there and can be read; it is finished, the text of its .complete marker (marker, None: there is none) being the
+    sha256:<hex> of package.json (record_sha); it is not stale (state is complete); and its checksums are filled and
+    are the file beside it (sums_sha, the sha256:<hex> of checksums.sha256, None: there is none), none pending."""
+    if not isinstance(package, dict):
+        return "it has no package, or one that can't be read"
+    if not isinstance(marker, str) or not isinstance(record_sha, str) or marker.strip() != record_sha:
+        return "its package is not finished: no .complete beside it that names its record"
+    if package.get("state") != "complete":
+        return f"its package is {package.get('state')!r}, not complete"
+    sums = gate_dict(package.get("checksums"))
+    if "pending" in sums or not isinstance(sums.get("sha256"), str):
+        return "the checksums of its package are pending"
+    if sums["sha256"] != sums_sha:
+        return "the checksums file of its package is not there, or not the one its record names"
+    return None
+
+
+def version_gate(sources, package, standing, packages=(), probes=(), reads=()):
+    """What deleting the originals of a version costs, {key: why; None where the key says it itself}: the whole gate, which
+    every reader asks, and which computes both sides itself. sources are the source records of the version, one for
+    each source it names (None of one that can't be read), probes the probe kept of each and reads the reads
+    (captionsRead) of its deletions, a list for each, both in the order of sources; package is the version's own
+    package record (None: none, or none that can be read), standing what package_standing says of it, and packages the
+    package records of every version of the title.
+
+    What the originals carry is made of their records' streams and their probes (source_essence), as the reads tell it
+    (essence_as_read), and what the package carries of its renditions, subtitles and fonts (package_essence): what is
+    stated is only held to that. The losses are deletion_gate's. NEVER_ACCEPTED are the keys no person's answer lets an
+    original go by: gate_holds' two; records, where a record is not its probe's, or a stated essence is not what its
+    record says (source_against, package_against); package, where the package does not stand (package_standing)."""
+    sources, probes, reads = list(sources), list(probes), [gate_list(of) for of in reads]
+    probes += [None] * (len(sources) - len(probes))
+    reads += [[] for _ in range(len(sources) - len(reads))]
+    held, essences = gate_holds(sources, packages, probes, [r for of in reads for r in of]), []
+    for s, probe, of in zip(sources, probes, reads):
+        why = source_against(s, probe)
+        if why:
+            held.setdefault("records", why)
+        s = gate_dict(s)
+        plan = plan_of(probe, gate_dict(s.get("container")).get("durationMs"), s.get("file"))
+        essences.append(essence_as_read(
+            source_essence(s.get("streams"), gate_dict(probe).get("chapters"), record_off_list(s), plan), of, plan))
+    alone = essences[0] if len(essences) == 1 else None
+    streams = gate_dict(sources[0]).get("streams") if len(sources) == 1 else None
+    if standing:
+        held.setdefault("package", standing)
+    if isinstance(package, dict):
+        why = package_against(package, alone, streams)
+        if why:
+            held.setdefault("records", why)
+    said = {"closedCaptions": "its closed captions are carried" if any(e.get("closedCaptions") is True for e in essences)
+            else "its closed captions are not known", "interlaced": "it is marked as fields"}
+    return {k: held.get(k) or said.get(k) for k in deletion_gate(essences, package_essence(package, alone, streams), held)}
+
+
 def deletion_gate(sources, package, held):
-    """What deleting a version's originals costs: the essence of its sources minus that of its package, sorted.
-    Nothing records it, so every reader computes it the same way, and an original-deleted event accepts no more
-    than it - never closedCaptions or interlaced, which keep the original (ADR-0015).
+    """What the essences of a version's sources have that its package's has not, sorted: a part of version_gate, which
+    computes them, and never the whole answer. Nothing records it, so every reader computes it the same way, and an
+    original-deleted event accepts no more than it - never one of NEVER_ACCEPTED, which keep the original.
 
     sources are the essences of the version's sources (as their deletions' reads tell them: essence_as_read),
     package its package's, and held what gate_holds says of their records, each of its keys lost: required,
@@ -1305,28 +1694,29 @@ def deletion_gate(sources, package, held):
     reads. An original whose closed captions are carried, or not known (closedCaptions not false, or
     closedCaptionsKnown not true), is kept - closedCaptions - whatever its package carries; an original in fields
     (interlaced not false) is kept - interlaced - whatever was done to make its package progressive. No source
-    at all keeps both. A count of either side that is no number, or languages that are no list of words, can't be
-    told kept: lost."""
+    at all keeps both. A flag counts only as true or false: of an original anything but false may be carried, and of a
+    package anything but true is not. A count of either side that is no number, or languages that are no list, can't be
+    told kept: lost. A fact left out is one not known, and is read so."""
     lost = set()
     sources, package = [gate_dict(s) for s in sources], gate_dict(package)
     if not sources:
         lost |= {"closedCaptions", "interlaced"}
     for key in LOSS_FLAGS:
-        if any(s.get(key) for s in sources) and not package.get(key):
+        if any(s.get(key) is not False for s in sources) and package.get(key) is not True:
             lost.add(key)
     if any(s.get("closedCaptions") is not False or s.get("closedCaptionsKnown") is not True for s in sources):
         lost.add("closedCaptions")
     if any(s.get("interlaced") is not False for s in sources):
         lost.add("interlaced")
     for key in LOSS_COUNTS:
-        had = [gate_number(s[key]) for s in sources if s.get(key) is not None]
+        had = [gate_number(s.get(key)) for s in sources]
         kept = gate_number(package.get(key))
         if had and (kept is None or None in had or kept < max(had)):
             lost.add(key)
     for key in LOSS_LANGUAGES:
         kept = gate_list(package.get(key))
         lost |= {f"{key}:{x}" for s in sources for x in gate_list(s.get(key)) if x not in kept}
-        if any(s.get(key) and not isinstance(s[key], list) for s in sources):
+        if any(not isinstance(s.get(key), list) for s in sources):
             lost.add(f"{key}:unreadable")
     lost |= set(held)
     return sorted(lost)
@@ -1358,10 +1748,9 @@ TITLES_OWN = {"isSdh": False, "origin": None, "versionId": None, "sha256": None,
 # it and when — is the catalog's alone: the rebuild writes none of it, and --compare compares none of it.
 ATTACHED_UNRECORDED = ("label", "origin", "attachedBy", "attachedAt")
 # What the catalog keeps of a styled subtitle's script beside the subtitle's file (katalog-manager's
-# migration 053), under the names an export gives them; and the formats it keeps of a script and of a
-# font of the package, as package.json names them.
+# migration 053), under the names an export gives them; and the formats it keeps of a font of the
+# package, as package.json names them (those of a script are the gate's STYLED_FORMATS).
 STYLED_FIELDS = ("styledPath", "styledFormat")
-STYLED_FORMATS = ("ass",)
 FONT_FORMATS = ("ttf", "otf", "ttc", "woff", "woff2")
 
 
@@ -1463,11 +1852,16 @@ def kept_probe(d, src):
         return None
     path = os.path.join(d, "sources", sid, "ffprobe.json")
     probe = readable(path)
-    if probe is None:
+    return probe if probe is not None and sha_file(path) == gate_dict(src.get("probe")).get("sha256") else None
+
+
+def sha_file(path):
+    """The sha256:<hex> of the file at path, as a record names one; None where there is none, or it can't be read."""
+    try:
+        with open(path, "rb") as f:
+            return "sha256:" + hashlib.sha256(f.read()).hexdigest()
+    except OSError:
         return None
-    with open(path, "rb") as f:
-        same = "sha256:" + hashlib.sha256(f.read()).hexdigest() == gate_dict(src.get("probe")).get("sha256")
-    return probe if same else None
 
 
 def plan_for(d, src):
@@ -1483,22 +1877,34 @@ def word(v):
 
 
 def unread_version(vid):
-    """What storage says of the version vid of an item whose records can't be read: nothing of it is known, so both
-    of the gate's own keys keep its originals."""
+    """What storage says of the version vid of an item whose records can't be read: nothing of it is known, so every
+    key no deletion accepts keeps its originals."""
     return {"versionId": vid, "packageId": None, "removed": False, "superseded": False, "supersededBy": None,
-            "canonical": False, "originalsKept": [], "permanentLoss": ["closedCaptions", "interlaced"]}
+            "canonical": False, "originalsKept": [], "permanentLoss": sorted(NEVER_ACCEPTED)}
 
 
-def title_holds(d, records, reads=()):
-    """gate_holds() of the source records records of a version of the item folder d (None of one that can't be
-    read): the probe kept of each (kept_probe), every one passed, None where there is none to go by; the package record of every version of the title, finished or not, None of one there
-    that can't be read; and every read its deletion events carry."""
-    probes = [kept_probe(d, r) for r in records]
+def standing_of(vp, package):
+    """package_standing() of the package record package of the version folder vp, by the files beside it."""
+    try:
+        with open(os.path.join(vp, ".complete"), encoding="utf-8") as f:
+            marker = f.read()
+    except (OSError, ValueError):
+        marker = None
+    return package_standing(package, marker, sha_file(os.path.join(vp, "package.json")),
+                            sha_file(os.path.join(vp, "checksums.sha256")))
+
+
+def title_gate(d, records, vp, reads):
+    """version_gate() of the source records records of a version of the item folder d (None of one that can't be
+    read), in the version folder vp: the probe kept of each (kept_probe), every one passed, None where there is none to
+    go by; the package record of every version of the title, finished or not, None of one there that can't be read; its
+    own, and what is said of it (standing_of); and the reads their deletion events carry, a list for each record."""
     base = os.path.join(d, "versions")
     names = listdir(base) if os.path.isdir(base) else []
     packages = [readable(os.path.join(base, n, "package.json")) for n in names
                 if UUID_RE.match(n) and os.path.isfile(os.path.join(base, n, "package.json"))]
-    return gate_holds(records, packages, probes, reads)
+    package = readable(os.path.join(vp, "package.json"))
+    return version_gate(records, package, standing_of(vp, package), packages, [kept_probe(d, r) for r in records], reads)
 
 
 def bcp47_cased(code):
@@ -1942,15 +2348,13 @@ class Rebuild:
             ids = [s for s in v["version"].get("sourceIds") or [] if isinstance(s, str)]
             # a source deleted is gone though its record is not there, or can't be read: both keys then
             records = [sources.get(s) for s in ids]
-            # a source's essence as every read its deletion events carry tells it, the worst deciding: the
+            # what a source carries as every read its deletion events carry tells it, the worst deciding: the
             # catalog's reads, which its record may not keep; an event of the whole version carries the read
-            # of its one source
+            # of its one source:
             # every read of a source in the item, whichever version's event carries it - a removed version's too -,
             # and one of an event of this version that names no source, its one source's
             reads = v.get("reads") or {}
             read_for = lambda s: by_source.get(s, []) + (reads.get(None, []) if len(ids) == 1 else [])  # noqa: E731
-            essences = [essence_as_read(r["essence"], read_for(s), plan_for(d, r)) for s, r in zip(ids, records)
-                        if isinstance(r, dict) and isinstance(r.get("essence"), dict)]
             # an original whose source's record is gone, or can't be read, and that no record of a source not
             # deleted names, counts as deleted with it
             lost_records = [s for s in v["gone"] if not isinstance(sources.get(s), dict)]
@@ -1966,15 +2370,8 @@ class Rebuild:
                     and not (lost_records and n not in named)]
             canonical = (v["package"] is not None) and not kept
             # the loss of every version one of whose sources was deleted, whichever version's event says so
-            if v["whole"] or v["gone"] or any(s in deleted for s in ids) or not ids:
-                held = title_holds(d, records, [x for s in ids for x in read_for(s)])
-                if len(essences) < len(ids) or not ids:
-                    held.setdefault("closedCaptions", "a source record of it can't be read")
-                    held.setdefault("interlaced", "a source record of it can't be read")
-                lost = deletion_gate(essences, (v["package"] or {}).get("essence") or {}, held) \
-                    if (v["whole"] or v["gone"] or any(s in deleted for s in ids)) else []
-            else:
-                lost = []
+            lost = sorted(title_gate(d, records, v["dir"], [read_for(s) for s in ids])) \
+                if v["whole"] or v["gone"] or any(s in deleted for s in ids) else []
             storage.append({"versionId": vid, "packageId": (v["package"] or {}).get("packageId"),
                             "removed": v["removed"], "superseded": v["superseded"],
                             "supersededBy": v["supersededBy"], "canonical": canonical,

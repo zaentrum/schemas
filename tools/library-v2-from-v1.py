@@ -156,8 +156,9 @@ def sniff_image(b):
 
 
 def deletion_gate(sources, package):
-    """What deleting a version's originals costs: the essence of its sources minus that of its
-    package. Nothing records it, so every reader computes it the same way."""
+    """What a v1 record says the deletion of a version's originals cost, for the event that records it: the essence
+    of its sources minus that of its package, as v1 stated both. It is history, not the gate that lets an original
+    go: that one (version_gate, in libv2_records.py) computes both essences itself and trusts no stated one."""
     lost = set()
     for key in LOSS_FLAGS:
         if any(s.get(key) for s in sources) and not package.get(key):
