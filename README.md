@@ -944,6 +944,19 @@ migrates automatically. Every change is listed here; regenerate the examples aft
 
   `captionSignature` says the same in one word: `true`, `false` of a complete scan alone, absent otherwise.
 
+  A source record keeps a scan only where it is complete or found a signature: one that was cut short and found none
+  says nothing, so the record logic leaves it out, the schema and the validator refuse it there, and a later scan can
+  tell what it didn't. A scan of an older `form` that found none is read as no scan (`scan_outdated`): it was made for
+  fewer signatures, and holds nothing for good. A deletion's own read may carry a scan that was cut short: it was
+  asked and got no answer.
+
+  **The windows** name the file they were read of too, by its `sizeBytes` and its `qh1` - `captionSizeBytes` and
+  `captionQh1` beside a record's `captionWindows`, `sizeBytes` and `qh1` beside those of a deletion's
+  `captionsRead` -, taken from the open file before the first window and again after the last; and each window counts
+  its interlaced frames (`interlacedFrames`). Windows that name no file, or leave a count out, tell nothing, as if
+  they had not been read (`windows_tell`); windows that name another file than the record's keep the original for
+  both of the gate's own keys (`windows_of_another`).
+
   **What no scan sees**, and no "none" speaks of: a T.35 message of another country, provider or identifier than the
   plan's, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type, an unregistered one among
   them; MPEG user data that begins otherwise than the plan's; captions in the picture itself, line 21 in its first
@@ -969,14 +982,28 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   closed captions keeps the original, whatever the rest says: `closedCaptions` of any stream or essence of the
   record, the probe's `closed_captions`, a stream marked captions, caption side data, a package of the title
   (`captions_said`). A probe that is of another file than its record - by `format.size`, by its container, by its
-  bytes against `probe.sha256` - lets nothing go (`probe_of_another`). A count is a whole number to 2^63 - 1, and one
+  bytes against `probe.sha256` - lets nothing go (`probe_of_another`).
+
+  **Fields** are asked of every frame, or not known. A field order of `progressive`, windows without an interlaced
+  frame and a package without a scan prove nothing of the frames between two windows. An original goes only where a
+  package of its title carries the scan of a read-through of that very file, every frame of it, that found it
+  progressive (`frames_proven`): `found` is `progressive` and `done` is `none` or `progressive`; `verified` is `ok`
+  and `complete` with `frames = packets - leading`, at most 16 leading; it counted no chunk in fields and says so
+  (`chunksInFields: 0`, not left out); it read as many packets as the container says it holds pictures, and enough to
+  cover the plan's span; and `verified.sizeBytes` and `verified.qh1`, new, are the source record's. A scan of the
+  package itself, of another original, of an earlier package of another file, or of a source that was converted
+  (`done` any other word) proves nothing of this one. **No writer gives `verified.sizeBytes` and `verified.qh1` yet**,
+  so today the gate keeps every original for `interlaced`, one that was copied without a read-through among them,
+  until the transcoder reads the whole original through and names it, and the packager keeps what it says.
+
+  A count is a whole number to 2^63 - 1, and one
   above it is not stated; a record, a probe, a package or a read of a shape no writer gives keeps the original, and
   ends none of the tools: the rebuild makes no row of an item whose record can't be read, and says it lost both keys.
 
   **Records that exist** stay valid as they are. One whose essence knows its picture has no captions by windows
-  alone, or by an HEVC picture's `captionSignature: false`, is a note to the validator, and its original is kept
-  until a scan was made. So is a deletion dated before 2026-12-23 that windows alone allowed; one dated then or
-  later is an error.
+  alone, by windows that name no file, or by an HEVC picture's `captionSignature: false`, is a note to the validator,
+  and its original is kept until it was read again and a scan was made. So is a deletion dated before 2026-12-23 that
+  windows alone allowed, no scan of a package proving its frames; one dated then or later is an error.
 
 - **2026-11-16** — closed captions as an original's frames, packets and tracks carry them; what a package's
   video shows of them; what a package's picture is as far as fields go; and the deletion gate, computed by
@@ -1085,7 +1112,8 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   be read; and the scan of any package of the title, of other sources too, that does not let it go
   (`scan_holds`): a scan keeps it unless its `found` is exactly `progressive`, its read-through is ok and
   complete with `frames = packets - leading` (`read_through`; one without `leading`, from before that
-  rule, never is), and its `done` is `progressive` or `none`. A package without a scan says nothing.
+  rule, never is), and its `done` is `progressive` or `none`. A package without a scan proves nothing: since the
+  entry of 2026-12-22 an original goes only where one proves every frame of it.
   `gate_holds` reads what an essence may not say: no source, a record or a probe that can't be read, a
   record whose streams are no list, one off the lists (both keys); a caption stream, a record's picture
   that carries captions (a window that shows them, a signature found) whatever its essence says, an

@@ -2393,7 +2393,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "2c28849c2511ceb7772976d1be9c8a0fb232902c96a495b5726c525d5a738736"
+PLAN_SHA256 = "83d3cfd069bba5a87c6a52048da5289c6b733241b50718965b65427b1ffd7f05"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
