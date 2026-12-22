@@ -1279,7 +1279,13 @@ def captioned_clips(tmp):
 # The first bytes of the user data of an MPEG-1 or MPEG-2 picture that carries closed captions, by who wrote it so,
 # and of what lies in the same place and is none: active format description, bar data, a 3D signal, nothing known.
 USER_DATA = {"A53": b"GA94\x03\x42\xff", "DVD": b"CC\x01\xf8\x9e\xff", "SCTE-20": b"\x03\x01\x0b", "SCTE-20, marked": b"\x03\x81\x0b",
-             "Dish Network": b"\x05\x02\x02\x04"}
+             "Dish Network": b"\x05\x02\x02\x04", "ReplayTV 4000": b"\xbb\x02\x94\x2c\xcc\x02\x94\x2c",
+             "ReplayTV 5000": b"\x99\x02\x94\x2c\xaa\x02\x94\x2c"}
+# And SEI messages of an H.264 picture: type 4, a size, the T.35 message.
+SEI_DATA = {"H.264, A53": b"\x04\x0b\xb5\x00\x31GA94\x03\x41\xff\xfc", "H.264, DirecTV": b"\x04\x09\xb5\x00\x2f\x03\x05\x41\xff\xfc\x94",
+            "H.264, DirecTV, longer": b"\x04\xfe\xb5\x00\x2f\x03" + b"\x55" * 250}
+NO_SEI_DATA = {"H.264, bar data": b"\x04\x0a\xb5\x00\x31GA94\x06\x0f", "H.264, DirecTV of another type": b"\x04\x08\xb5\x00\x2f\x04\x05\x41\xff\xfc",
+               "H.264, DirecTV's bytes elsewhere": b"\x05\x14" + b"\x55" * 16 + b"\xb5\x00\x2f\x03"}
 NO_USER_DATA = {"active format": b"DTG1\x41\xf8", "bar data": b"GA94\x06\x0f", "3D": b"JP3D\x03", "an encoder's own": b"x264 - core"}
 
 
@@ -1475,10 +1481,12 @@ def test_captions_and_fields(t):
                  "of the same length, codec, rate and pictures that has them, in its deletion or in its record, tells "
                  "nothing of it; given for its own it does", of_other, {"BETWEEN": [False, False], "LONG": [True, True]})
             t.eq("a scan finds closed captions in an MPEG-2 picture's user data in every form a release of ffmpeg's "
-                 "decoder reads, A53, DVD, SCTE-20 and Dish Network's, in three of its pictures alone; and none in what "
-                 "user data carries beside them",
-                 scans_of_forms(rec, tmp, clips, {**USER_DATA, **NO_USER_DATA}),
-                 {**dict.fromkeys(USER_DATA, (True, False)), **dict.fromkeys(NO_USER_DATA, (False, True))})
+                 "decoder reads, A53, DVD, SCTE-20 and Dish Network's, and in ReplayTV's two, in three of its pictures "
+                 "alone; and in an H.264 picture's SEI A53 and DirecTV's; and none in what user data and an SEI carry "
+                 "beside them, DirecTV's four bytes where no SEI message of type 4 begins among them",
+                 scans_of_forms(rec, tmp, clips, {**USER_DATA, **NO_USER_DATA, **SEI_DATA, **NO_SEI_DATA}),
+                 {**dict.fromkeys([*USER_DATA, *SEI_DATA], (True, False)),
+                  **dict.fromkeys([*NO_USER_DATA, *NO_SEI_DATA], (False, True))})
             windows, rec.CAPTION_WINDOWS = rec.CAPTION_WINDOWS, (0.0,)
             try:
                 first = rec.caption_windows(clips["LATE"], probes["LATE"])
@@ -1686,6 +1694,16 @@ def test_captions_and_fields(t):
         t.eq("a path that can't be read as a file - none there, a name ffmpeg would read as a protocol of its own, a "
              "folder - is never read whole, whatever ffmpeg made of it: nothing is told",
              [scanning(every, listed(), file=x) for x in ("/nowhere/o.mkv", "file:" + original, tmp)], [(None, {})] * 3)
+        chunk, rec.SIGNATURE_CHUNK = rec.SIGNATURE_CHUNK, 100
+        try:
+            t.eq("a signature is found wherever it lies across the pieces the packets are read in, its byte of any value "
+                 "too; its fixed bytes at other distances are none",
+                 ([scanning(b"x" * n + b"\x04" + bytes([n]) + b"\xb5\x00\x2f\x03" + b"x" * 300, listed(1))[1] for n in range(92, 104)],
+                  [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[1] for x in (
+                      b"\x04\xb5\x00\x2f\x03", b"\x04\x01\x02\xb5\x00\x2f\x03", b"\x04\x09\xb5\x00\x2f\x04")]),
+                 ([{2: True}] * 12, [{2: False}] * 3))
+        finally:
+            rec.SIGNATURE_CHUNK = chunk
         swapped, other = os.path.join(tmp, "swapped.mkv"), os.path.join(tmp, "other.mkv")
         for path_, data in ((swapped, b"the one opened"), (other, b"the one put there meanwhile")):
             with open(path_, "wb") as f:
@@ -2316,7 +2334,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "ed96906ddf98d92dcf7976ffe48759d368945e0164419a614ec5a3db1c848a1d"
+PLAN_SHA256 = "a6a969cc1289cc2a67772da36c0cabefe8664a1a34efd142e7955d5f61b8497d"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2354,9 +2372,9 @@ def test_plan_and_gate(t):
           {c: rec.CAPTION_SCAN["signatures"][k] for c, k in rec.CAPTION_SCAN["codecs"].items()},
           rec.CAPTION_SCAN["bounds"]),
          (True, 1, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
-          {**dict.fromkeys(("h264", "hevc", "av1"), ["b500314741393403"]),
+          {"av1": ["b500314741393403"], **dict.fromkeys(("h264", "hevc"), ["b500314741393403", "04..b5002f03"]),
            **dict.fromkeys(("mpeg1video", "mpeg2video"), ["000001b24741393403", "000001b2434301f8", "000001b20301",
-                                                          "000001b20381", "000001b20502"])},
+                                                          "000001b20381", "000001b20502", "000001b2bb02", "000001b29902"])},
           {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600}))
     stream = {"codec_type": "video", "disposition": {}, "start_time": "2.5", "duration": "100.0",
               "avg_frame_rate": "25/1", "r_frame_rate": "50/1"}
