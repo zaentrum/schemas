@@ -194,7 +194,7 @@ def whole_sha256(file):
 def packet_scan(duration_s, codec, file):
     """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature and no
     HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block)."""
-    return {"form": 3, "codec": codec, "complete": True, "packets": int(duration_s * 24),
+    return {"form": 4, "codec": codec, "complete": True, "packets": int(duration_s * 24),
             "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
             "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file),
             "endsAt": file["sizeBytes"]}
