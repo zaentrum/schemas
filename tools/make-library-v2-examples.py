@@ -195,14 +195,22 @@ def packet_scan(duration_s, codec, file):
 
 def frames_scan(duration_s, file):
     """The scan of a package whose original, duration_s seconds at 24 a second, was read through to its last packet and
-    has no fields: the read-through (verified) names the file it read (file, a source record's file block), which is
-    what proves it to the deletion gate."""
+    has no fields: every value the deletion gate asks for of a proof (package.schema.json, scan), its read-through
+    (verified) of the file it names (file, a source record's file block) and of its picture, H.264 at stream 0, among
+    them."""
     packets = int(duration_s * 24)
     return {"found": "progressive", "done": "none", "judgedBy": "pictures", "fieldOrder": "progressive", "order": None,
-            "orderBy": None, "orderSeen": None, "frameRate": "24/1", "filter": None,
-            "verified": {"ok": True, "complete": True, "why": None, "sampleDone": "none", "sampleFound": "progressive",
-                         "frames": packets, "packets": packets, "leading": 0, "chunksInFields": 0,
-                         "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"]}}
+            "orderBy": None, "orderSeen": False, "frameRate": "24/1", "filter": None,
+            "idet": {"frames": 1000, "tff": 0, "bff": 0, "progressive": 968, "undetermined": 32, "repeatedTop": 0,
+                     "repeatedBottom": 0, "matchedCombed": 0, "matchedDetermined": 968, "matchedRun": 0,
+                     "cadenceBlocks": 0, "otherBlocks": 198, "blindBlocks": 2,
+                     "windows": {"film": 0, "video": 0, "whole": 5, "unsure": 0, "detail": 0}},
+            "verified": {"form": 1, "streamIndex": 0, "codec": "h264", "sizeBytes": file["sizeBytes"],
+                         "qh1": file["fixity"]["qh1"], "ok": True, "complete": True, "why": None, "sampleDone": "none",
+                         "sampleFound": "progressive", "packets": packets, "leading": 0, "frames": packets,
+                         "determined": packets * 96 // 100, "interlacedFrames": 0, "chunksInFields": 0, "otherOrder": 0,
+                         "matchedUnsure": 0, "seen": 0, "blindRun": 21, "combedOut": 3, "combedOutRun": 1, "repeats": 1,
+                         "offCadence": packets // 5, "droppedDistinct": 0, "uncertainCycles": 0}}
 
 
 def picture_read(duration_s, captions=True, counted=False):

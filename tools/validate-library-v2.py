@@ -445,10 +445,10 @@ def frame_counts(st):
 
 def plan_of(probe, duration_ms=None, file=None):
     """The plan's span of the picture of a stored probe, as the gate knows it without reading: {start, end, step,
-    codec, file, pictures}, codec its picture's codec_name, file the size and the qh1 of the record's file (its file
-    block, file: file_told) and pictures how many pictures the container says it holds - the most any of its counts
-    says (frame_counts), 0 where it gives none, None where one of them can't be read -, what a scan of its packets is
-    held to (scan_tells_none); start its picture's start_time (the format's where the picture gives none), end that plus its duration -
+    codec, index, file, pictures}, codec its picture's codec_name, index its stream's, file the size and the qh1 of the
+    record's file (its file block, file: file_told) and pictures how many pictures the container says it holds - the
+    most any of its counts says (frame_counts), 0 where it gives none, None where one of them can't be read -, what a
+    scan of its packets (scan_tells_none) and a read-through of its frames (frames_proven) are held to; start its picture's start_time (the format's where the picture gives none), end that plus its duration -
     where the picture gives none, the record's container.durationMs (duration_ms), and the format's duration
     only where the record gives none -, step its frame step (frame_step_of); its picture the probe's film
     (film_of). None where the probe is no probe, has no film or more than one, or gives no start, length or
@@ -472,7 +472,8 @@ def plan_of(probe, duration_ms=None, file=None):
         return None
     counts = frame_counts(picture)
     return {"start": start, "end": start + length, "step": step, "codec": picture.get("codec_name"),
-            "file": file_told(file), "pictures": None if None in counts else max(counts, default=0)}
+            "index": gate_count(picture.get("index")), "file": file_told(file),
+            "pictures": None if None in counts else max(counts, default=0)}
 
 
 def film_of(probe):
@@ -522,14 +523,20 @@ def plan_short(plan, gop):
     return any(b - a < reach for a, b in zip(places, places[1:]))
 
 
+def frames_complete(read):
+    """Whether a read that decoded frames of a stream's packets decoded all of it, by the plan (wholeComplete), the one
+    range every read of a whole picture is held to, a caption read's and a read-through's of its fields alike: at least
+    every packet but the stream's own leading pictures (leading: the packets before its first keyframe in decode order
+    and the first gop's packets timed before it, at most wholeLeadingMax) and no more than its packets - a decoder that
+    outputs the leading pictures too is complete as well. One that gives no leading is not complete."""
+    frames, packets = gate_count(read.get("frames")), gate_count(read.get("packets"))
+    leading = gate_count(read.get("leading"), CAPTION_PLAN["wholeLeadingMax"])
+    return None not in (frames, packets, leading) and frames > 0 and packets - leading <= frames <= packets
+
+
 def whole_complete(w):
-    """Whether a read of the whole picture (a window as window_of keeps it) is complete by the plan (wholeComplete):
-    it decoded at least every packet but the stream's own leading pictures (leading: the packets before its first
-    keyframe in decode order and the first gop's packets timed before it, at most wholeLeadingMax) and no more than
-    its packets - a decoder that outputs the leading pictures too is complete as well. One that gives no leading is
-    not complete."""
-    leading = gate_count(w.get("leading"), CAPTION_PLAN["wholeLeadingMax"])
-    return leading is not None and w["frames"] > 0 and w["packets"] - leading <= w["frames"] <= w["packets"]
+    """Whether a read of the whole picture (a window as window_of keeps it) is complete by the plan (frames_complete)."""
+    return frames_complete(w)
 
 
 def caption_read_of(picture):
@@ -727,14 +734,115 @@ def field_order_word(order):
 
 def read_through(verified):
     """Whether a scan's read-through of the whole title (verified) bore out whole frames and read all of it: ok
-    and complete true, and its counts adding up - it read every packet of the stream but its leading pictures,
-    frames = packets - leading, no other slack, and at most the plan's wholeLeadingMax of them. One without leading (a
-    scan from before that rule), or without packets, is never complete."""
-    if not isinstance(verified, dict) or verified.get("ok") is not True or verified.get("complete") is not True:
-        return False
-    frames, packets = gate_count(verified.get("frames")), gate_count(verified.get("packets"))
-    leading = gate_count(verified.get("leading"), CAPTION_PLAN["wholeLeadingMax"])
-    return None not in (frames, packets, leading) and frames == packets - leading
+    and complete true, and its counts adding up as a whole caption read's do (frames_complete): it decoded every packet
+    of the stream but, at most, its leading pictures. One without leading (a scan from before that rule), or without
+    packets, is never complete."""
+    return isinstance(verified, dict) and verified.get("ok") is True and verified.get("complete") is True \
+        and frames_complete(verified)
+
+
+# What the values of a scan have to be for it to prove that an original has no fields (frames_proven), beside those that
+# have to be 0. Each value's one meaning is written in library/v2/package.schema.json (scan), with these limits, and form
+# is the number of those meanings: a writer that measures otherwise writes another. idet judges a frame by its lines
+# against the frames before and after it; the limits are those the transcoder's own read-through takes:
+#   combedFrames, combedShare, combedRun  frames idet calls combed, each alone, that are its misreading of fine detail:
+#                      at most 2, or 0.2 % of the frames it determined, never two in a row - woven fields come in runs;
+#   repeatShare        frames it calls a repeated field: at most 0.5 % of them; a pulldown repeats one in every 5 or 12;
+#   blindRun           a stretch, not black, of which it determined no frame, so nobody judged it: under 50 frames;
+#   determinedShare    of all frames, those it determined: half at least - video of little motion, most of whose frames
+#                      it can't tell, looks whole in the few it can;
+#   windowEdges        a window of the sample has a first and a last frame judged without a neighbour: so many frames
+#                      a window may the sample call combed, or a repeat, beyond what the read-through of them all did.
+FIELDS_PROOF = {"form": 1, "combedFrames": 2, "combedShare": 0.002, "combedRun": 1, "repeatShare": 0.005, "blindRun": 49,
+                "determinedShare": 0.5, "windowEdges": 2}
+# How far two frame rates may lie apart and be one, as a share: 23.976 is 24000/1001, 24 is not.
+RATE_SLACK = 1e-4
+# The filters a picture of whole frames may have gone through: none (null), or the mark that its frames are whole, which
+# changes no picture.
+FIELDS_FILTERS = ("setfield=prog",)
+
+
+def proof_values(scan):
+    """What the values of a scan that found progressive say of whole frames, {name: True, False or None}: True, it is
+    given and agrees, by the meaning and the limit package.schema.json gives it (FIELDS_PROOF); False, it is given and
+    says otherwise, or can't be read; None, it isn't given, or is of another form of these meanings. A value that says
+    nothing of fields where frames are whole (offCadence and the 3:2 blocks, of every such frame; matchedCombed,
+    matchedDetermined and matchedRun, of a field matching that was not done) is here only where it can't be what it is
+    said to be. Which file and which stream were read, and how far, is frames_proven's to hold to the original."""
+    v, i = gate_dict(scan.get("verified")), scan.get("idet")
+    out = {}
+
+    def word(name, doc, key, good):
+        out[name] = None if doc.get(key) is None else doc[key] == good
+
+    def none(name, doc, key, also=()):
+        out[name] = None if key not in doc else doc[key] is None or doc[key] in also
+
+    def count(name, good=lambda n: n == 0, doc=v):
+        n = gate_count(doc.get(name))
+        out[name] = None if name not in doc else n is not None and good(n)
+        return n
+
+    word("judgedBy", scan, "judgedBy", "pictures")
+    word("fieldOrder", scan, "fieldOrder", WHOLE_FRAMES)
+    none("order", scan, "order")
+    none("orderBy", scan, "orderBy")
+    out["orderSeen"] = None if scan.get("orderSeen") is None else scan["orderSeen"] is False
+    none("filter", scan, "filter", FIELDS_FILTERS)
+    out["form"] = None if gate_count(v.get("form")) != FIELDS_PROOF["form"] else True
+    none("why", v, "why")
+    word("sampleFound", v, "sampleFound", WHOLE_FRAMES)
+    word("sampleDone", v, "sampleDone", scan.get("done"))
+    frames = gate_count(v.get("frames")) or 0
+    for name in ("chunksInFields", "otherOrder", "matchedUnsure", "droppedDistinct", "uncertainCycles", "seen",
+                 "interlacedFrames"):
+        count(name)
+    count("blindRun", lambda n: n <= FIELDS_PROOF["blindRun"])
+    repeats = count("repeats", lambda n: n <= FIELDS_PROOF["repeatShare"] * frames)
+    seen = count("determined", lambda n: FIELDS_PROOF["determinedShare"] * frames <= n <= frames)
+    few = max(FIELDS_PROOF["combedFrames"], FIELDS_PROOF["combedShare"] * (frames if seen is None else seen))
+    combed = count("combedOut", lambda n: n <= min(few, frames))
+    count("combedOutRun", lambda n: n <= FIELDS_PROOF["combedRun"] and (combed is None or (n == 0) == (combed == 0)))
+    if "offCadence" in v and gate_count(v["offCadence"], frames // 5) is None:
+        out["offCadence"] = False
+    if i is None:
+        out["idet"] = None if "idet" not in scan else False
+        return out
+    if not isinstance(i, dict):
+        out["idet"] = False
+        return out
+    told = {k: gate_count(i.get(k)) for k in ("frames", "tff", "bff", "progressive", "undetermined", "repeatedTop",
+                                              "repeatedBottom")}
+    windows = gate_dict(i.get("windows"))
+    kinds = {k: gate_count(windows.get(k)) for k in ("film", "video", "whole", "unsure", "detail")}
+    if any(k in i and n is None for k, n in told.items()) or any(k in windows and n is None for k, n in kinds.items()) \
+            or "windows" in i and not isinstance(i["windows"], dict) \
+            or any(k in i and gate_count(i[k]) is None for k in ("matchedCombed", "matchedDetermined", "matchedRun",
+                                                                 "cadenceBlocks", "otherBlocks", "blindBlocks")) \
+            or any(kinds[k] for k in ("film", "video", "unsure", "detail")):
+        out["idet"] = False
+        return out
+    edges = FIELDS_PROOF["windowEdges"] * (kinds["whole"] or 0)
+    more = (told["tff"] or 0) + (told["bff"] or 0) > (few if combed is None else combed) + edges \
+        or (told["repeatedTop"] or 0) + (told["repeatedBottom"] or 0) \
+        > (FIELDS_PROOF["repeatShare"] * frames if repeats is None else repeats) + edges
+    if None in told.values() or None in kinds.values():
+        out["idet"] = False if more else None
+        return out
+    out["idet"] = not more and kinds["whole"] > 0 and told["frames"] > 0 \
+        and told["frames"] == told["tff"] + told["bff"] + told["progressive"] + told["undetermined"]
+    return out
+
+
+def scan_against(pkg):
+    """Why the scan of the package record pkg, which lets its title's originals go by scan_holds, keeps them all the
+    same, or None: one of its values says otherwise than that the title is whole frames, or can't be read
+    (proof_values). A value that isn't given says nothing: such a scan is no proof (frames_proven), and holds nothing."""
+    if not isinstance(pkg, dict) or not isinstance(pkg.get("scan"), dict) or scan_holds(pkg) is not None:
+        return None
+    against = [k for k, good in proof_values(pkg["scan"]).items() if good is False]
+    return "the scan of a package of the title found progressive, and says otherwise itself: " + ", ".join(against) \
+        if against else None
 
 
 def scan_holds(pkg):
@@ -1014,31 +1122,38 @@ def windows_of_another(record):
 def frames_proven(pkg, plan):
     """Whether the package record pkg proves that the picture of an original has no fields, over the plan's span of the
     original (plan_of) and its file: its scan says so (scan_holds: found and done, a read-through of the whole title,
-    ok, complete, every packet but the leading pictures) and its read-through (verified)
+    ok, complete, every packet but the leading pictures), every value of it that speaks of fields is given and agrees
+    (proof_values), and its read-through (verified)
     - was of the very original: the size and the qh1 of the file it read (sizeBytes, qh1: file_told) are both the
       record's. A scan that names no file, as every one before 2026-12-23, may be of another original, or of a package;
-    - counted no chunk in fields, and says so (chunksInFields 0, not left out);
+    - was of its picture: the index and the codec of the stream it read (streamIndex, codec) are the probe's film's;
     - read as many packets at least as the container says the original holds pictures, and enough at the frame step to
       cover the plan's span within the tolerance (caption_tolerance);
-    and the field order it was marked with, where the scan gives one (fieldOrder), is progressive. What the examination
-    of a sample found (idet) proves nothing, and neither does a package without a scan."""
-    if plan is None or None in plan["file"] or plan["pictures"] is None or scan_holds(pkg) is not None:
+    and the package has the original's frame rate (frameRate), as whole frames nothing was done to have. One value that
+    is missing, null where a value is meant, or of another type, and there is no proof; so is a package without a scan."""
+    if plan is None or None in plan["file"] or plan["pictures"] is None or plan["index"] is None or scan_holds(pkg) is not None:
         return False
     scan = gate_dict(pkg.get("scan"))
     verified = gate_dict(scan.get("verified"))
-    packets = gate_count(verified.get("packets"))
-    return (packets is not None and file_told(verified) == plan["file"] and gate_count(verified.get("chunksInFields")) == 0
-            and (scan.get("fieldOrder") is None or scan["fieldOrder"] == WHOLE_FRAMES) and packets >= plan["pictures"]
+    packets, step = gate_count(verified.get("packets")), frame_step_of({"avg_frame_rate": scan.get("frameRate")})
+    return (all(proof_values(scan).values()) and file_told(verified) == plan["file"]
+            and gate_count(verified.get("streamIndex")) == plan["index"] and verified.get("codec") == plan["codec"]
+            and isinstance(plan["codec"], str) and step is not None and abs(step - plan["step"]) <= RATE_SLACK * plan["step"]
+            and packets is not None and packets >= plan["pictures"]
             and packets * plan["step"] >= plan["end"] - plan["start"] - caption_tolerance(plan))
 
 
 def held_since(sources, packages=(), probes=()):
     """What holds an original since 2026-12-23 alone ({key: why}), beside what gate_holds held it for before: a probe
     (probe_of_another), or caption windows (windows_of_another), of another file than its record, for both keys;
-    a field anywhere that says there are closed captions (captions_said); and, for interlaced, that no package of the
-    title proves the picture of each source to have no fields (frames_proven), windows being samples."""
+    a field anywhere that says there are closed captions (captions_said); and, for interlaced, a scan of any package of
+    the title that found progressive and says otherwise itself (scan_against), and that no package of the title proves
+    the picture of each source to have no fields (frames_proven), windows being samples."""
     out = {}
     probes = list(probes)
+    why = next(filter(None, map(scan_against, packages)), None)
+    if why:
+        out["interlaced"] = why
     for i, s in enumerate(sources):
         probe = probes[i] if i < len(probes) else None
         why = probe_of_another(s, probe) or windows_of_another(s)

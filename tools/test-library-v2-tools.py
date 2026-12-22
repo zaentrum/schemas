@@ -1202,12 +1202,26 @@ def proven(file=None, packets=25000, more=(), **verified):
     """A package of a title whose scan proves that an original has no fields (frames_proven): a read-through of the
     file a record describes (file, its file block; ORIGINAL's by default) that read packets pictures, by default those
     of 1000 s at 25 a second, and found it progressive; more, what its scan says otherwise, and verified, what its
-    read-through does."""
-    file = file or ORIGINAL
-    return {"scan": dict({"found": "progressive", "done": "none", "fieldOrder": "progressive", "verified": dict({
-        "ok": True, "complete": True, "why": None, "sampleDone": "none", "sampleFound": "progressive", "frames": packets,
-        "packets": packets, "leading": 0, "chunksInFields": 0, "sizeBytes": file["sizeBytes"],
-        "qh1": file["fixity"]["qh1"]}, **verified)}, **dict(more))}
+    read-through does (what the sample said was to be done follows done)."""
+    file, more, decoded = file or ORIGINAL, dict(more), verified.get("frames", packets)
+    return {"scan": dict({
+        "found": "progressive", "done": "none", "judgedBy": "pictures", "fieldOrder": "progressive", "order": None,
+        "orderBy": None, "orderSeen": False, "frameRate": "25/1", "filter": None,
+        "idet": {"frames": 1000, "tff": 1, "bff": 0, "progressive": 949, "undetermined": 50, "repeatedTop": 0,
+                 "repeatedBottom": 1, "matchedCombed": 1, "matchedDetermined": 950, "matchedRun": 1, "cadenceBlocks": 0,
+                 "otherBlocks": 199, "blindBlocks": 1, "windows": {"film": 0, "video": 0, "whole": 5, "unsure": 0, "detail": 0}},
+        "verified": dict({
+            "form": 1, "streamIndex": 0, "codec": "h264", "ok": True, "complete": True, "why": None,
+            "sampleDone": more.get("done", "none"), "sampleFound": "progressive", "frames": packets, "packets": packets,
+            "leading": 0, "determined": packets * 9 // 10, "interlacedFrames": 0, "chunksInFields": 0, "otherOrder": 0,
+            "matchedUnsure": 0, "seen": 0, "blindRun": 12, "combedOut": 3, "combedOutRun": 1, "repeats": 2,
+            "offCadence": decoded // 5, "droppedDistinct": 0, "uncertainCycles": 0, "sizeBytes": file["sizeBytes"],
+            "qh1": file["fixity"]["qh1"]}, **verified)}, **more)}
+
+
+def stream_read(film):
+    """What a read-through says of the stream it read, of a probe's film (film_of)."""
+    return {"streamIndex": film["index"], "codec": film["codec_name"]} if film else {}
 
 
 def captioned_clips(tmp):
@@ -1571,7 +1585,8 @@ def test_captions_and_fields(t):
                 t.eq("the gate keeps a file off the list for its captions and its fields alike, one with a "
                      "caption track of its own for its captions, and one whose picture carries them - the program "
                      "stream of the captioned MPEG-2 picture - for its captions, whatever its essence says",
-                     {n: sorted(rec.gate_holds([r], [proven(r["file"])], [probed[n]])) for n, r in records.items()},
+                     {n: sorted(rec.gate_holds([r], [proven(r["file"], **stream_read(rec.film_of(probed[n])))], [probed[n]]))
+                      for n, r in records.items()},
                      {"PS": ["closedCaptions"], "C608": ["closedCaptions"], "FIELDS": ["interlaced"],
                       "FLV": ["closedCaptions", "interlaced"], "MPEG4": ["closedCaptions", "interlaced"],
                       "TMCD": []})
@@ -2186,7 +2201,8 @@ else:
     hevc_plan = rec.plan_of(hevc, 1000000, ORIGINAL)
     gone = lambda probe, record, r, over: sorted(
         k for k in rec.deletion_gate([rec.essence_as_read(record["essence"], r, over)], {},
-                                     rec.gate_holds([record], packages=[proven()], probes=[probe], reads=[r]))
+                                     rec.gate_holds([record], packages=[proven(**stream_read(rec.film_of(probe)))],
+                                                    probes=[probe], reads=[r]))
         if k in ("closedCaptions", "interlaced"))
     keeps = ["closedCaptions"]
     taken = lambda p, **more: dict(rec.probed(p, file=ORIGINAL, **more), file=ORIGINAL)
@@ -2557,13 +2573,16 @@ def test_plan_and_gate(t):
     through = [full, dict(full, frames=999), {k: v for k, v in full.items() if k != "leading"},
                {k: v for k, v in full.items() if k != "packets"}, dict(full, leading=-1), dict(full, leading=2.0),
                dict(full, complete=False), dict(full, ok=False), dict(full, leading=0), None,
-               {k: v for k, v in dict(full, frames=1002).items() if k != "leading"}]
-    t.eq("a scan's read-through of the whole title is complete only where it read every packet but the stream's "
-         "leading pictures - frames = packets - leading, no other slack - and says ok and complete: one frame short, "
-         "no leading (a scan from before the rule) - though its frames are every packet -, no packets, a leading "
-         "below 0 or no whole number, or not ok or complete, is not",
+               {k: v for k, v in dict(full, frames=1002).items() if k != "leading"}, dict(full, frames=1001),
+               dict(full, frames=1002), dict(full, frames=1003), dict(full, frames=0, packets=0, leading=0),
+               dict(full, frames=984, packets=1000, leading=16), dict(full, frames=983, packets=1000, leading=17)]
+    t.eq("a scan's read-through of the whole title is complete by the plan's one range for a read of a whole picture: "
+         "every packet decoded, but at most the stream's own leading pictures - packets - leading <= frames <= packets, "
+         "at most 16 leading - and says ok and complete: with some or all of the leading pictures too, it is; one frame "
+         "short, one too many, no frame, no leading (a scan from before the rule) - though its frames are every packet -, "
+         "no packets, a leading below 0, above 16 or no whole number, or not ok or complete, is not",
          [rec.read_through(v) for v in through], [True, False, False, False, False, False, False, False, False, False,
-                                                  False])
+                                                  False, True, True, False, False, True, False])
     scan = {"found": "progressive", "done": "progressive", "verified": full}
     t.eq("so a scan lets its title's originals go the ordinary way only where it found exactly progressive, did "
          "progressive or none, and read the whole title through to its last packet",
@@ -2839,7 +2858,7 @@ def test_frames_of_the_file(t):
     goes = {"a read-through of every frame of it": [proven()], "beside a package without a scan": [{}, proven()],
             "two leading pictures": [proven(packets=25002, frames=25000, leading=2)],
             "16 of them": [proven(packets=25016, frames=25000, leading=16)], "whole frames as found": [proven(more={"done": "progressive"})],
-            "no field order given": [proven(more={"fieldOrder": None})],
+            "two leading pictures the decoder gave out": [proven(packets=25002, frames=25002, leading=2)],
             "packets that cover the picture within the tolerance": [proven(packets=24987)],
             "beside one of another file": [proven(sizeBytes=1), proven()]}
     kept = {"no package": [], "a package without a scan": [{"essence": {}}], "a scan that is null": [{"scan": None}],
@@ -2855,7 +2874,7 @@ def test_frames_of_the_file(t):
             "17 leading pictures": [proven(packets=25017, frames=25000, leading=17)], "cut short": [proven(complete=False)],
             "not borne out": [proven(ok=False)], "deinterlaced": [proven(more={"done": "deinterlaced-frame"})],
             "a film made whole": [proven(more={"done": "inverse-telecine"})], "marked in fields": [proven(more={"fieldOrder": "tt"})],
-            "found otherwise": [proven(more={"found": "mixed"})],
+            "found otherwise": [proven(more={"found": "mixed"})], "no field order given": [proven(more={"fieldOrder": None})],
             "beside one that found fields": [proven(), proven(more={"found": "fields"})],
             "two halves of a proof": [without("qh1"), without("sizeBytes")]}
     holds = lambda m, packages, p=probe(), sources=(record(),), probes=None: "interlaced" in m.gate_holds(
@@ -2882,6 +2901,134 @@ def test_frames_of_the_file(t):
     t.eq("a package's record keeps the size and the qh1 its manifest's read-through names, and leaves out what is none",
          [kept_of(), kept_of(qh1=None), kept_of(qh1="5b" * 32), kept_of(sizeBytes="1"), kept_of(sizeBytes=-1, qh1=["x"])],
          [READ_OF, {"sizeBytes": READ_OF["sizeBytes"]}, {"sizeBytes": READ_OF["sizeBytes"]}, {"qh1": READ_OF["qh1"]}, {}])
+
+
+def test_values_of_a_read_through(t):
+    """Every value of a scan has one meaning and one limit, written in package.schema.json: the proof needs each of them,
+    one missing is no proof, and one that says otherwise keeps the title whatever another package proves."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+    film = {"index": 0, "codec_type": "video", "codec_name": "h264", "field_order": "progressive", "disposition": {},
+            "start_time": "0.000000", "avg_frame_rate": "25/1"}
+    probe = lambda **more: {"format": {"format_name": "matroska,webm", "duration": "1000.0", "start_time": "0.000000"},
+                            "streams": [dict(film, **more)]}
+    record = {"file": ORIGINAL, "offList": [], "container": {"durationMs": 1000000},
+              "streams": [{"index": 0, "type": "video", "codec": "h264", "fieldOrder": "progressive", "dispositions": {}}],
+              "essence": {"closedCaptions": False, "interlaced": False}}
+    holds = lambda m, packages, p=probe(), r=record: "interlaced" in m.gate_holds([r], packages, [p])
+    second = dict(record, streams=[dict(record["streams"][0], index=2, codec="hevc")])
+    whole = proven()["scan"]
+    of_idet = lambda windows=(), **more: proven(more={"idet": dict(whole["idet"], windows=dict(whole["idet"]["windows"], **dict(windows)), **more)})
+    said = lambda **more: proven(more=more)
+    # what still is a proof: each value at its limit, and those that say nothing of whole frames left out or as they come
+    goes = {"as the transcoder says whole frames": proven(), "marked as whole": said(done="progressive", filter="setfield=prog"),
+            "no misreading at all": proven(combedOut=0, combedOutRun=0, repeats=0, more={
+                "idet": dict(whole["idet"], tff=0, progressive=950, repeatedBottom=0)}),
+            "45 of 22500 judged frames comb": proven(combedOut=45), "a stretch of 49 frames not judged": proven(blindRun=49),
+            "125 of 25000 fields again": proven(repeats=125), "half of the frames judged": proven(determined=12500, combedOut=25),
+            "every frame judged": proven(determined=25000), "a sample's window edges": of_idet(tff=13, progressive=937),
+            "a sample's repeats at them": of_idet(repeatedTop=11), "no cadence blocks said": {"scan": dict(whole, verified={
+                k: v for k, v in whole["verified"].items() if k != "offCadence"})},
+            "no field matching said": {"scan": dict(whole, idet={k: v for k, v in whole["idet"].items() if k not in (
+                "matchedCombed", "matchedDetermined", "matchedRun", "cadenceBlocks", "otherBlocks", "blindBlocks")})},
+            "the rate as another ratio of it": said(frameRate="25000/1000")}
+    # what speaks against whole frames, in the scan's own words: no other package's proof lets the title go beside it
+    against = {
+        "a chunk in fields": proven(chunksInFields=1), "one the other way": proven(otherOrder=1), "one a matching left combed": proven(matchedUnsure=1),
+        "a frame combed in a run": proven(seen=1), "every frame combed in runs": proven(seen=24990),
+        "50 frames nobody judged": proven(blindRun=50), "2600 of them": proven(blindRun=2600), "every frame": proven(blindRun=25000),
+        "46 of 22500 judged frames comb": proven(combedOut=46), "three of a thousand judged": proven(packets=25000, determined=1000, combedOut=3),
+        "two combed in a row": proven(combedOutRun=2), "combed frames without a run": proven(combedOutRun=0),
+        "a run without combed frames": proven(combedOut=0), "126 of 25000 fields again": proven(repeats=126),
+        "more cadence blocks than there are": proven(offCadence=5001), "a frame dropped that was no copy": proven(droppedDistinct=1),
+        "a cycle that dropped one": proven(uncertainCycles=1), "under half of the frames judged": proven(determined=12499, combedOut=1),
+        "more judged than there are": proven(determined=25001), "a frame the decoder marks as interlaced": proven(interlacedFrames=1),
+        "a sample that found fields": proven(sampleFound="fields"), "one that found nothing sure": proven(sampleFound="unknown"),
+        "another thing to be done": proven(sampleDone="progressive"), "a reason why not": proven(why="the output is combed"),
+        "an empty one": proven(why=""), "a guess by the mark": said(judgedBy="mark"), "nothing read": said(judgedBy="failed"),
+        "marked in fields": said(fieldOrder="tt"), "a mark no one knows": said(fieldOrder="unknown"), "an order taken": said(order="tff"),
+        "an order named": said(orderBy="mark"), "an order seen": said(orderSeen=True), "deinterlaced after all": said(filter="bwdif=mode=send_frame:parity=tff:deint=all"),
+        "field-matched after all": said(filter="fieldmatch,decimate"), "a filter beside the mark": said(filter="setfield=prog,yadif"),
+        "480 combed of 1000 sampled": of_idet(tff=480, progressive=470), "one more than the edges": of_idet(tff=14, progressive=936),
+        "repeats in the sample": of_idet(repeatedTop=12), "a window of film": of_idet({"film": 1}), "one of video": of_idet({"video": 1}),
+        "one not sure": of_idet({"unsure": 1}), "one of detail": of_idet({"detail": 1}), "no whole window": of_idet({"whole": 0}, tff=0, progressive=950),
+        "a sample that does not add up": of_idet(progressive=940), "a sample of no frame": of_idet(
+            frames=0, tff=0, progressive=0, undetermined=0, repeatedBottom=0)}
+    # what can't be read says otherwise too, wherever a count or a word belongs
+    counts = ("chunksInFields", "otherOrder", "matchedUnsure", "seen", "blindRun", "combedOut", "combedOutRun", "repeats",
+              "offCadence", "droppedDistinct", "uncertainCycles", "determined", "interlacedFrames")
+    odd = {**{f"{k} {v!r}": proven(**{k: v}) for k in counts for v in (None, False, "0", 0.0, -1, 1 << 63, [], {})},
+           **{f"idet.{k} {v!r}": of_idet(**{k: v}) for k in rec.SCAN_COUNTS for v in (None, False, "0", 0.0, -1)},
+           **{f"idet.windows.{k} {v!r}": of_idet({k: v}) for k in rec.SCAN_WINDOWS for v in (None, False, "0", 0.0, -1)},
+           **{f"idet {v!r}": said(idet=v) for v in (False, 0, "x", [], [0])}, "idet.windows a list": of_idet() and proven(
+               more={"idet": dict(whole["idet"], windows=[5])}),
+           **{f"{k} {v!r}": said(**{k: v}) for k in ("judgedBy", "fieldOrder", "order", "orderBy", "filter") for v in (0, False, "", [], {})},
+           **{f"orderSeen {v!r}": said(orderSeen=v) for v in (0, "false", "", [])},
+           **{f"{k} {v!r}": proven(**{k: v}) for k in ("why", "sampleFound", "sampleDone") for v in (0, False, "", [])}}
+    # what is not said, or said of another stream or another form, proves nothing and holds nothing
+    drop = lambda doc, key: {k: v for k, v in doc.items() if k != key}
+    unsaid = {**{f"no {k}": {"scan": dict(whole, verified=drop(whole["verified"], k))} for k in whole["verified"]
+                 if k not in ("offCadence", "ok", "complete", "frames", "packets", "leading")},
+              **{f"no {k}": {"scan": drop(whole, k)} for k in ("judgedBy", "fieldOrder", "order", "orderBy", "orderSeen", "frameRate", "filter", "idet")},
+              **{f"{k} null": said(**{k: None}) for k in ("judgedBy", "fieldOrder", "orderSeen", "frameRate")},
+              **{f"{k} null": proven(**{k: None}) for k in ("form", "streamIndex", "codec", "sampleFound", "sampleDone", "sizeBytes", "qh1")},
+              **{f"no idet.{k}": said(idet=drop(dict(whole["idet"], tff=0, progressive=950), k)) for k in ("frames", "tff", "bff", "progressive", "undetermined",
+                                                                              "repeatedTop", "repeatedBottom", "windows")},
+              **{f"no idet.windows.{k}": said(idet=dict(whole["idet"], windows=drop(whole["idet"]["windows"], k))) for k in rec.SCAN_WINDOWS},
+              **{f"form {v!r}": proven(form=v) for v in (0, 2, "1", True, 1.0)},
+              **{f"stream {v!r}": proven(streamIndex=v) for v in (1, "0", False, 0.0, -1)},
+              **{f"codec {v!r}": proven(codec=v) for v in ("hevc", "H264", "", 0, ["h264"])},
+              **{f"frame rate {v!r}": said(frameRate=v) for v in ("24000/1001", "50/1", "25", "25/0", "0/0", "", 25, "25003/1000")}}
+    t.eq("a scan every value of which is what package.schema.json says a proof needs, at its limit too, lets the original "
+         "go; a value that says nothing of whole frames - cadence blocks, a field matching not done - may be left out; the "
+         "same in all three copies",
+         [{n: holds(m, [x]) for n, x in goes.items()} for m in readers], [dict.fromkeys(goes, False)] * len(readers))
+    for what, cases, beside in (
+            ("a value that says otherwise - fields, frames nobody judged, frames dropped, another filter, a sample that "
+             "found them - keeps the original, whatever ok and complete say and whatever another package proves", against, True),
+            ("so does one that can't be read, each count and each word", odd, True),
+            ("a value that is not given, a read of another stream, codec or form and a package of another frame rate "
+             "prove nothing; the proof of another package stands beside them", unsaid, False)):
+        t.eq(f"{what}; the same in all three copies",
+             [[n for n, x in cases.items() if (holds(m, [x]), holds(m, [x, proven()]), holds(m, [proven(), x])) != (True, beside, beside)]
+              for m in readers], [[]] * len(readers))
+    t.eq("the proof is held to the original's own stream and rate, as its kept probe gives them: 24000/1001 is 23.976, "
+         "and not 24; and a probe that gives its film no index has no proof; the same in all three copies",
+         [[holds(m, [proven(packets=23977, streamIndex=2, codec="hevc", more={"frameRate": r})],
+                 probe(index=2, codec_name="hevc", avg_frame_rate="24000/1001"), second) for r in ("24000/1001", "23976/1000", "24/1")]
+          + [holds(m, [proven()], probe(index=v)) for v in (None, "0", -1)] for m in readers],
+         [[False, False, True, True, True, True]] * len(readers))
+    # an examination says 0 of nothing it did not count
+    early = {"ok": False, "complete": False, "why": "the read ended early", "seen": 0, "blindRun": 0, "frames": 0}
+    t.eq("a read-through that failed holds the original, its zeros with it; the same in all three copies",
+         [holds(m, [{"scan": dict(whole, verified=early)}, proven()]) for m in readers], [True] * len(readers))
+    # the package's record keeps them all, and says of a manifest that leaves a word out only what it said
+    manifest = lambda scan: rec.scan_block(json.loads(json.dumps(scan)))
+    lacks = {k: manifest(drop(whole, k)) for k in ("order", "orderBy", "filter", "frameRate", "judgedBy", "fieldOrder")}
+    lacks["why"] = manifest(dict(whole, verified=drop(whole["verified"], "why")))
+    t.eq("a package's record keeps every value its manifest gives of a proof as it is, and is one; where the manifest "
+         "leaves out a word that would read as null - nothing done -, the record gives the read-through no form, and is none",
+         (manifest(whole) == whole, holds(rec, [{"scan": manifest(whole)}]),
+          {k: ("form" in x["verified"], holds(rec, [{"scan": x}])) for k, x in lacks.items()},
+          [manifest(proven(codec=c)["scan"])["verified"].get("codec") for c in ("hevc", "", None, 1)]),
+         (True, False, {k: (False, True) for k in lacks}, ["hevc", None, None, None]))
+    # what the schema says is what the gate takes: every value of the record, and every limit in its description
+    with open(os.path.join(os.path.dirname(TOOLS), "library", "v2", "package.schema.json"), encoding="utf-8") as f:
+        scan = json.load(f)["properties"]["scan"]["properties"]
+    read, sample, limits = scan["verified"]["properties"], scan["idet"]["properties"], rec.FIELDS_PROOF
+    needed = [k for k, v in {**scan, **read, **sample, **sample["windows"]["properties"]}.items() if k != "verified"
+              and "The proof: " not in v["description"] and "No part of the proof" not in v["description"]]
+    t.eq("package.schema.json says of every value of a scan what it means, and what the proof needs of it or that it is no "
+         "part of it; and names each limit the gate takes",
+         (sorted(set(needed) - set(sample)), sorted(set(read) - {"qh1", "codec", *rec.VERIFIED_COUNTS, *rec.VERIFIED_WORDS, *rec.VERIFIED_FLAGS}),
+          [k for k, text in {"form": f"The proof: {limits['form']}.", "blindRun": f"at most {limits['blindRun']}.",
+                             "combedOut": f"at most {limits['combedFrames']}, or at most {limits['combedShare'] * 100:g} % of determined",
+                             "combedOutRun": f"at most {limits['combedRun']},", "repeats": f"at most {limits['repeatShare'] * 100:g} % of frames",
+                             "leading": f"at most {rec.CAPTION_PLAN['wholeLeadingMax']}.", "determined": "half of frames at least"}.items()
+           if text not in read[k]["description"]], limits["determinedShare"],
+          f"at most {limits['windowEdges']} frames a window" in scan["idet"]["description"],
+          all(f in scan["filter"]["description"] for f in rec.FIELDS_FILTERS), rec.RATE_SLACK == 1 / 10000),
+         ([], [], [], 0.5, True, True, True))
 
 
 def test_signature_beside_a_scan(t):
@@ -3029,7 +3176,8 @@ def test_gate_film_and_counts(t):
          "record's picture is the film, a cover before it or not; of an H.264 film the probe alone marks attached_pic, "
          "field order tt, its fields; of a probe whose one video stream is a cover, both; and of a record whose "
          "picture says HEVC over an H.264 film, the captions all the same; the same in all three copies",
-         [[sorted(m.gate_holds([r], [proven()], [p])) for r, p in cases] for m in readers],
+         [[sorted(m.gate_holds([r], [proven(**stream_read(rec.film_of(p)))], [p])) for r, p in cases]
+          for m in readers],
          [[[], ["closedCaptions"], ["closedCaptions", "interlaced"], ["closedCaptions", "interlaced"],
            ["closedCaptions", "interlaced"], [], ["interlaced"], ["closedCaptions", "interlaced"],
            ["closedCaptions"]]] * len(readers))
@@ -3150,8 +3298,9 @@ def test_gate_film_and_counts(t):
          "read (N/A): only for 0/0",
          [rec.plan_of({"streams": [dict(film, duration="100.0", avg_frame_rate=r, r_frame_rate="25/1")]})
           for r in ("1/100", "1/1", "1/2", "0/1", "N/A", "0/0")],
-         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "file": (None, None), "pictures": 0}, None, None,
-          None, {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "file": (None, None), "pictures": 0}])
+         [None, {"start": 0.0, "end": 100.0, "step": 1.0, "codec": "h264", "index": 0, "file": (None, None), "pictures": 0},
+          None, None, None,
+          {"start": 0.0, "end": 100.0, "step": 0.04, "codec": "h264", "index": 0, "file": (None, None), "pictures": 0}])
     rates = [({"r_frame_rate": "25/1"}, None), ({"avg_frame_rate": None, "r_frame_rate": "25/1"}, None),
              ({"avg_frame_rate": 25, "r_frame_rate": "25/1"}, None), ({"avg_frame_rate": "25"}, None),
              ({"avg_frame_rate": " 25/1"}, None), ({"avg_frame_rate": "+25/1"}, None),
@@ -8892,6 +9041,7 @@ def main():
                         ("closed captions said anywhere", test_said_anywhere),
                         ("windows of the file they name", test_windows_of_the_file),
                         ("every frame of the file, or its fields are not known", test_frames_of_the_file),
+                        ("the values of a read-through", test_values_of_a_read_through),
                         ("a signature beside a scan", test_signature_beside_a_scan),
                         ("a probe of another file", test_another_probe),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),

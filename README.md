@@ -919,6 +919,50 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-22** — what each value of a read-through means, and which of them prove that an original has no fields
+  (record logic 13). `ok` and `complete` were enough before, with `chunksInFields: 0`: a scan whose own counts said that
+  every frame combs, that nobody judged 2600 of them, or that the picture had been deinterlaced let an original go. This
+  replaces what the entry below says of the proof.
+
+  **One meaning each.** `package.schema.json` says of every value of `scan`, `idet` and `verified` what it counts, in
+  which unit, and after "The proof:" what a proof needs it to be, or that it is no part of one. The number of those
+  meanings is `verified.form`, 1: a read-through that measures otherwise is of another form and proves nothing. The gate
+  takes the limits from one place (`FIELDS_PROOF`), and the tests hold the schema's words to it.
+
+  **The proof** (`frames_proven`) needs every value given and right (`proof_values`):
+  - *what was read*: `verified.sizeBytes` and `verified.qh1` are the source record's; `verified.streamIndex` and
+    `verified.codec`, new, the probe's film's; `packets - leading <= frames <= packets`, at most 16 leading, the one range
+    a caption read of the whole picture has too (`frames_complete`); packets as many as the container says it holds
+    pictures and enough for the plan's span;
+  - *what it saw*: `chunksInFields`, `otherOrder`, `matchedUnsure`, `seen`, `droppedDistinct`, `uncertainCycles` and the new
+    `interlacedFrames`, the frames the decoder itself marks, are 0; `blindRun`, a stretch nobody judged, is at most 49
+    frames; `determined`, new, is half of the frames at least; `combedOut` is at most 2 or 0.2 % of those, never two in a
+    row (`combedOutRun`); `repeats` at most 0.5 % of the frames;
+  - *what was done*: nothing. `sampleFound` is `progressive`, `sampleDone` is `done`, `why` is null, `judgedBy` is
+    `pictures`, `fieldOrder` is `progressive`, `order` and `orderBy` are null, `orderSeen` is false, `filter` is null or
+    `setfield=prog`, and `frameRate` is the original's;
+  - *the sample*, `idet`, is there, adds up, has whole windows and no other, and counts no more combed or repeated frames
+    than the read-through of them all did, but for two at the edges of each window.
+
+  **What is no part of it**, as it says nothing of whole frames: `offCadence` and the sample's blocks - a block of moving
+  whole frames keeps no 3:2 cadence, so nearly every block of an ordinary film is counted there - and `matchedCombed`,
+  `matchedDetermined` and `matchedRun`, of a field matching whole frames don't get.
+
+  **Missing is not wrong.** A value that is left out, or null where one is meant, is no proof, and another package's proof
+  stands beside it. A value that says otherwise, or can't be read, keeps the title's originals whatever another package
+  proves (`scan_against`).
+
+  **Records that exist** stay valid: the new values are optional, no value got a new limit in the schema, and a scan
+  without them proves nothing, as before. The package's record (`scan_block`) keeps the new values where the manifest gives
+  them, and leaves `form` out where the manifest leaves out a word that would read as null, nothing done. A deletion dated
+  before 2026-12-23 stays the note it was.
+
+  **What is let go that was kept**: a read-through whose decoder gave out some or all of the leading pictures too. That
+  range was a caption read's already, and no frame goes unread by it.
+
+  **No writer gives a proof yet**, so the gate keeps every original for `interlaced`: the transcoder has to write the
+  values above, and the packager to keep its scan as it is.
+
 - **2026-12-22** — "no closed captions" is said of the whole picture, or not at all (record logic 12, plan
   `zaentrum.library.caption-windows/2`). The six windows are samples: captions only past the last one, or only
   between two, were in none of them, and the record said the picture had none, known; and a decoded read, a
@@ -1111,9 +1155,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   a window of its picture, or of a deletion's read, that counted interlaced frames or a count that can't
   be read; and the scan of any package of the title, of other sources too, that does not let it go
   (`scan_holds`): a scan keeps it unless its `found` is exactly `progressive`, its read-through is ok and
-  complete with `frames = packets - leading` (`read_through`; one without `leading`, from before that
-  rule, never is), and its `done` is `progressive` or `none`. A package without a scan proves nothing: since the
-  entry of 2026-12-22 an original goes only where one proves every frame of it.
+  complete with `packets - leading <= frames <= packets` (`read_through`; one without `leading`, from before that
+  rule, never is), its `done` is `progressive` or `none`, and no value of it says otherwise. A package without a scan
+  proves nothing: since the entries of 2026-12-22 an original goes only where one proves every frame of it.
   `gate_holds` reads what an essence may not say: no source, a record or a probe that can't be read, a
   record whose streams are no list, one off the lists (both keys); a caption stream, a record's picture
   that carries captions (a window that shows them, a signature found) whatever its essence says, an
