@@ -220,6 +220,12 @@ rewrite: an original deleted, a version removed, a package superseded. Every ver
 a re-package is a new folder rather than an edit, and a record always sits next to the bytes it
 describes.
 
+A source record has one exception. A writer that finds a subtitle file beside the original of which
+the record keeps no copy may add that copy. It adds the file under the next free number, never over
+a file, then `source.json` with the entry appended to `sidecars` and nothing else changed, then
+`checksums.sha256`, last. Until the checksums are written the folder does not verify, and nothing
+may be deleted on its word.
+
 ```
 movies/<aa>/<itemId>/
   item.json                        identity, written once
@@ -227,7 +233,7 @@ movies/<aa>/<itemId>/
   metadata.json                    the database's texts, projected
   metadata/<sha256>.jpg            images named by their own content hash
   sources/<sourceId>/
-    source.json                    one original as it was found, written once
+    source.json                    one original as it was found, written once (one exception)
     ffprobe.json                   its probe, and beside it a copy of each subtitle file that came with
                                    it: subtitle-1.de.srt, subtitle-2.en.forced.srt
     checksums.sha256               covers the files above, written with them
@@ -283,11 +289,12 @@ title can tell where a file came from, and a name the library gives holds no cha
 of a version split into several — in its version folder, in its source record's `file.name`, in
 `originalFiles` and in an extra's `packagedFrom`, `<ext>` the extension it arrived with, lower-cased,
 or `bin`. The copy a source keeps of a subtitle file that came with the original is
-`subtitle-<n>.<lang>[.forced][.sdh].<ext>`, `n` from 1 in the order the catalog lists them and
-`lang` the language's primary subtag, or `und`; nothing else that sat beside an original is kept, as
-NFO text routinely names where a file came from. A source record says nothing of where its original
-came from — no `origin` — and keeps what the name it arrived under and its folder claimed only as the
-values parsed from them, `labels` and `naming`; no record keeps a container's title tag, and the probe
+`subtitle-<n>.<lang>[.forced][.sdh].<ext>`, `n` from 1 in the order the catalog lists them (a copy
+added later takes the next free number) and `lang` the language's primary subtag, or `und`; nothing
+else that sat beside an original is kept, as NFO text routinely names where a file came from. A
+source record says nothing of where its original came from — no `origin` — and keeps what the name it
+arrived under and its folder claimed only as the values parsed from them, `labels` and `naming`; no
+record keeps a container's title tag, and the probe
 a source keeps is the tool's output with two edits, `format.filename` the library's name and no title
 tag. `libv2_records.py` makes every one of these names, so the packager and the migration agree on them,
 and `library-v2-neutral-names.py` gives them to a tree written before 2026-10-08.
@@ -385,7 +392,7 @@ were written — with no database and no network:
 | Folder | Its `checksums.sha256` lists | Written |
 |---|---|---|
 | `movies/<aa>/<itemId>/`, `series/…`, `episodes/<id>/` | exactly `item.json` | with `item.json`, once |
-| `sources/<sourceId>/` | exactly `source.json`, the probe and the sidecars | with them, once |
+| `sources/<sourceId>/` | exactly `source.json`, the probe and the sidecars | with them, once; again, last, when a subtitle copy is added |
 | `events/<…>/` | exactly `event.json` | with it, once |
 | `versions/<versionId>/` | `version.json` and every package file | by the packager, when the package completes |
 | `extras/<extraId>/` | `extra.json`, the originals and every package file | after every file it lists, once; when packaged, before `package.json` and `.complete` |
