@@ -1005,8 +1005,8 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
-- **2026-12-23** — a scan of every packet is complete only where the disk gave every one of its reads the whole file (record logic
-  18). Two faults of a storage let a scan say "no captions" of a file whose last pictures have some.
+- **2026-12-23** — a scan of every packet is complete only where its reads of the file bear each other out (record logic 18).
+  Two faults of a storage let a scan say "no captions" of a file whose last pictures have some.
 
   A scan reads its file several times: ffmpeg copies the packets, ffprobe decodes the first frame, and the file is hashed. A disk
   that says "end of file" too early ends such a read without an error, and ffprobe ends one so on an error of the disk too. Now a scan is `complete`, of all it asked before, only where
@@ -1015,6 +1015,14 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     one demuxer hand on of one stream, with an MP4's edit list ignored by both. No other count has to: healthy files differ in
     them. An AVI may say one picture more than it has packets, ffprobe's own count of an MP4 leaves out whole groups its edit list hides, and
     ffprobe writes lines on stderr of a file ffmpeg copies in silence, which count for nothing here;
+  - *a transport stream carries nothing of the picture behind the last packet listed* (`TransportPackets.to_the_last`). One bad
+    place on a disk may end both readers at the same byte, and their counts agree. The read for the hash comes by there: from the place
+    of the last packet ffprobe lists on, the stream has to carry exactly the bytes of the packets listed from there on. Bytes, and not the place where the last unit
+    starts: MPEG-2 field pictures come in a unit each, and both readers make one packet of the two. Where that can't be counted, the
+    scan is not complete: in a file that doesn't begin at a packet of the stream, and in one whose last unit begins in the middle of a picture, as some muxers cut them;
+  - *each read of the walk through the file gave what it asked for* (`WholeReads`). Where the packets end in a Matroska file, an MP4 or an
+    AVI and how many chapters a Matroska file holds is read from its boxes and elements (`contents_end`, `chapters_in`), and a read that
+    ended early was taken for the end of one: 200 KiB in a tag, or chapters behind the clusters, were not told of;
   - *the read of the first frame was whole* (`first_frame`). It got as many packets as it asked for (48, or 480), or all there are,
     and each of them is one of the second reader's, of its size and at its place in the file. A read that ended early, an error, no
     answer: the scan is not complete. Before, it was, without a `firstFrame` or with one that lacked its side data. A file
@@ -1032,9 +1040,16 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   gate. A record can't say which logic made its scan, so a complete scan of form 4 counts as it did, whoever made it: a writer makes
   none for a deletion before it has these checks. No original goes that was kept before.
 
-  What it does not see: a disk that gives other bytes, of the same sizes, without an error; and a change that a mounted share
-  tells its reader late, as its attributes are cached. The file is read again, whole, right before it is deleted
-  (`deletion_problems`).
+  What it does not see:
+  - a disk that gives other bytes, of the same sizes, without an error;
+  - a change that a mounted share tells its reader late, as its attributes are cached;
+  - an end both ffmpeg and ffprobe are told at the same place of an MP4 or an AVI: the scan may be complete with fewer packets than
+    the file has. It tells no "none" then, since the container says how many pictures it holds (`scan_tells_none`); an AVI whose head
+    says too few is not held by that. Of a Matroska file ffmpeg says an error, and an MPEG programme stream has no `endsAt` and tells no "none";
+  - an end that ffmpeg alone is told while it reads an AVI's index: it hands on every packet, and the times of some are others. `span`
+    is wrong then, `captions` is not.
+
+  The file is read again, whole, right before it is deleted (`deletion_problems`).
 - **2026-12-22** — ten more gaps of the deletion gate (record logic 17). In each an original went whose package was less than
   it, or whose probe did not say so, with nothing named.
 
