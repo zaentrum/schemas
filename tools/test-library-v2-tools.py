@@ -1712,14 +1712,28 @@ def test_captions_and_fields(t):
                                            "duration_time": "0.040000",
                                            "side_data_list": [{"side_data_type": x} for x in types]} for n in range(3)]})
 
+        listing, shown_packets = os.path.join(tmp, "listing"), os.path.join(tmp, "shown-packets")
+
         def answering(answers, body=None):
+            """An ffprobe that answers a read of frames at an interval by answers, and else shows a frame there, or runs body. It lists the packets
+            of the file listing, a line each, and shows those of shown_packets, as many as it is asked for, beside a scan's first frame."""
             with open(fake, "w") as f:
-                f.write(f"#!{sys.executable}\nimport sys, json\n"
-                        "assert sys.argv[sys.argv.index('-select_streams') + 1] == '2', sys.argv\n"
-                        "at = sys.argv[sys.argv.index('-read_intervals') + 1]\n"
+                f.write(f"#!{sys.executable}\nimport sys, json, time\na = sys.argv\n"
+                        "assert a[a.index('-select_streams') + 1] == '2', a\n"
+                        "if '-read_intervals' not in a:\n"
+                        "    assert a[a.index('-show_entries') + 1] == 'packet=size,pos' and ('-ignore_editlist' in a) is ('mov' in a), a\n"
+                        f"    text = open({listing!r}).read()\n"
+                        "    exec(text[1:]) if text[:1] == '!' else print(text, end='')\n"
+                        "    sys.exit()\n"
+                        "at = a[a.index('-read_intervals') + 1]\n"
                         f"open({log!r}, 'a').write(at + '\\n')\n"
-                        + (body or f"print({answers!r}.get(at) or json.dumps({{'frames': [{{'best_effort_timestamp_time':"
-                                    f" at.split('%')[0], 'duration_time': '0.04', 'side_data_list': []}}]}}))\n"))
+                        + (body or f"said = {answers!r}.get(at) or json.dumps({{'frames': [{{'best_effort_timestamp_time':"
+                                    f" at.split('%')[0], 'duration_time': '0.04', 'side_data_list': []}}]}})\n"
+                                    "if '-show_packets' in a and said[0] == '{':\n"
+                                    f"    rows = [x.split(',') for x in open({shown_packets!r})][:int(at.split('#')[1])]\n"
+                                    "    said = json.dumps({'packets_and_frames': [{'type': 'packet', 'size': n, 'pos': p.strip()} for n, p in rows]\n"
+                                    "                       + [dict(x, type='frame') for x in json.loads(said)['frames']]})\n"
+                                    "print(said)\n"))
             os.chmod(fake, 0o755)
             if os.path.exists(log):
                 os.unlink(log)
@@ -1798,7 +1812,13 @@ def test_captions_and_fields(t):
             f.write(film)
         of_original = {"sizeBytes": len(film), "qh1": rec.qh1(original)}
 
-        def scanning(out, listing_, err="", code=0, body="", file=original, of=coded):
+        def scanning(out, listing_, err="", code=0, body="", file=original, of=coded, again=None, shown=None):
+            """What the record logic says of a scan by an ffmpeg that hands on out and lists listing_, says err and exits code; the second reader lists the
+            packets again, and the read of the first frame shows those of shown: by default those the first one lists, a place each."""
+            same = "".join(f"{x.split(',')[4].strip()},{i}\n" for i, x in enumerate(x for x in listing_.splitlines() if x.startswith("0,")))
+            for where_, rows in ((listing, again), (shown_packets, shown)):
+                with open(where_, "w") as f:
+                    f.write(same if rows is None else rows)
             with open(fake_ffmpeg, "w") as f:
                 f.write(f"#!{sys.executable}\nimport os, sys, time\na = sys.argv\n"
                         "assert '-xerror' in a and a.count('-copyinkf') == 2 and a[a.index('-threads') + 1] == '1', a\n"
@@ -1836,23 +1856,46 @@ def test_captions_and_fields(t):
             answering(answers, more)
             scan = scanning(every, listed())[0]
             framed.append((scan["complete"], scan.get("firstFrame"), list(dict.fromkeys(open(log).read().split()))))  # it scans twice
-        answering({})
+        answering({"%+#48": coloured})
         light = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", "sideData": ["a", "b"]}
-        t.eq("a complete scan says what the first frame says of its light, read from the first packets, or from more where those give no frame; it doesn't say it where none is decoded",
-             framed, [(True, light, ["%+#48"]), *[(True, x, ["%+#48", "%+#480"]) for x in (light, None, None, None)]])
+        t.eq("a complete scan says what the first frame says of its light, read from the first packets, or from more where those give no frame; it doesn't say it where none is decoded; "
+             "and where that read fails, in an answer that is none or an error, it is not complete",
+             framed, [(True, light, ["%+#48"]), *[(True, x, ["%+#48", "%+#480"]) for x in (light, None)], (False, None, ["%+#48"]), (False, None, ["%+#48"])])
+        rows = [f"1,{i}\n" for i in range(5000)]
+        of_all = lambda xs: "".join(xs)  # noqa: E731
+        by_two = {"the same packets": of_all(rows), "one packet less": of_all(rows[:-1]), "one more": of_all(rows + ["1,5000\n"]), "as many, one a byte longer": of_all(rows[:-1] + ["2,4999\n"]),
+                  "as many bytes, one packet less": of_all(rows[:-2] + ["2,4998\n"]), "nothing": "", "a line that is no packet": of_all(rows + ["x\n"]),
+                  "an error at its end": f"!print({of_all(rows)!r}, end=''); sys.exit(1)"}
+        t.eq("a scan is complete only where a second reader of the file lists as many packets, of as many bytes: a disk that says the file ends where it doesn't ends one of the two "
+             "without an error",
+             {n: scanning(every, listed(), again=x)[0]["complete"] for n, x in by_two.items()}, {n: n == "the same packets" for n in by_two})
+        t.eq("whichever of the two it was: one that handed on less than the other lists is not complete either, though the probe's length would let it tell none",
+             (scanning(every[:4990], listed(4990), again=of_all(rows))[0], rec.scan_tells_none(scanning(every[:4990], listed(4990))[0], coded_plan)), (short_of, True))
+        few = lambda n: (every[:n], listed(n))  # noqa: E731
+        first_reads = {"all it asked for": (scanning(every, listed()), True), "a packet less": (scanning(every, listed(), shown=of_all(rows[:47])), False), "one packet alone": (scanning(every, listed(), shown=rows[0]), False),
+                       "none": (scanning(every, listed(), shown=""), False), "its last one cut short": (scanning(every, listed(), shown=of_all(rows[:47] + ["0,47\n"])), False),
+                       "one from another place": (scanning(every, listed(), shown=of_all(rows[:47] + ["1,5047\n"])), False), "others of the file, as an edit list has it": (scanning(every, listed(), shown=of_all(rows[90:138])), True),
+                       "all 30 of a short picture": (scanning(*few(30)), True), "29 of its 30": (scanning(*few(30), shown=of_all(rows[:29])), False)}
+        t.eq("the read of the first frame is held to the packets the second reader lists: it got as many as it asked for, or all there are, each of its size and at its place, or the scan is not complete, "
+             "and says nothing of a first frame that may lack a part of what it says",
+             {n: (x[0]["complete"], x[0].get("firstFrame")) for n, (x, _) in first_reads.items()}, {n: (want, light if want else None) for n, (_, want) in first_reads.items()})
+        answering({"%+#48": none, "%+#480": coloured})
+        t.eq("each of its reads is: one that gave no frame because it ended early is no reason to go by the next",
+             [scanning(every, listed(), shown=x)[0].get("firstFrame") for x in (None, of_all(rows[:480]), of_all(rows[:479]), of_all(rows[:47]))], [light, light, None, None])
+        answering({})
         try:
             answering({}, "import time\ntime.sleep(60)\n")
             rec.CAPTION_TIMEOUT = 1
             hung = scanning(every, listed())[0]
             os.environ["PATH"] = os.path.join(tmp, "empty")
             with open(original, "rb", buffering=0) as f:
-                not_there = rec.first_frame(rec.Opened(original, f, "matroska,webm"), coded["streams"][2])
+                not_there = rec.first_frame(rec.Opened(original, f, "matroska,webm"), coded["streams"][2]), rec.packets_again(rec.Opened(original, f, "matroska,webm"), coded["streams"][2], [], time.monotonic() + 9)
         finally:
             os.environ["PATH"] = path
             rec.CAPTION_TIMEOUT = timeout
         answering({})
-        t.eq("an ffprobe that hangs or can't be started tells nothing of the first frame, which is not that it names no colours: the scan is complete and leaves it out",
-             (hung["complete"], "firstFrame" in hung, not_there), (True, False, None))
+        t.eq("an ffprobe that hangs or can't be started tells nothing of the first frame, which is not that it names no colours, and lists no packets: the scan is not complete",
+             (hung, not_there), (short_of, (None, None)))
         plus = b"\xb5\x00\x3c\x00\x01\x04"
         t.eq("a complete scan says whether a packet carries the signature of HDR10+, which is no caption",
              [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[0].get("hdr10plus") for x in (plus, plus[:-1], b"")],
@@ -1887,12 +1930,40 @@ def test_captions_and_fields(t):
         for path_, data in ((swapped, b"the one opened"), (other, b"the one put there meanwhile")):
             with open(path_, "wb") as f:
                 f.write(data)
-        was = {"sizeBytes": 14, "qh1": rec.qh1(swapped), "sha256": "sha256:" + digest(swapped), "endsAt": None}
         opened = scanning(every, listed(), file=swapped, body=f"os.replace({other!r}, {swapped!r}) if os.path.exists({other!r}) else None\n"
                           "assert open(a[a.index('-i') + 1], 'rb').read() == b'the one opened', a")[0]
-        t.eq("the file is opened once: what is read, and the size, the qh1 and the sha256 the scan carries, are that open file's, "
-             "never those of one put at its path meanwhile; and ffmpeg is told the container the probe found",
-             (opened, open(swapped, "rb").read()), (clean_scan(200.5, start=0.5, **was), b"the one put there meanwhile"))
+        t.eq("the file is opened once: what is read is that open file, never one put at its path meanwhile; that it lost its name there is a change of it, so the scan "
+             "is not complete; and ffmpeg is told the container the probe found",
+             (opened, open(swapped, "rb").read()), (short_of, b"the one put there meanwhile"))
+        # written over in its place while it is read, its size, its two ends and its time as they were
+        over = os.path.join(tmp, "over.mkv")
+
+        def fresh():
+            with open(over, "wb") as f:
+                f.write(film + b"a" * 200000)
+            os.utime(over, ns=(10 ** 18, 10 ** 18))
+            return rec.file_identity(open(over, "rb"))
+        writes = f"f = open({over!r}, 'r+b'); f.seek(100000); f.write(b'b'); f.close(); import os; os.utime({over!r}, ns=(10 ** 18, 10 ** 18))"
+        before_it = fresh()
+        by_ffmpeg = scanning(every, listed(), file=over, body=writes)[0]
+        after_it = rec.file_identity(open(over, "rb"))
+        fresh()
+        by_other = scanning(every, listed(), file=over, again=f"!print({of_all(rows)!r}, end=''); {writes}")[0]
+        fresh()
+        t.eq("a file written over in its place between two of a scan's reads, its size, its ends and its time as they were, is not the file it was: its change time says so, and the scan is not complete",
+             (by_ffmpeg, by_other, before_it[:5] == after_it[:5], before_it == after_it, scanning(every, listed(), file=over)[0]["complete"]), (short_of, short_of, True, False, True))
+        # the scan's own read of the file, for its sha256, ends early
+        class Ends(io.FileIO):
+            def read(self, n=-1):
+                return b"" if n == rec.SIGNATURE_CHUNK and self.tell() else super().read(n)
+        opens, chunk, rec.SIGNATURE_CHUNK = rec.open_original, rec.SIGNATURE_CHUNK, 100000
+        try:
+            whole_hash = scanning(every, listed(), file=over)[0]
+            rec.open_original = lambda path_: Ends(path_)
+            part = scanning(every, listed(), file=over)[0]
+        finally:
+            rec.open_original, rec.SIGNATURE_CHUNK = opens, chunk
+        t.eq("a sha256 is of the whole file or none: where the read of its bytes ends before its size the scan is not complete", (whole_hash.get("sha256"), part), ("sha256:" + digest(over), short_of))
         t.eq("a listing that names another codec than the probe's picture, or none, is no scan of that picture",
              [scanning(every, listed(as_="mpeg2video"))[0], scanning(every, listed().replace("#codec_id", "#codec"))[0]],
              [short_of] * 2)
@@ -1905,10 +1976,14 @@ def test_captions_and_fields(t):
                     hung.append(scanning(b"x", listed(1), body="time.sleep(30)"))
                 except rec.CaptionsTimeout as e:
                     hung.append(str(e).startswith("ffmpeg handed nothing of stream 2"))
+                try:
+                    hung.append(scanning(b"x", listed(1), again="!time.sleep(30)"))
+                except rec.CaptionsTimeout as e:
+                    hung.append(str(e).startswith("ffprobe listed no packet of stream 2"))
         finally:
             rec.CAPTION_SCAN["bounds"] = bounds
-        t.eq("a scan that hands nothing on, or is not done in its time, is killed: what the picture carries can't be "
-             "told", hung, [True, True])
+        t.eq("a scan that hands nothing on, or is not done in its time, is killed, its second reader too: what the picture carries can't be "
+             "told", hung, [True] * 4)
         t.ok("an ffprobe that answers nothing in time is killed, and the read fails saying which stream of which "
              "file: what it carries can't be told", stalled == "ffprobe gave nothing of the keyframes "
              f"of stream 2 of {film_file} within 1 s" and time.monotonic() - started < 30, stalled)
@@ -2060,9 +2135,9 @@ else:
         every_read = {(True, "matroska", "the one opened")}
         t.eq("a read names the file it read by its size and qh1, and it is the file opened once: every ffprobe is given "
              "that open file, as the container the probe found, never the path, so that another put there meanwhile is "
-             "neither read nor named; a file written to while it was read is named by nothing",
+             "neither read nor named; a file written to while it was read is named by nothing, and so is one that lost its name to another",
              named, {"the same": (True, True, every_read), "written to": (False, False, every_read),
-                     "another put at its path": (True, True, every_read)})
+                     "another put at its path": (False, False, every_read)})
         kept = rec.norm_stream({"index": 0, "codec_type": "video", "codec_name": "h264", "disposition": {}},
                                captions=dict(planned_read := {"windows": [], "gop": 1.0}, **READ_OF))
         half = [rec.norm_stream({"index": 0, "codec_type": "video", "codec_name": "h264", "disposition": {}},
@@ -4748,6 +4823,95 @@ def test_ordinary_files(t):
              "read a second time, 48 packets and those of a gop",
              (said, len(first), len(reads) > len(first), {x.rsplit("#", 1)[1] for x in reads if x not in first}),
              ((6, True, False, False, True), 6, True, {str(rec.CAPTION_PACKETS + 125)}))
+
+
+def test_a_disk_that_fails(t):
+    """The two faults of a storage that let a scan say "no captions" of a file whose last pictures alone carry them, and the like for its first
+    frame, on real files with the real tools: a reader that is told the file ends where it doesn't is given a copy cut there."""
+    rec = load_tool(RECORDS)
+    ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *a], capture_output=True).returncode == 0  # noqa: E731
+    with tempfile.TemporaryDirectory() as tmp:
+        at = lambda n: os.path.join(tmp, n)  # noqa: E731
+        plain, sei = at("plain.h264"), b"\0\0\0\1\x06\x04\x0b\xb5\0\x31GA94%s\x41\xff\xfc\x80"
+        made = bool(shutil.which("ffmpeg") and shutil.which("ffprobe")) and ff(
+            "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=40", "-c:v", "libx264", "-preset", "ultrafast", "-x264-params", "slices=1:keyint=50:scenecut=0:bframes=0", plain)
+        # captions, and bar data, which is none, in the last five of its 1000 pictures, or further from its end than the 64 KiB a qh1 reads
+        for name, kind, first in (("carries", b"\3", 995), ("other", b"\6", 995), ("carries-before", b"\3", 850), ("other-before", b"\6", 850)) if made else ():
+            spliced(plain, at(name + ".h264"), sei % kind, lambda b: b & 0x1F in (1, 5), first, first + 5)
+            made = made and all(ff("-fflags", "+genpts", "-framerate", "25", "-i", at(name + ".h264"), "-c", "copy", "-fflags", "+bitexact", at(f"{name}.{ext}")) for ext in ("ts", "mkv"))
+        if not made:
+            t.skip("a scan of a file whose disk fails", "no ffmpeg here that makes the clips")
+            if os.environ.get("LIBRARY_V2_CLIPS") == "required":
+                t.ok("the clips are made: CI installs ffmpeg for them (LIBRARY_V2_CLIPS=required)", False, "no ffmpeg")
+            return
+        path, tools = os.environ["PATH"], {n: shutil.which(n) for n in ("ffmpeg", "ffprobe")}
+        os.mkdir(at("bin"))
+
+        def asked(name, cut=None, tool="ffmpeg", only="", after=""):
+            """What a scan of the file says, and whether it tells none, where tool, asked with the word only, reads the file cut at the byte cut, and runs after when it is done."""
+            file, probe = at(name), rec.ffprobe(at(name))
+            for n, real in tools.items():
+                with open(at(f"bin/{n}"), "w") as f:
+                    f.write(f"#!{sys.executable}\nimport os, subprocess, sys\na = sys.argv[1:]\n"
+                            f"if {n == tool} and {only!r} in ' '.join(a):\n"
+                            f"    a = [{at('cut')!r} if x.startswith('/dev/fd/') and {cut is not None} else x for x in a]\n"
+                            f"    code = subprocess.run([{real!r}, *a], close_fds=False).returncode\n    {after or 'pass'}\n    sys.exit(code)\n"
+                            f"os.execv({real!r}, [{real!r}, *a])\n")
+                os.chmod(at(f"bin/{n}"), 0o755)
+            with open(file, "rb") as f, open(at("cut"), "wb") as g:
+                g.write(f.read()[:cut])
+            plan = rec.plan_of(probe, rec.record_duration_ms(probe), {"sizeBytes": os.path.getsize(file), "fixity": {"qh1": rec.qh1(file)}})
+            os.environ["PATH"] = at("bin") + os.pathsep + path
+            try:
+                scan = rec.caption_scan(file, probe)[0]
+            finally:
+                os.environ["PATH"] = path
+            return scan["captions"], scan["complete"], rec.scan_tells_none(scan, plan), "firstFrame" in scan
+        ends = open(at("carries.ts"), "rb").read()
+        last = ends.index(b"\xb5\0\x31GA94") // 188 * 188
+        while not (ends[last + 1] & 0x40 and ends[last + 1] & 0x1f == 1 and not ends[last + 2]):  # where the first picture that carries them begins
+            last -= 188
+        t.eq("a transport stream whose last five pictures carry captions: a scan finds them; where the disk tells one of its two readers that the file ends before them, it is not complete, whichever it is; "
+             "the same file without them tells none, and is not complete either where a reader misses its end",
+             [asked("carries.ts"), asked("carries.ts", last), asked("other.ts"), asked("other.ts", last), asked("other.ts", last, "ffprobe", "size,pos -of csv")],
+             [(True, False, False, False), (False, False, False, False), (False, True, True, True), (False, False, False, False), (False, False, False, False)])
+        # the first frame's own read, cut where the second picture begins: a frame comes of it
+        first = {}
+        for name in ("other.ts", "other.mkv"):
+            seen = json.loads(subprocess.run([tools["ffprobe"], "-v", "error", "-show_entries", "packet=pos", "-read_intervals", "%+#2", "-of", "json", at(name)], capture_output=True).stdout)["packets"]
+            first[name] = [asked(name), asked(name, int(seen[1]["pos"]), "ffprobe", "-show_frames")]
+        t.eq("where the read of the first frame ends early, though a frame may come of it, the scan is not complete",
+             first, {n: [(False, True, True, True), (False, False, False, False)] for n in first})
+        # written over in place behind the packets' read, by the file that carries captions
+        same = [(os.path.getsize(at(f"{n}-before.mkv")), rec.qh1(at(f"{n}-before.mkv"))) for n in ("carries", "other")]
+        work, stamp = at("work.mkv"), 10 ** 18
+
+        def fresh():
+            shutil.copyfile(at("other-before.mkv"), work)
+            os.utime(work, ns=(stamp, stamp))
+        writes = f"b = open({at('carries-before.mkv')!r}, 'rb').read(); f = open({work!r}, 'r+b'); f.write(b); f.close(); os.utime({work!r}, ns=({stamp}, {stamp}))"
+        fresh()
+        untouched = asked("work.mkv")
+        over = []
+        for tool, only in (("ffmpeg", ""), ("ffprobe", "-show_frames"), ("ffprobe", "size,pos -of csv")):
+            fresh()
+            over.append((*asked("work.mkv", None, tool, only, writes)[:3], os.stat(work).st_mtime_ns == stamp, rec.sha_file(work) == rec.sha_file(at("carries-before.mkv"))))
+        t.eq("a file without captions, written over in its place by one with them after any of the scan's reads, of the same size and qh1, its time set back, is not complete: its record would say none, and name the file that has them",
+             (same[0] == same[1], untouched, over), (True, (False, True, True, True), [(False, False, False, True, True)] * 3))
+        # and its windows: they name no file then
+        fresh()
+        probe, asks = rec.ffprobe(work), rec.bounded_probe
+
+        def overwritten(args, opened):
+            said = asks(args, opened)
+            with open(at("carries-before.mkv"), "rb") as f, open(work, "r+b") as g:
+                g.write(f.read())
+            os.utime(work, ns=(stamp, stamp))
+            return said
+        named = ["qh1" in rec.caption_windows(work, probe)[0]]
+        rec.bounded_probe = overwritten
+        named.append("qh1" in rec.caption_windows(work, probe)[0])
+        t.eq("windows of a file written over in its place while they are read name no file", named, [True, False])
 
 
 def test_gate_film_and_counts(t):
@@ -10659,6 +10823,7 @@ def main():
                         ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
                         ("ordinary files", test_ordinary_files),
+                        ("a disk that fails under a scan", test_a_disk_that_fails),
                         ("the gate's film, numbers and counts", test_gate_film_and_counts),
                         ("records no writer gives", test_misshapen),
                         ("the example tree", test_round_trip),

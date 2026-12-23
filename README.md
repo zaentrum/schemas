@@ -1005,6 +1005,36 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-23** — a scan of every packet is complete only where the disk gave every one of its reads the whole file (record logic
+  18). Two faults of a storage let a scan say "no captions" of a file whose last pictures have some.
+
+  A scan reads its file several times: ffmpeg copies the packets, ffprobe decodes the first frame, and the file is hashed. A disk
+  that says "end of file" too early ends such a read without an error, and ffprobe ends one so on an error of the disk too. Now a scan is `complete`, of all it asked before, only where
+  - *two readers saw the same packets* (`packets_again`). After ffmpeg, ffprobe lists the packets of the picture in a read of its
+    own, none decoded. As many packets, of as many bytes in sum, have to come of both. What has to agree is what two readers of
+    one demuxer hand on of one stream, with an MP4's edit list ignored by both. No other count has to: healthy files differ in
+    them. An AVI may say one picture more than it has packets, ffprobe's own count of an MP4 leaves out whole groups its edit list hides, and
+    ffprobe writes lines on stderr of a file ffmpeg copies in silence, which count for nothing here;
+  - *the read of the first frame was whole* (`first_frame`). It got as many packets as it asked for (48, or 480), or all there are,
+    and each of them is one of the second reader's, of its size and at its place in the file. A read that ended early, an error, no
+    answer: the scan is not complete. Before, it was, without a `firstFrame` or with one that lacked its side data. A file
+    read whole whose first 480 packets give no frame is as before: complete, and no `firstFrame`. An MP4 of fewer packets than were
+    asked for, whose edit list hides whole groups of them, is not told from one that ended early, and is not complete;
+  - *the file was hashed to its size*;
+  - *its change time is the same after as before* (`file_identity`, `ctime`). A file written over in its place, of the same size
+    and the same two ends, its time set back, was the same file to a scan, which then named the new one's `sha256`. The windows of
+    a read ask it too. A new name, link, mode or owner moves the change time as well: such a file is read again, without need.
+
+  A scan that is not complete tells nothing, and the original is kept. **It reads every byte three times now**, not twice, within the
+  bounds it had. `ffprobe` has to be there beside `ffmpeg`.
+
+  **Nothing else changes**: not the plan (`caption-windows.json`, its bytes and its `form` 4), not the shape of a scan, not the
+  gate. A record can't say which logic made its scan, so a complete scan of form 4 counts as it did, whoever made it: a writer makes
+  none for a deletion before it has these checks. No original goes that was kept before.
+
+  What it does not see: a disk that gives other bytes, of the same sizes, without an error; and a change that a mounted share
+  tells its reader late, as its attributes are cached. The file is read again, whole, right before it is deleted
+  (`deletion_problems`).
 - **2026-12-22** — ten more gaps of the deletion gate (record logic 17). In each an original went whose package was less than
   it, or whose probe did not say so, with nothing named.
 
