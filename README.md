@@ -544,6 +544,7 @@ its own, or keeps the original:
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
 | colours, but for range and depth | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
 | metadata of a scene's light behind the first frame, but for HDR10+ | No probe lists it, and one frame is decoded. What the probe or that frame has is asked (`pictureMetadata`) |
+| what a picture's HDR10 metadata says | Only that the package has it is asked (`hdr10Metadata`). No record of a rendition states its values, so other ones than the original's are not seen |
 | a range that changes behind the first frame | One frame is decoded, and it stands for the picture |
 | a picture turned by its display matrix | A package may have turned the picture or lost the mark; no field tells which |
 | a rung below the top one | Nothing is lost with it that the top one has |
