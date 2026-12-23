@@ -2555,7 +2555,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "9e89e4240a20ca4dd8e68ac91a5c6cb1672a6a8edccb3738b5c35934b4673a30"
+PLAN_SHA256 = "5cffc106a0f2ad944bf90aa02947f3ea58e9512d5f27f5754d09a3fce21c0111"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -3728,7 +3728,7 @@ def test_told_of_the_original(t):
     t.eq("a picture that names no transfer is SDR only where neither its primaries nor its matrix are another range's: videoRange", {n: lost(film(**ten, **x) if n != "unknown" else film(**dict(ten, **x)), main10) for n, x in {**wide, **narrow}.items()},
          {**dict.fromkeys(wide, ["videoRange"]), **dict.fromkeys(narrow, [])})
 
-    # what the first frame says beside the probe: the wider of the two, and what neither names is not known
+    # what the first frame says beside the probe: the wider of the two, and what one of them leaves open is not known, unless the other names PQ or HLG
     def framed(of_probe, of_manifest=None, **says):
         """What is lost of an original whose first frame says otherwise than its probe (says; none: its scan doesn't say it)."""
         def of_source(s, _):
@@ -3758,7 +3758,7 @@ def test_told_of_the_original(t):
         **{f"{x} in the frame": (framed(None, None, transfer="bt709", sideData=[x]), [k]) for x, k in (("Dolby Vision RPU Data", "dolbyVision"), ("Dolby Vision Metadata", "dolbyVision"), ("Stereo 3D", "stereo3d"), ("HDR Dynamic Metadata SMPTE2094-40 (HDR10+)", "hdr10Plus"),
                                                                                   ("HDR Dynamic Metadata CUVA 005.1 2021 (Vivid)", "pictureMetadata"), ("Ambient viewing environment", "pictureMetadata"), ("A new thing", "pictureMetadata"), ("", "pictureMetadata"))},
         **{f"{x} in the frame, which every film may have": (framed(None, None, sideData=[x]), []) for x in ("H.26[45] User Data Unregistered SEI message", "3x3 displaymatrix", "AVPanScan", "GOP timecode", "SMPTE 12-1 timecode", "Film grain parameters")}}
-    t.eq("the first frame is asked beside the probe: where they differ the wider range counts, what one of them can't name keeps the original, and light, Dolby Vision, two views and "
+    t.eq("the first frame is asked beside the probe: where they differ the wider range counts, what one of them leaves open keeps the original unless the other names PQ or HLG, and light, Dolby Vision, two views and "
          "what no one knows of the frame are lost by their names", {n: got for n, (got, _) in frames.items()}, {n: want for n, (_, want) in frames.items()})
     source, probe, package = whole_title(rec, film(**sdr))
     second = [{"windows": picture(source)["captionWindows"], "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": clean_scan(1000.0, firstFrame=dict(NO_WORD, **in_pq))}]

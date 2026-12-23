@@ -496,11 +496,11 @@ maker's metadata of its light; `alpha`, a transparent picture; `programs`, a fil
 
 Two things a scan of the packets tells beside the probe. A probe may give the colours a container writes, and the stream may say
 others, so the scan keeps what the first decoded frame says of its colours and its side data (`firstFrame`): the wider range of
-the two counts, and a range one of them leaves open, or no `firstFrame` at all, is not known (`videoRange`). Which of the two a
-probe gives goes by ffprobe's release (of H.264 in Matroska 9.0 gives the container's, 8.0 the stream's); where it gives the
-stream's, nothing tells that the container says another range. HDR10 metadata,
-Dolby Vision, HDR10+, a second view and side data on no list (`FRAME_SIDE_DATA`) are lost by their names where the frame alone
-has them. And a Matroska file may hold more chapters than its probe lists: those of a second edition, those in a chapter, the
+the two counts. A range one of them leaves open, as above, is not known (`videoRange`), unless the other names PQ or HLG. A
+transfer on no list in either, PQ in one and HLG in the other, or no `firstFrame` at all is not known, whatever else is said.
+Which of the two a probe gives goes by ffprobe's release (of H.264 in Matroska 9.0 gives the container's, 8.0 the stream's);
+where it gives the stream's, nothing tells that the container says another range. HDR10 metadata, Dolby Vision, HDR10+, a
+second view and side data on no list (`FRAME_SIDE_DATA`) are lost by their names where the frame alone has them. And a Matroska file may hold more chapters than its probe lists: those of a second edition, those in a chapter, the
 second of two at one time. The scan counts them (`chapters`), and another number than the probe's, or none, is a loss by the name
 `chapters`, which a person may accept.
 
@@ -1022,7 +1022,8 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *how many chapters a Matroska file holds* (`chapters`, `chapters_in`), those of every edition and those in a chapter counted.
     Another number than its probe lists is a loss by the name `chapters`;
   - *what the first frame says of its light* (`firstFrame`, `first_frame`). A picture in PQ whose container says BT.709 went with a
-    package in SDR. The wider range of the two counts, and one that isn't told keeps the original (`videoRange`).
+    package in SDR. The wider range of the two counts, and what one of them leaves open keeps the original (`videoRange`), unless
+    the other names PQ or HLG.
 
   **In what the probe says**, all told in "The deletion gate" above:
   - *a probe that can't say it* (`probe_unsure`): an error, streams it counts and doesn't list, an ffprobe before 7.1. `records`;
