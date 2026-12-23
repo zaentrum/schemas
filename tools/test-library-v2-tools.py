@@ -1716,7 +1716,8 @@ def test_captions_and_fields(t):
 
         def answering(answers, body=None):
             """An ffprobe that answers a read of frames at an interval by answers, and else shows a frame there, or runs body. It lists the packets
-            of the file listing, a line each, and shows those of shown_packets, as many as it is asked for, beside a scan's first frame."""
+            of the file listing, a line each, and shows those of shown_packets, as many as it is asked for, beside a scan's first frame; a first line
+            #48:47 there gives 47 to who asks for 48."""
             with open(fake, "w") as f:
                 f.write(f"#!{sys.executable}\nimport sys, json, time\na = sys.argv\n"
                         "assert a[a.index('-select_streams') + 1] == '2', a\n"
@@ -1730,7 +1731,9 @@ def test_captions_and_fields(t):
                         + (body or f"said = {answers!r}.get(at) or json.dumps({{'frames': [{{'best_effort_timestamp_time':"
                                     f" at.split('%')[0], 'duration_time': '0.04', 'side_data_list': []}}]}})\n"
                                     "if '-show_packets' in a and said[0] == '{':\n"
-                                    f"    rows = [x.split(',') for x in open({shown_packets!r})][:int(at.split('#')[1])]\n"
+                                    f"    rows, many = open({shown_packets!r}).read().split(), at.split('#')[1]\n"
+                                    "    short = rows.pop(0)[1:].split(':') if rows and rows[0][0] == '#' else [None]\n"
+                                    "    rows = [x.split(',') for x in rows][:int(short[1] if short[0] == many else many)]\n"
                                     "    said = json.dumps({'packets_and_frames': [{'type': 'packet', 'size': n, 'pos': p.strip()} for n, p in rows]\n"
                                     "                       + [dict(x, type='frame') for x in json.loads(said)['frames']]})\n"
                                     "print(said)\n"))
@@ -1881,7 +1884,8 @@ def test_captions_and_fields(t):
              {n: (x[0]["complete"], x[0].get("firstFrame")) for n, (x, _) in first_reads.items()}, {n: (want, light if want else None) for n, (_, want) in first_reads.items()})
         answering({"%+#48": none, "%+#480": coloured})
         t.eq("each of its reads is: one that gave no frame because it ended early is no reason to go by the next",
-             [scanning(every, listed(), shown=x)[0].get("firstFrame") for x in (None, of_all(rows[:480]), of_all(rows[:479]), of_all(rows[:47]))], [light, light, None, None])
+             [scanning(every, listed(), shown=x)[0].get("firstFrame") for x in (None, of_all(rows[:480]), of_all(rows[:479]), of_all(["#480:479\n", *rows]), of_all(["#48:47\n", *rows]))],
+             [light, light, None, None, None])
         answering({})
         try:
             answering({}, "import time\ntime.sleep(60)\n")
