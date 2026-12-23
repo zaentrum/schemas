@@ -1840,6 +1840,19 @@ def test_captions_and_fields(t):
         light = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", "sideData": ["a", "b"]}
         t.eq("a complete scan says what the first frame says of its light, read from the first packets, or from more where those give no frame; it doesn't say it where none is decoded",
              framed, [(True, light, ["%+#48"]), *[(True, x, ["%+#48", "%+#480"]) for x in (light, None, None, None)]])
+        try:
+            answering({}, "import time\ntime.sleep(60)\n")
+            rec.CAPTION_TIMEOUT = 1
+            hung = scanning(every, listed())[0]
+            os.environ["PATH"] = os.path.join(tmp, "empty")
+            with open(original, "rb", buffering=0) as f:
+                not_there = rec.first_frame(rec.Opened(original, f, "matroska,webm"), coded["streams"][2])
+        finally:
+            os.environ["PATH"] = path
+            rec.CAPTION_TIMEOUT = timeout
+        answering({})
+        t.eq("an ffprobe that hangs or can't be started tells nothing of the first frame, which is not that it names no colours: the scan is complete and leaves it out",
+             (hung["complete"], "firstFrame" in hung, not_there), (True, False, None))
         plus = b"\xb5\x00\x3c\x00\x01\x04"
         t.eq("a complete scan says whether a packet carries the signature of HDR10+, which is no caption",
              [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[0].get("hdr10plus") for x in (plus, plus[:-1], b"")],
@@ -4166,6 +4179,10 @@ def test_whole_and_parts(t):
          {n: alike(lambda m, k=k: both_of(m, k)) for n, k in of_two.items()},
          {"names both": [], **dict.fromkeys(["names neither", "names the first", "names them the other way", "names them in a text"], ["sources"]),
           "names both, as long as the first": ["duration"]})
+    in_pq = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", "sideData": []}
+    t.eq("the first frame of each original is asked: one in PQ keeps a version packaged in SDR, whichever of the two it is",
+         [alike(lambda m, x=x: sorted(m.version_gate(pair, x, of_two["names both"], None, [of_two["names both"]], [probe, other], [[], []]))) for x in (
+             [scanned(source, firstFrame=in_pq), second], [source, scanned(second, firstFrame=in_pq)])], [["hdr10Metadata", "videoRange"]] * 2)
     t.eq("whatever another version's package proves: one made of the first alone keeps both",
          alike(lambda m: both_of(m, package, others=[twice(sourceIds=ids)])),
          sorted(["duration", "sources", *(f"{kind}:{i}:{n}" for i in ids for kind, n in (("audioTrack", 1), ("subtitleTrack", 2)))]))
