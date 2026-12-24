@@ -4381,14 +4381,16 @@ def test_starts_pictures_and_lines(t):
                               "-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-qp", "0", "-g", "12", "-c:a", "ac3", at(name))
         clips = {"late.mkv": noise("late.mkv"), "late.ts": noise("late.ts"), "late.mp4": noise("late.mp4"),
                  "cut.mp4": ("-ss", "1", "-i", at("lines.mp4"), "-map", "0:0", "-map", "0:1", "-c", "copy", at("cut.mp4")),  # an edit list that hides 25 pictures and a second of sound
-                 "b.mkv": ("-i", at("lines.mkv"), "-map", "0:0", "-map", "0:1", "-c:v", "libx264", "-bf", "2", "-c:a", "copy", at("b.mkv")),
+                 # not made of another clip: ffmpeg 8.0 puts the picture of one whose sound begins before 0 a picture late
+                 "b.mkv": ("-f", "lavfi", "-i", "testsrc2=size=64x64:rate=25:duration=4", "-f", "lavfi", "-i", "sine=r=48000:duration=4", "-c:v", "libx264", "-bf", "2", "-c:a", "ac3", at("b.mkv")),
                  "an.avi": ("-i", at("lines.mkv"), "-map", "0:0", "-map", "0:1", "-c:v", "libx264", "-bf", "0", "-c:a", "ac3", at("an.avi"))}
         t.ok("the clips of the starts are made", all([ff(*args) for args in clips.values()]))
         apart = {}
         for name in clips:
             scan = rec.caption_scan(at(name), rec.ffprobe(at(name)))[0]
             told = {x["index"]: x["at"] for x in scan["starts"]} if scan["complete"] else {}
-            apart[name] = round(told[1] - told[0], 2) if None not in (told.get(0), told.get(1)) else None
+            far, want = told[1] - told[0] if None not in (told.get(0), told.get(1)) else None, 0.9 if name.startswith("late") else 0.0
+            apart[name] = want if far is not None and abs(far - want) <= 0.01 else far  # AC-3's 256 samples are 5 ms, which no ffprobe tells
         t.eq("a scan of a real file says when its picture and its sound start, wherever their first packets lie: of a sound 0.9 s behind the picture that, though a probe may give both one start; an MP4 "
              "as its edit list has it, with what that hides or without; a picture whose first shown is not its first decoded; an AVI, which keeps the picture's decoding times alone",
              apart, {n: 0.9 if n.startswith("late") else 0.0 for n in clips})
