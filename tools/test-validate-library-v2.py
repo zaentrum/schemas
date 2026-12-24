@@ -204,6 +204,12 @@ def after_counts_rule(r, at="2027-01-02T08:15:00Z"):
     rename_event(deletion(r), f"{at.replace('-', '').replace(':', '')}-f2c3e669-original-deleted")
 
 
+def by_form(r, form=4):
+    """The scan the movie's deletion carries as one of an older form, which said nothing of the starts and the lines."""
+    edit(deletion(r), lambda d: d["captionsRead"].update(scan={
+        **{k: v for k, v in d["captionsRead"]["scan"].items() if k not in ("starts", "subtitles")}, "form": form}))
+
+
 def keeps_subtitle(r, **counts):
     """The package of the movie's deleted original with its subtitle, stream 2, as WebVTT, which it dropped: counts, what
     its record says of the lines; and the deletion accepts the loss of that subtitle no more."""
@@ -1305,7 +1311,30 @@ CASES = [
        f"'{k}' is a required property", []) for k in ("starts", "subtitles")),
     ("a start as a text", False, lambda r: edit(deletion(r), lambda d: d["captionsRead"]["scan"]["starts"][1].update(at="0.0")), "'0.0' is not of type 'number', 'null'", []),
     ("a scan of form 4, which says neither: a record as good as it was", True,
-     lambda r: edit(deletion(r), lambda d: (d["captionsRead"]["scan"].update(form=4), d["captionsRead"]["scan"].pop("starts"), d["captionsRead"]["scan"].pop("subtitles"))), "OK", []),
+     lambda r: by_form(r), "OK", []),
+    # the gate takes no scan of form 4 any more: of a deletion done before 2027-01-01 that alone is a note
+    *((f"a deletion of {at[:10]} by a scan of form 4: a note", True, lambda r, at=at: (after_counts_rule(r, at), by_form(r)),
+       "deleted, before 2027-01-01, by a scan of form 4, which the gate takes no more (closedCaptions: ", [], "deletes an original the gate keeps")
+      for at in ("2026-12-23T00:00:00Z", "2026-12-24T08:15:00Z", "2026-12-31T23:59:59Z")),
+    *((f"one of {at[:10]}", False, lambda r, at=at: (after_counts_rule(r, at), by_form(r)),
+       "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", [], "by a scan of form 4")
+      for at in ("2027-01-01T00:00:00Z", "2027-01-02T08:15:00Z")),
+    ("one of December by a scan of form 3", False, lambda r: (after_scan_rule(r), by_form(r, 3)),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", [], "by a scan of form"),
+    ("one by a scan of form 4 of half the picture", False,
+     lambda r: (after_scan_rule(r), by_form(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(span={"start": 0.0, "end": 367.0}))),
+     "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", [], "by a scan of form 4"),
+    ("one by a scan of form 4 that counts another number of chapters: a loss nobody accepted, as before", False,
+     lambda r: (after_scan_rule(r), by_form(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(chapters=99))),
+     "deletes an original whose loss nobody accepted (chapters", []),
+    ("one by a scan of form 4 whose version was removed since: a note", True, lambda r: (replaced_later(r), after_scan_rule(r), by_form(r)),
+     "deleted, before 2027-01-01, by a scan of form 4, which the gate takes no more (closedCaptions: ", [], "nobody accepted"),
+    ("the same, and the scan of half the picture, with another number of chapters", False,
+     lambda r: (replaced_later(r), after_scan_rule(r), by_form(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(span={"start": 0.0, "end": 367.0}, chapters=99))),
+     "deletes an original the gate keeps (closedCaptions: ", [], "nobody accepted"),
+    ("one by a scan of form 4 for a package as long as nine tenths of the original", False,
+     lambda r: (after_scan_rule(r), by_form(r), edit(pkg(gone(r)), lambda d: d.update(durationMs=d["durationMs"] * 9 // 10))),
+     "duration", []),
     ("one for a package that says neither where it starts nor its pictures", False,
      lambda r: (after_counts_rule(r), edit(pkg(gone(r)), lambda d: [x.pop(k, None) for x in d["renditions"]["video"] + d["renditions"]["audio"]
                                                                     for k in ("startMs", "pictures")])),

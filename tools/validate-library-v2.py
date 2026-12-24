@@ -2576,6 +2576,8 @@ SCAN_FROM = datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
 # logic 20: soundStart, pictures and subtitleCues:<index>). No package said them before it, so an older deletion is a
 # note of it, and every record on disk stays valid.
 COUNTS_FROM = datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc)
+# The form of the scan the gate took until record logic 20. An original deleted by one before COUNTS_FROM went by the rule of its day.
+FORM_BEFORE = 4
 
 
 def by_counts(key):
@@ -2694,6 +2696,23 @@ def title_gate(d, version, records, package, standing, reads=()):
     a list for each record."""
     packages, probes = title_records(d, records)
     return version_gate(version, records, package, standing, packages, probes, reads)
+
+
+def form_forgiven(d, version, records, package, standing, reads):
+    """title_gate() with every scan of FORM_BEFORE that found no captions taken for one of the plan's form that says nothing of the starts and
+    the lines, or None where the records and the reads have no such scan: what of the gate isn't for the older form alone. For the date
+    rule of a deletion already made (Checker.gate_rule) and what it accepted; no original goes by it."""
+    found = []
+
+    def taken(x, key):
+        """The picture's record, or the read, x with its scan (key) as one of the plan's form."""
+        if not isinstance(x, dict) or not scan_outdated(x.get(key)) or x[key]["form"] != FORM_BEFORE:
+            return x
+        found.append(x)
+        return {**x, key: {"subtitles": [], "starts": [], **x[key], "form": CAPTION_SCAN["form"]}}
+    records = [{**r, "streams": [taken(st, "captionScan") for st in r["streams"]]} if isinstance(r, dict) and isinstance(r.get("streams"), list) else r for r in records]
+    reads = [[taken(x, "scan") for x in of] for of in reads]
+    return title_gate(d, version, records, package, standing, reads) if found else None
 
 
 def standing_of(vp, package):
@@ -3596,8 +3615,9 @@ class Checker:
             of = reads.get(sid, [])
             # its package is gone with its version, so neither it nor what it failed to carry can be asked for; nor which
             # other originals the version had: the event names the one it deleted
-            gate = {k: why for k, why in title_gate(d, {"sourceIds": [sid]}, [src], None, None, [of]).items() if k in NEVER_ACCEPTED}
-            self.gate_rule(e, gate, src, lambda: kept_by_windows(d, [src], [of]))
+            gate, forgiven = ({k: why for k, why in x.items() if k in NEVER_ACCEPTED} if x is not None else None for x in (
+                f(d, {"sourceIds": [sid]}, [src], None, None, [of]) for f in (title_gate, form_forgiven)))
+            self.gate_rule(e, gate, src, lambda: kept_by_windows(d, [src], [of]), forgiven)
 
     def accepted_never(self, e):
         """What an original-deleted event accepts that no deletion does (NEVER_ACCEPTED) is an error at any date."""
@@ -3608,16 +3628,24 @@ class Checker:
                                  f"records contradict each other and one whose package does not stand, or does not show "
                                  f"its sounds in step and all its pictures, are kept (ADR-0015)")
 
-    def gate_rule(self, e, gate, src=None, before=None):
+    def gate_rule(self, e, gate, src=None, before=None, forgiven=None):
         """The date rule of an original-deleted event e by its gate (gate, version_gate's {key: why}). For closed captions
         and fields (CARRIED_KEYS, ADR-0015): from RULE_FROM on an error, before it a note of what was lost; and a note
         where it is dated before SCAN_FROM and the rule until then, by windows alone, let its original go (before, what
         kept_by_windows says). For every other key no deletion accepts, and for each loss the event does not accept by
         its name: from SCAN_FROM on an error, before it a note - those record logic 20 brought (by_counts) an error
-        only from COUNTS_FROM on, a note until then. At any date a note where the event records an
-        original the library never held (never_held, its source's record src)."""
+        only from COUNTS_FROM on, a note until then. Before COUNTS_FROM a note too where the gate names a key for the older
+        form of its scan alone (FORM_BEFORE): one that is not in forgiven (form_forgiven, None where no scan is of it); what
+        forgiven names beside, by that scan, is held to the rules above. At any date a
+        note where the event records an original the library never held (never_held, its source's record src)."""
         told = lambda keys: "; ".join(f"{k}: {gate[k]}" if gate[k] else k for k in keys)  # noqa: E731
         accepted, day = set(e.get("accepted") or []), moment(e["at"])
+        if forgiven is not None and day < COUNTS_FROM and not never_held(e, src):
+            by_form = sorted(set(gate) - set(forgiven) - accepted)
+            if by_form:
+                self.note(e["where"], f"deleted, before 2027-01-01, by a scan of form {FORM_BEFORE}, which the gate takes no more ({told(by_form)})")
+            # and what that scan does say counts, as it did when the original went: of a scan it doesn't take the gate says nothing else
+            gate = {k: why for k, why in {**gate, **{k: why for k, why in forgiven.items() if not by_counts(k)}}.items() if k not in by_form}
         keeps = sorted(set(gate) & set(CARRIED_KEYS))
         unknown = sorted(set(gate) & set(NEVER_ACCEPTED) - set(CARRIED_KEYS))
         unnamed = sorted(set(gate) - set(NEVER_ACCEPTED) - accepted)
@@ -3773,8 +3801,10 @@ class Checker:
         # of them. An event accepts no more than it names; one from before SCAN_FROM no more than the essences stated
         # then did either
         gate, stated, recs, theirs = {}, set(), [sources.get(s) for s in v["sourceIds"]], [reads_for(s) for s in v["sourceIds"]]
+        forgiven = None
         if deletions:
             gate = title_gate(d, v, recs, pkg, standing_of(vp, pkg), theirs)
+            forgiven = form_forgiven(d, v, recs, pkg, standing_of(vp, pkg), theirs)
             stated = set(deletion_gate([gate_dict(gate_dict(r).get("essence")) for r in recs], (pkg or {}).get("essence"), {}))
         gone, whole = set(), False
         for e in deletions:
@@ -3787,9 +3817,10 @@ class Checker:
                 # is gone
                 self.deletion_read(e["where"], e["captionsRead"], e.get("at"),
                                    plan_for(d, sources.get(e["sourceId"])) if e.get("sourceId") else None)
-            self.gate_rule(e, gate, sources.get(e.get("sourceId")), lambda: kept_by_windows(d, recs, theirs))
+            self.gate_rule(e, gate, sources.get(e.get("sourceId")), lambda: kept_by_windows(d, recs, theirs), forgiven)
             over = sorted(set(e.get("accepted") or []) - set(gate) - set(NEVER_ACCEPTED)
-                          - (stated if moment(e["at"]) < SCAN_FROM else set()))
+                          - (stated if moment(e["at"]) < SCAN_FROM else set())
+                          - {k for k in forgiven or () if moment(e["at"]) < COUNTS_FROM and not by_counts(k)})
             if over:
                 self.err(e["where"], f"accepted names {', '.join(over)}, which the records do not say the "
                                      f"package failed to carry; a person may accept less than the gate, never more")

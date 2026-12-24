@@ -1191,7 +1191,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     plan is of form 4 takes a scan of form 5 for one of a form to come: not known, and the original stays.
 
   **A package written before says none of the numbers, so its original stays until it does.** Every record on disk stays valid: an
-  `original-deleted` event dated before 2027-01-01 that lacks the new names is a note, and one from then on is an error. The plan
+  `original-deleted` event dated before 2027-01-01 that lacks the new names is a note, and one from then on is an error. The same holds for one whose
+  read carries a scan of form 4 that found no captions: what the gate names for its older form alone is a note before that day and an error from it on, and
+  anything else it names, or that scan shows, is held as it was. That is said of deletions done; a new one with such a scan is refused by the gate. The plan
   changed (`library/v2/caption-windows.json`), and with it its hash: a reader that keeps a copy takes both.
 
 - **2026-12-24** — the deletion gate names a lost frame rate of an original whose rate varies, and lost colour detail (record
