@@ -3945,14 +3945,17 @@ def test_variable_rate_and_colour(t):
         return said[0] if said == [said[0]] * len(readers) else said
     film, top = lambda **kw: (lambda p: p["streams"][0].update(kw)), lambda **kw: (lambda m: m["renditions"]["video"][0].update(kw))  # noqa: E731
 
-    def rated(avg, r, packaged, codec="h264"):
+    def rated(avg, r, packaged, codec="h264", container=None):
         """What is named of a title of 1000 s whose probe gives avg_frame_rate avg and r_frame_rate r (None: none), its top
-        rendition of packaged frames a second, and the read-through of its frames at the average."""
+        rendition of packaged frames a second, and the read-through of its frames at the average. container: the probe's
+        format_name, where it isn't the Matroska of the other titles."""
         rate = r if avg == "0/0" else avg
         num, den = (int(x) for x in rate.split("/"))
 
         def of_probe(p):
             p["streams"][0].update(avg_frame_rate=avg, r_frame_rate=r, codec_name=codec)
+            if container:
+                p["format"]["format_name"] = container
             if r is None:
                 del p["streams"][0]["r_frame_rate"]
 
@@ -3983,15 +3986,23 @@ def test_variable_rate_and_colour(t):
     check("a probe that doesn't say r_frame_rate doesn't tell that the rate is one: frameRate", {
         n: ("25/1", r, "25/1") for n, r in {"none": None, "0/0": "0/0", "a number alone": "25", "a word": "fast", "empty": "",
                                              "not a text": 25, "below one a second": "1/2"}.items()}, ["frameRate"])
-    check("MPEG-1 of one rate has an r_frame_rate of twice it, the rate of its fields, and goes at its rate", {
-        x: (x, r, x, "mpeg1video") for x, r in (("24000/1001", "48000/1001"), ("25/1", "50/1"), ("30000/1001", "60000/1001"))}, [])
-    check("twice within the rounding", {"MPEG-1": ("25/1", "50004/1000", "25/1", "mpeg1video")}, [])
+    streams = ("mpegts", "mpeg")
+    t.eq("MPEG-1 of one rate in a transport or a program stream has an r_frame_rate of twice it, the rate of its fields",
+         {f"{x} {c}": "frameRate" in rated(x, r, x, "mpeg1video", c) for c in streams
+          for x, r in (("24000/1001", "48000/1001"), ("25/1", "50/1"), ("30000/1001", "60000/1001"))},
+         {f"{x} {c}": False for c in streams for x in ("24000/1001", "25/1", "30000/1001")})
+    check("and goes at its rate", {"MPEG-1": ("25/1", "50/1", "25/1", "mpeg1video", "mpegts")}, [])
+    check("twice within the rounding", {"MPEG-1": ("25/1", "50004/1000", "25/1", "mpeg1video", "mpegts")}, [])
     check("no other r_frame_rate of MPEG-1 is that, and neither is a package at twice the rate", {
-        "a little under twice": ("25/1", "49/1", "25/1", "mpeg1video"), "a little over twice": ("25/1", "50015/1000", "25/1", "mpeg1video"),
-        "four times": ("25/1", "100/1", "25/1", "mpeg1video"), "50 then 25": ("5000/133", "50/1", "5000/133", "mpeg1video"),
-        "half again": ("25/1", "75/2", "25/1", "mpeg1video"), "packaged at its fields' rate": ("25/1", "50/1", "50/1", "mpeg1video")},
+        n: (*c, "mpeg1video", "mpegts") for n, c in {
+            "a little under twice": ("25/1", "49/1", "25/1"), "a little over twice": ("25/1", "50015/1000", "25/1"),
+            "four times": ("25/1", "100/1", "25/1"), "50 then 25": ("5000/133", "50/1", "5000/133"),
+            "half again": ("25/1", "75/2", "25/1"), "packaged at its fields' rate": ("25/1", "50/1", "50/1")}.items()},
         ["frameRate"])
-    check("nor is twice the average of another codec", {c: ("25/1", "50/1", "25/1", c) for c in ("h264", "hevc", "mpeg2video", "av1")},
+    t.eq("twice the average of MPEG-1 is one rate in no other container",
+         {c: "frameRate" in rated("25/1", "50/1", "25/1", "mpeg1video", c) for c in (rec.CONTAINERS[0], rec.CONTAINERS[1], "avi")},
+         dict.fromkeys((rec.CONTAINERS[0], rec.CONTAINERS[1], "avi"), True))
+    check("nor is twice the average of another codec", {c: ("25/1", "50/1", "25/1", c, "mpegts") for c in ("h264", "hevc", "mpeg2video", "av1")},
           ["frameRate"])
     source, probe, package = whole_title(rec, film(r_frame_rate="50/1"))
     why = rec.version_gate(version_of((source, probe)), [source], package, None, [package], [probe], [[]]).get("frameRate") or ""
