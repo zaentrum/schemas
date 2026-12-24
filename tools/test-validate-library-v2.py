@@ -197,11 +197,11 @@ def after_scan_rule(r):
     rename_event(deletion(r), "20261224T081500Z-f2c3e669-original-deleted")
 
 
-def after_counts_rule(r):
+def after_counts_rule(r, at="2027-01-02T08:15:00Z"):
     """The movie's deletion as one made since a deletion is held to where the sounds start and to how many pictures and
-    lines the package has (record logic 20), on 2 January 2027."""
-    edit(deletion(r), lambda d: d.update(at="2027-01-02T08:15:00Z"))
-    rename_event(deletion(r), "20270102T081500Z-f2c3e669-original-deleted")
+    lines the package has (record logic 20), on 2 January 2027 or at another moment (at)."""
+    edit(deletion(r), lambda d: d.update(at=at))
+    rename_event(deletion(r), f"{at.replace('-', '').replace(':', '')}-f2c3e669-original-deleted")
 
 
 def keeps_subtitle(r, **counts):
@@ -231,16 +231,17 @@ def read_file(record):
 MOVIE_FILE = read_file(json.load(open(gone_sources(EXAMPLES)[0])))  # the movie's deleted original
 MOVIE_SHA256 = json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"]["sha256"]
 MOVIE_CHAPTERS = json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"]["chapters"]
+MOVIE_STREAMS = {k: json.load(open(deletion(EXAMPLES)))["captionsRead"]["scan"][k] for k in ("subtitles", "starts")}
 
 
 def clean_scan(length=MOVIE_LENGTH, codec="h264", **more):
     """A complete scan of every packet of a picture of length seconds from 0 at 24 frames a second, the movie's deleted
     original's by default, none with a caption signature; more, what it says otherwise, a key whose value is None left
     out."""
-    scan = {"form": 4, "codec": codec, "complete": True, "packets": round(length * 24),
+    scan = {"form": 5, "codec": codec, "complete": True, "packets": round(length * 24),
             "span": {"start": 0.0, "end": length}, "captions": False, "hdr10plus": False, **MOVIE_FILE,
             "sha256": MOVIE_SHA256, "endsAt": more.get("sizeBytes", MOVIE_FILE["sizeBytes"]), "chapters": MOVIE_CHAPTERS,
-            "firstFrame": {"primaries": None, "transfer": None, "matrix": None, "sideData": []}, **more}
+            "firstFrame": {"primaries": None, "transfer": None, "matrix": None, "sideData": []}, **MOVIE_STREAMS, **more}
     return {k: v for k, v in scan.items() if v is not None}
 
 
@@ -1190,7 +1191,7 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(700.0)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan is of another form", False,
-     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=5)))),
+     lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=6)))),
      "deletes an original the gate keeps (closedCaptions: its closed captions are not known)", []),
     ("a deletion whose scan is of form 2, which looked into no attachments", False,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(form=2)))),
@@ -1272,6 +1273,18 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
      "deleted, before 2027-01-01, an original whose package doesn't show that it has its sounds in step, all its pictures "
      "and all its lines (soundStart: ", []),
+    # what the scan of a deletion says of the starts
+    ("a scan that says a start of the sound no package has", False,
+     lambda r: (after_counts_rule(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(starts=[{"index": 0, "at": 0.0}, {"index": 1, "at": 0.5}]))),
+     "deletes an original the gate keeps (soundStart: sound 1 starts 500 ms earlier against the picture than in the original", []),
+    ("a scan that says no start of the sound", False,
+     lambda r: (after_counts_rule(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(starts=[{"index": 0, "at": 0.0}, {"index": 1, "at": None}]))),
+     "deletes an original the gate keeps (soundStart: where sound 1 starts in the original, or its picture, is not told by the scan of its packets", []),
+    *((f"a complete scan of form 5 without its {k}", False, lambda r, k=k: edit(deletion(r), lambda d: d["captionsRead"]["scan"].pop(k)),
+       f"'{k}' is a required property", []) for k in ("starts", "subtitles")),
+    ("a start as a text", False, lambda r: edit(deletion(r), lambda d: d["captionsRead"]["scan"]["starts"][1].update(at="0.0")), "'0.0' is not of type 'number', 'null'", []),
+    ("a scan of form 4, which says neither: a record as good as it was", True,
+     lambda r: edit(deletion(r), lambda d: (d["captionsRead"]["scan"].update(form=4), d["captionsRead"]["scan"].pop("starts"), d["captionsRead"]["scan"].pop("subtitles"))), "OK", []),
     ("one for a package that says neither where it starts nor its pictures", False,
      lambda r: (after_counts_rule(r), edit(pkg(gone(r)), lambda d: [x.pop(k, None) for x in d["renditions"]["video"] + d["renditions"]["audio"]
                                                                     for k in ("startMs", "pictures")])),

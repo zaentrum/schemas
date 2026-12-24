@@ -537,17 +537,22 @@ what is known of the original. A package that doesn't say one keeps its original
 
 | Number | Held to | Left to it, and why |
 |---|---|---|
-| `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original's probe (`start_time` of both) | 50 ms, either way. A codec's priming is told by one ffprobe and not by another, in part or whole (AAC 21 ms at 48 kHz, 43 ms at 24 kHz, AC-3 and E-AC-3 6 ms at most), and each side is rounded. A start that counts the delay of B pictures on one side alone is 80 ms off and more, so it is not covered. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
+| `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original, by the scan of its packets (`starts`), never by its probe | 50 ms, either way. A codec's priming is told by one ffprobe and not by another, in part or whole (AAC 21 ms at 48 kHz, 43 ms at 24 kHz, AC-3 and E-AC-3 6 ms at most), and each side is rounded. A start that counts the delay of B pictures on one side alone is 80 ms off and more, so it is not covered. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
 | `pictures` of the top picture: `pictures` | Not fewer than the packets a read-through of the original counted (`scan.verified`), less its `leading` ones, which no decoder gives, times the package's rate over the original's where that is lower (an accepted `frameRate`). Not more than those, or than the original's length and the plan's end tolerance hold at the package's rate | 2 for each original, either way: a picture at its first or last end that one decoder gives and another doesn't. More are allowed up to the length, as a gap is filled with held pictures, a last picture is held, and a varying rate is made even |
 | `cues` and `emptyCues` of a subtitle: `subtitleCues:<index>` | `cues` is not under the events the scan counted in the stream (`subtitles`); pictures as pictures, clear events counted on both sides; of a styled stream its script (`styled.cues`), not the WebVTT copy. Of several renditions of a stream one is enough | None fewer. More are none lost: a conversion may split a line. Of text, 2 cues or 2 % may have nothing left (a tag or a space alone is a line of the original too), and never all of them. A stream without an event asks for nothing |
 
 `soundStart` and `pictures` are nobody's to accept, as `duration` isn't: a film out of step or with a hole is no whole one. The lines of
 a subtitle are a loss a person may accept, as the subtitle itself is. Where the scan can't count the lines (a transport
 stream has several packets for one picture, teletext sends its pages over and over, a container other than Matroska and MP4 is
-not known to have one line in a packet) or was made before record logic 20, they are not known and named; a read of the
-original with a scan of today counts them where they can be. A
+not known to have one line in a packet), they are not known and named. A
 subtitle made from a file beside the original is of no stream, and isn't asked. Of several originals in one package, a later
 one's sound starts at a place no record says, so `soundStart` keeps such originals.
+
+A probe's `start_time` says nothing of where a sound starts. `ffprobe` reads the first few MB of a file (or its first seconds), and
+gives a stream it met no packet of there the start of the file: a sound 0.5 s behind a picture of 80 Mbit/s, or 7 s behind any, has the
+picture's own in a Matroska file and a transport stream, in 7.1 as in 9.0. So the scan of the packets takes the starts (`starts`) from the listing that
+goes through the whole file. A start it can't tell, and a stream it leaves out, is not known: `soundStart`, and the original stays. A scan of an older
+form has neither the starts nor the lines and counts as no scan: `closedCaptions` keeps the original until a new one is made.
 
 An original in fields, one whose frames were telecined and one whose clock jumps are kept before any of this
 (`interlaced`), so the pictures an inverse telecine drops or a deinterlacer adds are never compared. Where no read-through
@@ -718,8 +723,30 @@ original stays, and the validator names it. The next run finishes it, but only b
 `package.json` it wrote, as `library-v2-fill-checksums.py` does; without one it can't tell its own write from a damaged record. A
 second run over a finished package changes nothing. A reader that keeps a verdict by the hash of `package.json` asks again.
 
-The original's side needs nothing from the packager: `start_time` is in the probe that is kept, the pictures were counted by the
-read-through (`scan.verified`), and the events of its subtitles are counted by the scan that is made when a deletion is considered.
+The original's side needs nothing from the packager: the pictures were counted by the read-through (`scan.verified`), and the scan that is
+made when a deletion is considered says the rest.
+
+### What a scan says of the streams
+
+A complete scan of form 5 has two lists beside what it said before, **always both**, `[]` where the file has no such stream:
+
+| Key | One entry for | What it says |
+|---|---|---|
+| `starts`: `[{index, at}]` | the film's picture and every sound of the probe | When it starts, in seconds on the file's own timeline, rounded to a thousandth, `null` where no packet tells it |
+| `subtitles`: `[{index, events}]` | every subtitle stream of the probe | How many of its packets hold a line or a picture, `null` where packets are no lines: any container but Matroska and MP4, and teletext |
+
+- **The picture** starts at the presentation time of its first keyframe, as no decoder gives what lies before it. **A sound** starts at the
+  presentation time of its first packet, and behind it the samples its codec put in front (`skip_samples` of the packet's side data over the
+  `sample_rate` of the probe). First is first in the file, not the lowest time. Where the container keeps no presentation time (an AVI's picture) the
+  decoding time counts; neither, or no packet at all, is `null`.
+- **One listing gives all of it**, that of the second reader (`packets_again`): `ffprobe -show_entries
+  packet=stream_index,pts_time,dts_time,size,pos,flags:packet_side_data=skip_samples` over every stream, where it listed the picture alone of a file without
+  a subtitle. The file isn't read once more: a Matroska file's and a transport stream's demuxer goes through every block anyway. What it costs is lines: a
+  sound of AC-3 has 112,500 packets an hour, one of TrueHD 4.3 million, about 30 s of a processor for `ffprobe` to write.
+- **Of an MP4** that listing passes over the edit lists, as the scan reads what they hide too, and so gives the times before them. Its starts are read apart
+  (`first_shown`), a few packets of each stream by the sample tables: a sound's first one, and of the picture as many as `firstFrame` names (48, then 480) until one is there
+  that the edit list doesn't hide (no `D` in its flags) and 16 more behind it; the lowest time of those is meant. Such a read that fails leaves the scan not complete.
+- A line of the listing that is no packet, of whichever stream, leaves the scan not complete, as before.
 
 ### Writing and reading a tree
 
@@ -1129,13 +1156,14 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     "What a package says of itself".
   - *The gate*: `soundStart` and `pictures`, which no deletion accepts, and `subtitleCues:<index>` (`subtitleCues:<sourceId>:<index>` of
     several originals), which a person may accept. "The deletion gate" above says how much is left to each, and why, and what is still not compared.
-  - *The scan* of an original's packets counts the events of its subtitle streams (`subtitles`), in the listing it made
-    anyway. The plan's form stays 4: a scan without them tells of captions what it told.
+  - *The scan* of an original's packets counts the events of its subtitle streams (`subtitles`) and says when its picture and its sounds
+    start (`starts`), in the listing it made anyway: "What a scan says of the streams" above. **The plan's form is 5**, and a complete scan of it has both.
+    One of form 4 has neither, so it counts as no scan and the original stays until a new one is made; a captions finding stays one. A reader whose
+    plan is of form 4 takes a scan of form 5 for one of a form to come: not known, and the original stays.
 
   **A package written before says none of the numbers, so its original stays until it does.** Every record on disk stays valid: an
-  `original-deleted` event dated before 2027-01-01 that lacks the new names is a note, and one from then on is an error. The words of the
-  plan changed (`library/v2/caption-windows.json`), and with them its hash: a reader that keeps a copy takes both. A reader of
-  record logic 19 can't read a scan that has `subtitles`, and keeps the original.
+  `original-deleted` event dated before 2027-01-01 that lacks the new names is a note, and one from then on is an error. The plan
+  changed (`library/v2/caption-windows.json`), and with it its hash: a reader that keeps a copy takes both.
 
 - **2026-12-24** — the deletion gate names a lost frame rate of an original whose rate varies, and lost colour detail (record
   logic 19). In each an original went with nothing named. Both are told in "The deletion gate" above, and both are read from

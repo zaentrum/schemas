@@ -1200,10 +1200,12 @@ NO_WORD = {"primaries": None, "transfer": None, "matrix": None, "sideData": []} 
 def clean_scan(end, codec="h264", start=0.0, **more):
     """A scan of every packet of a picture of codec from start to end (seconds) at 25 frames a second, complete, that
     found no caption signature, as a record or a deletion's read of ORIGINAL keeps it; more, what it says otherwise; an
-    endsAt, chapters or firstFrame of None is left out. Its first frame says nothing of its light, by default."""
-    scan = dict({"form": 4, "codec": codec, "complete": True, "packets": round((end - start) * 25),
+    endsAt, chapters or firstFrame of None is left out. Its first frame says nothing of its light, by default, its file has no
+    subtitle, and its picture and its sound, streams 0 and 1, start with it."""
+    scan = dict({"form": 5, "codec": codec, "complete": True, "packets": round((end - start) * 25),
                  "span": {"start": start, "end": end}, "captions": False, "hdr10plus": False, **READ_OF, "sha256": WHOLE,
-                 "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"]), "chapters": 0, "firstFrame": NO_WORD}, **more)
+                 "endsAt": more.get("sizeBytes", READ_OF["sizeBytes"]), "chapters": 0, "firstFrame": NO_WORD, "subtitles": [],
+                 "starts": [{"index": i, "at": start} for i in (0, 1)]}, **more)
     return {k: v for k, v in scan.items() if k not in ("endsAt", "chapters", "firstFrame") or v is not None}
 
 
@@ -1266,7 +1268,7 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     """A title whose original the whole gate lets go (version_gate names nothing), as (source record, its probe, package
     record): 1000 s of H.264, a stereo sound and a subtitle, both English, read by the plan's windows and a scan of
     every packet, no captions in either; and a package that carries all of it, whose scan proves the original whole
-    frames, and whose numbers are the original's (numbered). The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
+    frames, and whose numbers are the original's (numbered); its scan has its streams start where its probe does. The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
     them; scanned, what the scan of the packets says otherwise."""
     probe = {"format": {"filename": "original.mkv", "format_name": "matroska,webm", "start_time": "0.000000", "duration": "1000.000000",
                         "size": str(ORIGINAL["sizeBytes"]), "tags": {}}, "chapters": [],
@@ -1296,6 +1298,7 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     numbered(probe, manifest)
     lines = [{"index": st["index"], "events": LINES} for st in probe["streams"] if st.get("codec_type") == "subtitle"]
     film = rec.film_of(probe) or probe["streams"][0]
+    starts = [{"index": st["index"], "at": rec.seconds(st.get("start_time"))} for st in probe["streams"] if st is film or st.get("codec_type") == "audio"]
     plan = rec.plan_of(probe, 1000000, ORIGINAL)
     windows = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
                for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
@@ -1305,7 +1308,7 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
                                   captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
                                   signature={film["index"]: clean_scan(1000.0, film["codec_name"], chapters=len(probe["chapters"]), firstFrame={
                                       "primaries": film.get("color_primaries"), "transfer": film.get("color_transfer"), "matrix": film.get("color_space"),
-                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]}, **{**({"subtitles": lines} if lines else {}), **dict(scanned)})})
+                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]}, **{"subtitles": lines, "starts": starts, **dict(scanned)})})
     package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
     return source, probe, package
 
@@ -1622,7 +1625,8 @@ def test_captions_and_fields(t):
                                "span": {"start": 0.0, "end": float(e)}, "hdr10plus": False,
                                "sizeBytes": os.path.getsize(clips[n]), "qh1": rec.qh1(clips[n]),
                                "sha256": "sha256:" + digest(clips[n]), "endsAt": os.path.getsize(clips[n]), "chapters": 0,
-                               "firstFrame": dict(NO_WORD, sideData=["H.26[45] User Data Unregistered SEI message"])})
+                               "firstFrame": dict(NO_WORD, sideData=["H.26[45] User Data Unregistered SEI message"]),
+                               "subtitles": [], "starts": [{"index": 0, "at": 0.0}]})
                      for n, e in (("PLAIN", 2), ("LONG", 120), ("SHORT60", 60))}})
             # captions no window sees: past the last one, and between two
             gone_blind = {}
@@ -1754,20 +1758,29 @@ def test_captions_and_fields(t):
         def answering(answers, body=None):
             """An ffprobe that answers a read of frames at an interval by answers, and else shows a frame there, or runs body. It lists the packets
             of the file listing, a line each, and shows those of shown_packets, as many as it is asked for, beside a scan's first frame; a first line
-            #48:47 there gives 47 to who asks for 48."""
+            #48:47 there gives 47 to who asks for 48. Each packet of the picture, stream 2, is a keyframe at 0.5 s, and so is the one of the sound, stream 1."""
             with open(fake, "w") as f:
                 space = rec.CAPTION_SCAN["bounds"]["addressSpaceMiB"] << 20
                 f.write(f"#!{sys.executable}\nimport os, sys, json, resource, time\na = sys.argv\n"
-                        "assert a[a.index('-select_streams') + 1] == '2', a\n"
+                        "whole, entries, mov = '-select_streams' not in a, a[a.index('-show_entries') + 1], 'mov' in a\n"
+                        "if '-read_intervals' in a and 'skip_samples' in entries:\n"  # where a stream of an MP4 starts
+                        "    assert mov and '-ignore_editlist' not in a and entries == 'packet=pts_time,dts_time,flags:packet_side_data=skip_samples', a\n"
+                        "    print(json.dumps({'packets': [{'pts_time': '0.500000', 'dts_time': '0.420000', 'flags': 'K__'}]}))\n"
+                        "    sys.exit()\n"
+                        "assert whole or a[a.index('-select_streams') + 1] == '2', a\n"
+                        "def rows(text, end=''):\n"
+                        "    line = '%s' if mov else ('2,' if whole else '') + '0.500000,0.420000,%s,K__'\n"
+                        "    print(*(line % x for x in text.splitlines()), *(['1,0.500000,0.500000,9,N/A,K__'] if whole else []), sep='\\n')\n"
                         "fd = int(a[-1].rsplit('/', 1)[1])\n"
                         "assert os.lseek(fd, 0, os.SEEK_CUR) == 0, 'not at the start of the file'\n"
                         "os.lseek(fd, 7, os.SEEK_SET)\n"  # where a read by it leaves the file for the next one
                         "if '-read_intervals' not in a:\n"
                         f"    assert resource.getrlimit(resource.RLIMIT_CPU) == ({rec.CAPTION_SCAN['bounds']['cpuS']},) * 2, 'no bound'\n"
                         f"    assert resource.getrlimit(resource.RLIMIT_AS) == ({space},) * 2 or not sys.platform.startswith('linux'), 'no bound'\n"
-                        "    assert a[a.index('-show_entries') + 1] == 'packet=size,pos' and ('-ignore_editlist' in a) is ('mov' in a), a\n"
+                        "    asked = 'size,pos' if mov else 'pts_time,dts_time,size,pos,flags:packet_side_data=skip_samples'\n"
+                        "    assert entries == 'packet=' + ('stream_index,' if whole else '') + asked and ('-ignore_editlist' in a) is mov, a\n"
                         f"    text = open({listing!r}).read()\n"
-                        "    exec(text[1:]) if text[:1] == '!' else print(text, end='')\n"
+                        "    exec(text[1:], dict(globals(), print=rows)) if text[:1] == '!' else rows(text)\n"
                         "    sys.exit()\n"
                         "at = a[a.index('-read_intervals') + 1]\n"
                         f"open({log!r}, 'a').write(at + '\\n')\n"
@@ -1810,6 +1823,7 @@ def test_captions_and_fields(t):
                 stalled = None
             except rec.CaptionsTimeout as e:
                 stalled = str(e)
+            took = time.monotonic() - started
             os.environ["PATH"] = os.path.join(tmp, "empty")
             nothing.append(rec.caption_windows(film_file, probe))
         finally:
@@ -1882,8 +1896,8 @@ def test_captions_and_fields(t):
             finally:
                 os.environ["PATH"] = path
 
-        every, short_of = b"x" * 5000, {"form": 4, "codec": "h264", "complete": False, "captions": False}
-        of_original = dict(of_original, sha256="sha256:" + digest(original))
+        every, short_of = b"x" * 5000, {"form": 5, "codec": "h264", "complete": False, "captions": False}
+        of_original = dict(of_original, sha256="sha256:" + digest(original), starts=[{"index": 2, "at": 0.5}, {"index": 1, "at": 0.5}])
         for case in ((every, listed()), (every, listed(), "[h264 @ 0x0] error while decoding"), (every, listed(), "", 1),
                      (b"", ""), (found, "", "[h264 @ 0x0] error while decoding", 1), (every[:-1], listed()),
                      (every, listed() + "garbage\n"), (every, "")):
@@ -1956,7 +1970,8 @@ def test_captions_and_fields(t):
         finally:
             os.environ["PATH"] = path
         t.eq("the second reader says too where the packet lies that is the furthest in the file, and how many bytes the packets have from it on, those without a place and those listed late too",
-             places, [((4, 19, True), (188, 14), []), ((2, 12, True), (188, 7), []), ((2, 9, True), (None, 9), []), ((0, 0, True), (None, 0), [])])
+             places, [((many, total, True), end, [], [{"index": 2, "at": at}]) for many, total, end, at in (
+                 (4, 19, (188, 14), 0.5), (2, 12, (188, 7), 0.5), (2, 9, (None, 9), 0.5), (0, 0, (None, 0), None))])
         plus = b"\xb5\x00\x3c\x00\x01\x04"
         t.eq("a complete scan says whether a packet carries the signature of HDR10+, which is no caption",
              [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[0].get("hdr10plus") for x in (plus, plus[:-1], b"")],
@@ -2047,7 +2062,7 @@ def test_captions_and_fields(t):
              "told", hung, [True] * 4)
         t.ok("an ffprobe that answers nothing in time is killed, and the read fails saying which stream of which "
              "file: what it carries can't be told", stalled == "ffprobe gave nothing of the keyframes "
-             f"of stream 2 of {film_file} within 1 s" and time.monotonic() - started < 30, stalled)
+             f"of stream 2 of {film_file} within 1 s" and took < 30, stalled)
         # read whole by a stand-in that writes down how it was run: a picture too short for six windows of their own
         # (20 s: every place is its start), and one of 200 s a window of which decodes fewer than its packets; the
         # plan's thread count and bounds, its keyframes listed, its end read, its packets counted and every frame read
@@ -2382,7 +2397,7 @@ else:
              "of half the picture": clean_scan(500.0), "not from its start": clean_scan(1000.0, start=400.0),
              "of no packets given": {k: v for k, v in clean.items() if k != "packets"},
              "of no span given": {k: v for k, v in clean.items() if k != "span"},
-             "of another form": dict(clean, form=5), "read as another codec": clean_scan(1000.0, "hevc"),
+             "of another form": dict(clean, form=6), "read as another codec": clean_scan(1000.0, "hevc"),
              "complete as a word": dict(clean, complete="true"), "captions null": dict(clean, captions=None),
              "no object": [clean]}
     t.eq("a scan that was cut short, or whose own counts don't cover the picture, of another form or codec, or that "
@@ -2691,7 +2706,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "8175aa336d93aab831e4f4e2fc798710d5d702a3f14cea0a05f6137ed739537b"
+PLAN_SHA256 = "6369b28ebf32e44f64e87a31946ca945d2b675de456f0a7f3e99dc40565159cd"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -2728,7 +2743,7 @@ def test_plan_and_gate(t):
           sorted(rec.CAPTION_SCAN["codecs"]) == sorted(rec.VIDEO_CODECS),
           {c: rec.CAPTION_SCAN["signatures"][k] for c, k in rec.CAPTION_SCAN["codecs"].items()},
           rec.CAPTION_SCAN["bounds"]),
-         (True, 4, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
+         (True, 5, ["av1", "h264", "hevc", "mpeg1video", "mpeg2video"], True,
           {"av1": ["b500314741393403", "b500314741393404", "b500314741393405"],
            **dict.fromkeys(("h264", "hevc"), ["b500314741393403", "b500314741393404", "b500314741393405", "04..b5002f03"]),
            **dict.fromkeys(("mpeg1video", "mpeg2video"), ["000001b24741393403", "000001b2434301f8", "000001b20301",
@@ -2908,7 +2923,7 @@ def test_plan_and_gate(t):
          "found -, and of one whose streams are no list; never of one whose six windows and whose packets, read "
          "whole, bear it out, H.264 or HEVC; the same in all three copies",
          held, [[None, bare, carries, carries, None, "its record's streams can't be read", bare, bare, bare]] * len(readers))
-    ended = {"form": 4, "codec": "h264", "complete": False, "captions": True}
+    ended = {"form": 5, "codec": "h264", "complete": False, "captions": True}
     weaker = [("windows alone, a record of logic before 12", picture(), probe, bare),
               ("a whole read alone", picture(captionWindows=[{"at": 0, "start": 0.0, "end": 1000.0, "frames": 25000,
                                                               "captions": False, "whole": True, "packets": 25000,
@@ -2920,7 +2935,7 @@ def test_plan_and_gate(t):
               ("a scan of too few packets", scanned(captionScan=dict(clean, packets=24986)), probe, bare),
               ("a scan that ends before the picture", scanned(captionScan=clean_scan(999.4, packets=25000)), probe, bare),
               ("a scan that starts after it", scanned(captionScan=clean_scan(1000.0, start=0.6, packets=25000)), probe, bare),
-              ("a scan of another form", scanned(captionScan=dict(clean, form=5)), probe, bare),
+              ("a scan of another form", scanned(captionScan=dict(clean, form=6)), probe, bare),
               ("a scan of another codec", scanned(captionScan=clean_scan(1000.0, "hevc")), probe, bare),
               ("a codec the plan knows no signature of", scanned(codec="vp9", captionScan=clean_scan(1000.0, "vp9")),
                of_codec("vp9"), bare),
@@ -3002,9 +3017,9 @@ def test_unclear_read(t):
         "essence": {"closedCaptions": False, "interlaced": False, **({"closedCaptionsKnown": True} if known else {})}}
     knows, unasked = record(True, captionScan=clean, captionSignature=False), record(False)
     of = lambda **more: dict({"windows": six, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}, **more)
-    ended = {"form": 4, "codec": "h264", "complete": False, "captions": False}
+    ended = {"form": 5, "codec": "h264", "complete": False, "captions": False}
     unclear = {"cut short": ended, "of 100 s": clean_scan(100.0), "of too few packets": dict(clean, packets=24000),
-               "as another codec": clean_scan(1000.0, "hevc"), "of another form": dict(clean, form=5),
+               "as another codec": clean_scan(1000.0, "hevc"), "of another form": dict(clean, form=6),
                "without the file's sha256": {k: v for k, v in clean.items() if k != "sha256"},
                "that never looked for HDR10+": {k: v for k, v in clean.items() if k != "hdr10plus"},
                "of another file": dict(clean, qh1="sha256:" + "5b" * 32), "that can't be read": {"complete": True},
@@ -3049,17 +3064,25 @@ def test_unclear_read(t):
          ({"none": (None, None), "cut short": (None, None), "cut short, with its counts": (None, None),
            "found": (dict(ended, captions=True), True), "clean": (clean, False)}, True,
           [False] * len(readers), [True] * len(readers)))
-    # the plan's form is 3: scans of form 1, as those before it, without HDR10+ and the file's sha256, of form 2, which looked into
-    # no attachments, and of form 5
+    # the plan's form is 5: scans of form 1, as those before it, without HDR10+ and the file's sha256, of form 2, which looked into
+    # no attachments, of form 4, which said nothing of the starts, and of form 6
     first = {k: v for k, v in dict(clean, form=1).items() if k not in ("hdr10plus", "sha256")}
     older = record(True, captionScan=first, captionSignature=False)
     second = [[keeps(m, record(True, captionScan=dict(clean, form=2)), of(scan=clean)), keeps(m, record(True, captionScan=dict(clean, form=2))),
                keeps(m, unasked, of(scan=dict(clean, form=2)))] for m in readers]
     t.eq("so does one of form 2, though it can say where what it read ends", second, [[False, True, True]] * len(readers))
+    fourth = {k: v for k, v in dict(clean, form=4).items() if k not in ("starts", "subtitles")}
+    t.eq("and one of form 4, with the lines it counted or without: it says nothing of the starts, so a new scan is made",
+         [[(m.scan_outdated(x), keeps(m, record(True, captionScan=x), of(scan=clean)), keeps(m, record(True, captionScan=x)), keeps(m, unasked, of(scan=x)))
+           for x in (fourth, dict(fourth, subtitles=[]))] for m in readers], [[(True, False, True, True)] * 2] * len(readers))
+    part = {"starts": {k: v for k, v in clean.items() if k != "starts"}, "subtitles": {k: v for k, v in clean.items() if k != "subtitles"}}
+    t.eq("a complete scan of form 5 says both, of a file without a subtitle too; one that leaves one out can't be read, and holds the original. One that ended early needs neither",
+         [([(m.scan_of(x), keeps(m, unasked, of(scan=x)), keeps(m, record(False, captionScan=x), of(scan=clean))) for x in part.values()], m.scan_of(ended)) for m in readers],
+         [([(None, True, True)] * 2, ended)] * len(readers))
     got = [[keeps(m, older, of(scan=clean)), keeps(m, record(False, captionScan=dict(ended, form=1)), of(scan=clean)),
             keeps(m, unasked, of(scan=clean), of(scan=first)),
             keeps(m, older), keeps(m, unasked, of(scan=first)),
-            keeps(m, record(False, captionScan=dict(clean, form=5)), of(scan=clean)),
+            keeps(m, record(False, captionScan=dict(clean, form=6)), of(scan=clean)),
             keeps(m, record(False, captionScan=dict(ended, form=1, captions=True)), of(scan=clean)),
             keeps(m, record(False, captionScan=dict(clean, packets=None)), of(scan=clean))] for m in readers]
     t.eq("a scan of an older form that found none counts as no scan: in a record it does not hold the original against a "
@@ -4096,16 +4119,16 @@ def test_variable_rate_and_colour(t):
     t.eq("a person may accept it, and frameRate, by every copy of the gate",
          [[x for x in ("chroma", "frameRate") if x in m.NEVER_ACCEPTED] for m in readers], [[]] * len(readers))
 
-    # a scan of form 4 as record logic 17 and 18 wrote one, in a source record: the plan and its form are the same
+    # a scan of form 4 as record logic 17 to 19 wrote one, in a source record: it counted no line, and says no start
     stored = {"form": 4, "codec": "h264", "complete": True, "packets": 25000, "span": {"start": 0.0, "end": 1000.0},
               "captions": False, "hdr10plus": False, "sizeBytes": ORIGINAL["sizeBytes"], "qh1": ORIGINAL["fixity"]["qh1"],
               "sha256": WHOLE, "endsAt": ORIGINAL["sizeBytes"], "chapters": 0,
               "firstFrame": {"primaries": None, "transfer": "bt709", "matrix": None, "sideData": []}}
     kept = lambda s: next(x for x in s["streams"] if x["type"] == "video").update(captionScan=copy.deepcopy(stored))  # noqa: E731
-    t.eq("a scan stored before record logic 19 still tells what it told: its title is held by the lines of its subtitle alone, which it "
-         "didn't count, and by the names of a variable rate or of 4:4:4",
+    t.eq("a scan stored before record logic 20 counts as no scan: its title is held by its captions, until one of the plan's form is made, and by the names of "
+         "a variable rate or of 4:4:4",
          [lost(of_source=kept), lost(film(r_frame_rate="50/1"), of_source=kept), lost(film(pix_fmt="yuv444p"), of_source=kept)],
-         [["subtitleCues:2"], ["frameRate", "subtitleCues:2"], ["chroma", "subtitleCues:2"]])
+         [["closedCaptions"], ["closedCaptions", "frameRate"], ["chroma", "closedCaptions"]])
 
 
 def test_starts_pictures_and_lines(t):
@@ -4137,7 +4160,7 @@ def test_starts_pictures_and_lines(t):
             "no word of the sound": (None, without("audio", "startMs")), "no word of the picture": (None, without("video", "startMs")), "null": (None, ren("audio", startMs=None)),
             "true": (None, ren("audio", startMs=False)), "a text": (None, ren("audio", startMs="0")), "a broken number": (None, ren("audio", startMs=0.0)),
             "more than a count holds": (None, both(ren("audio", startMs=1 << 63), ren("video", startMs=1 << 63))),
-            "a probe that doesn't say it": (late(None), None), "nor of its picture, though the file's is there": (lambda p: p["streams"][0].pop("start_time"), None), "one that is no number": (late("soon"), None)}
+            "a scan that doesn't say it": (late(None), None), "nor of its picture, though the file's is there": (lambda p: p["streams"][0].pop("start_time"), None)}
     t.eq("a sound that starts earlier or later against the picture than in the original, by more than 50 ms, keeps it, and so does one of which either side doesn't say it: soundStart",
          {n: lost(p, of_record=k) for n, (p, k) in held.items()}, dict.fromkeys(held, ["soundStart"]))
     goes = {"where it was": (None, None), "half a second late in both": (late("0.500000"), None), "50 ms late": (None, ren("audio", startMs=50)), "50 ms early": (None, ren("audio", startMs=-50)),
@@ -4146,10 +4169,31 @@ def test_starts_pictures_and_lines(t):
             "a lower rung that says nothing": (None, lambda k: k["renditions"]["video"].append({x: v for x, v in k["renditions"]["video"][0].items() if x not in ("startMs", "pictures")}))}
     t.eq("a whole one goes: where the sound starts against the picture is asked, not what either clock says, and 50 ms are what a codec and a rounding leave",
          {n: lost(p, of_record=k) for n, (p, k) in goes.items()}, dict.fromkeys(goes, []))
-    # a clock of 1.4 s moves the plan's span, which the made-up reads are not of: soundStart alone is looked at
+    # a clock of 1.4 s moves the plan's span, which the made-up windows are not of: soundStart alone is looked at
     t.eq("so does one of a transport stream, whose clock starts at 1.4 s", [
-        "soundStart" in lost(late("1.394667", "1.400000"), of_record=ren("audio", startMs=x)) for x in (-5, 1395)], [False, True])
+        "soundStart" in lost(late("1.394667", "1.400000"), of_record=ren("audio", startMs=x), scanned={"span": {"start": 1.4, "end": 1001.4}}) for x in (-5, 1395)], [False, True])
     t.eq("the companion of more channels is held to it as well", [lost(of_manifest=six(startMs=x)) for x in (0, 500)], [[], ["soundStart"]])
+    # what a probe may have filled in: of a file of a high rate it reads no packet of the sound, and gives it the file's start
+    begun = lambda *at: {"starts": [{"index": i, "at": x} for i, x in at]}  # noqa: E731
+    half = begun((0, 0.0), (1, 0.5))
+    t.eq("the scan of its packets says where a sound starts, and never the probe, which gives one that starts behind what it read the start of the file: a package of that start keeps the original, "
+         "and the right one lets it go", [lost(late("0.000000"), of_record=ren("audio", startMs=x), scanned=half) for x in (0, 500)], [["soundStart"], []])
+    untold = {"the sound left out": begun((0, 0.0)), "the picture left out": begun((1, 0.0)), "both": begun(), "null": begun((0, 0.0), (1, None)), "the picture null": begun((0, None), (1, 0.0))}
+    t.eq("a start the scan leaves out, or can't tell, is not known, whatever the probe says", {n: lost(scanned=x) for n, x in untold.items()}, dict.fromkeys(untold, ["soundStart"]))
+    film = lambda s: next(x for x in s["streams"] if x["type"] == "video")  # noqa: E731
+    source, probe, package = whole_title(rec)
+    again = lambda **kw: [{"windows": film(source)["captionWindows"], "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF, "scan": dict(film(source)["captionScan"], **kw)}]  # noqa: E731
+    t.eq("two scans of the file that say otherwise don't tell it, two that say the same do", [lost(reads=again(**x)) for x in (half, begun((0, 0), (1, 0)))], [["soundStart"], []])
+    broken = {"no list": {}, "null": None, "a stream twice": begun((0, 0.0), (0, 0.0))["starts"], "an entry more": [{"index": 0, "at": 0.0, "codec": "aac"}], "one less": [{"index": 0}],
+              "a time as a text": begun((0, "0.0"))["starts"], "one that is no number": begun((0, float("nan")))["starts"], "true": begun((0, True))["starts"], "an index below 0": begun((-1, 0.0))["starts"], "no entry": [None]}
+    t.eq("a scan whose starts can't be read is none at all: the original's captions are not known", {n: "closedCaptions" in lost(of_source=lambda s, x=x: film(s)["captionScan"].update(starts=x)) for n, x in broken.items()},
+         dict.fromkeys(broken, True))
+    bare = lambda s: (film(s).pop("captionScan"), film(s).pop("captionSignature"))  # noqa: E731
+    t.eq("where no scan of its packets is known the original is kept by its captions, and of the starts only one the package doesn't give is named",
+         [[k for k in lost(of_record=c, of_source=bare) if k != "records"] for c in (ren("audio", startMs=500), ren("audio", startMs=None))], [["closedCaptions"], ["closedCaptions", "soundStart"]])
+    t.eq("the reason says which side doesn't tell it", [rec.version_gate(version_of((source, probe)), [changed(source, lambda s, x=x: film(s)["captionScan"].update(x))], k, None, [package], [probe], [[]]).get("soundStart")
+                                                       for k, x in ((package, begun((0, 0.0))), (changed(package, ren("audio", startMs=None)), {}))],
+         ["where sound 1 starts in the original, or its picture, is not told by the scan of its packets", "its package does not say where its picture and its sound 1 start (startMs 0 and None)"])
     mute = lambda p: p["streams"].pop(1)  # noqa: E731
     t.eq("an original without a sound asks nothing of the start", lost(mute, lambda m: (m["renditions"].update(audio=[]), m["renditions"]["video"][0].update(startMs=None))), [])
 
@@ -4181,7 +4225,7 @@ def test_starts_pictures_and_lines(t):
             "true": line(cues=True), "every line without its text": line(emptyCues=900), "19 of 900 without": line(emptyCues=19)}
     t.eq("a subtitle with fewer lines than its stream, with too many that have no text, or that doesn't say it is named by its stream: subtitleCues",
          {n: lost(of_record=c) for n, c in text.items()}, dict.fromkeys(text, ["subtitleCues:2"]))
-    whole = {"split lines": (line(cues=1000), ()), "18 of 900 without a text": (line(emptyCues=18), ()), "a forced one of three lines, two without": (line(cues=3, emptyCues=2), counted((2, 3))),
+    whole = {"split lines": (line(cues=1000), {}), "18 of 900 without a text": (line(emptyCues=18), ()), "a forced one of three lines, two without": (line(cues=3, emptyCues=2), counted((2, 3))),
              "a stream without a line, which asks for no number": (line(cues=None, emptyCues=None), counted((2, 0)))}
     t.eq("a whole one goes: a line split in two, a few without text, a forced track of a few lines, a stream that has none", {n: lost(of_record=c, scanned=s) for n, (c, s) in whole.items()}, dict.fromkeys(whole, []))
     short = {"a forced one of one line, without its text": (line(cues=1, emptyCues=1), counted((2, 1))), "of three lines, all three": (line(cues=3, emptyCues=3), counted((2, 3))),
@@ -4203,8 +4247,8 @@ def test_starts_pictures_and_lines(t):
          [[k for k in lost(of_record=c, of_source=unscanned) if k != "records"] for c in (line(cues=0), line(cues=None))], [["closedCaptions"], ["closedCaptions", "subtitleCues:2"]])
     read = lambda n: [{"windows": picture(source)["captionWindows"], "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF,  # noqa: E731
                        "scan": dict(picture(source)["captionScan"], **counted((2, n)))}]
-    uncounted = lambda s: picture(s)["captionScan"].pop("subtitles")  # noqa: E731
-    t.eq("a deletion's own scan counts them where the record's doesn't, and the larger of two counts holds", [lost(of_source=uncounted, reads=read(900)), lost(reads=read(901)), lost(reads=read(899))],
+    uncounted = lambda s: picture(s)["captionScan"].update(subtitles=[])  # noqa: E731
+    t.eq("a deletion's own scan counts them where the record's left the stream out, and the larger of two counts holds", [lost(of_source=uncounted, reads=read(900)), lost(reads=read(901)), lost(reads=read(899))],
          [[], ["subtitleCues:2"], []])
     t.eq("a person may accept a line that is lost, and neither of the other two", [[k in m.NEVER_ACCEPTED for k in ("subtitleCues", "subtitleCues:2", "soundStart", "pictures")] for m in readers],
          [[False, False, True, True]] * len(readers))
@@ -4247,28 +4291,58 @@ def test_starts_pictures_and_lines(t):
         path = os.environ["PATH"]
         streams = [{"index": 1, "codec_name": "subrip"}, {"index": 12, "codec_name": "mov_text"}, {"index": 5, "codec_name": "dvb_teletext"}]
 
-        def listed(text_, container="matroska,webm", of=streams):
-            """What the second reader of a scan says where ffprobe lists the packets of text_, and what it was asked."""
+        def listed(text_, container="matroska,webm", of=streams, sounds=(), shown=None, code=0):
+            """What the second reader of a scan says where ffprobe lists the packets of text_, and those shown (by the stream and how many are asked for: their
+            packets, by JSON) to who asks for the first few; whether it was asked for the picture's alone, and how often it was started."""
+            for n, x in (("asked", ""), ("shown", json.dumps(shown or {}))):
+                with open(at(n), "w") as f:
+                    f.write(x)
             with open(at("bin/ffprobe"), "w") as f:
-                f.write(f"#!{sys.executable}\nimport sys\nopen({at('asked')!r}, 'w').write(' '.join(sys.argv[1:-1]))\nprint({text_!r}, end='')\n")
+                f.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv[1:-1]\nopen({at('asked')!r}, 'a').write(' '.join(a) + '\\n')\n"
+                        "if '-read_intervals' in a:\n"
+                        f"    print(json.dumps({{'packets': json.load(open({at('shown')!r}))[a[a.index('-select_streams') + 1] + a[a.index('-read_intervals') + 1]]}}))\n    sys.exit({code})\n"
+                        f"print({text_!r}, end='')\n")
             os.chmod(at("bin/ffprobe"), 0o755)
             with open(at("o"), "wb") as f:
                 f.write(b"x")
             os.environ["PATH"] = at("bin") + os.pathsep + path
             try:
                 with open(at("o"), "rb", buffering=0) as f:
-                    told = rec.packets_again(rec.Opened(at("o"), f, container), {"index": 2}, [], time.monotonic() + 60, of)
+                    told = rec.packets_again(rec.Opened(at("o"), f, container), {"index": 2}, [], time.monotonic() + 60, of, sounds)
             finally:
                 os.environ["PATH"] = path
-            return told, open(at("asked")).read().split(" -show_entries ")[0].endswith("-select_streams 2")
+            asked = open(at("asked")).read().splitlines()
+            return told, asked[-1].split(" -show_entries ")[0].endswith("-select_streams 2"), len(asked)
+        timed = lambda text_, pts="0.080", dts="0.000": "".join(re.sub(r"^([0-9]+),(.*)$", rf"\1,{pts},{dts},\2,K__\n", x) for x in text_.splitlines())  # noqa: E731
         packets = "2,5,0\n1,3,5\n0,400,8\n1,0,9\n2,7,408\n12,2,415\n12,3,417\n1,1,N/A\n5,40,420\n2,3,N/A\n"
         t.eq("the second reader counts the packets of the subtitle streams that hold something, in the one read that lists the picture's, whose own count and place are what they are without them; "
              "a text sample of two bytes in an MP4 is none, and teletext doesn't tell",
-             listed(packets), (((3, 15, True), (408, 10), [{"index": 1, "events": 2}, {"index": 12, "events": 1}, {"index": 5, "events": None}]), False))
-        t.eq("one of a transport stream tells of none of them, and a file without a subtitle has none: the picture's packets alone are listed",
-             [listed("5,0\n7,188\n", c, of) for c, of in (("mpegts", streams), ("matroska,webm", []))],
-             [(((2, 12, True), (188, 7), [{"index": i, "events": None} for i in (1, 12, 5)]), True), (((2, 12, True), (188, 7), []), True)])
-        t.eq("a line that is no packet, of whichever stream, is an error of that reader", [listed("2,5,0\n" + x)[0] for x in ("1,x,0\n", "x\n", "y,5,0\n", "2,y,0\n")], [None] * 4)
+             listed(timed(packets)), (((3, 15, True), (408, 10), [{"index": 1, "events": 2}, {"index": 12, "events": 1}, {"index": 5, "events": None}], [{"index": 2, "at": 0.08}]), False, 1))
+        t.eq("one of a transport stream tells of none of them, and a file without a subtitle or a sound has none: the picture's packets alone are listed",
+             [listed("0.08,0.0,5,0,K__,\n0.12,0.04,7,188,___\n", c, of) for c, of in (("mpegts", streams), ("matroska,webm", []))],
+             [(((2, 12, True), (188, 7), [{"index": i, "events": None} for i in of], [{"index": 2, "at": 0.08}]), True, 1) for of in ((1, 12, 5), ())])
+        t.eq("a line that is no packet, of whichever stream, is an error of that reader", [listed(timed("2,5,0") + x)[0] for x in (
+            timed("1,x,0"), "x\n", "y,0.0,0.0,5,0,K__\n", timed("2,y,0"), "2,5,0\n", "1,soon,0.0,5,0,K__\n", "2,0.0,0.0,5,0\n")], [None] * 7)
+
+        # when the picture and the sounds start
+        aac, ac3, dts = {"index": 1, "sample_rate": "48000"}, {"index": 3, "sample_rate": "48000"}, {"index": 4, "sample_rate": "44100"}
+        t.eq("in that read too it keeps when the picture and each sound start: the picture at its first keyframe, a sound at its first packet, in the order of the file, not of time, and behind "
+             "it the samples its codec put in front; the decoding time where the container keeps no other",
+             listed("2,-0.040,-0.120,5,0,___\n1,-0.021000,-0.021000,9,5,K__,1024\n2,0.040,-0.080,5,14,K__,\n2,0.000,-0.040,5,19,K__\n1,0.500,0.500,9,24,K__,1024\n3,0.495000,0.495000,9,33,K__,256\n4,N/A,0.250,9,42,K__\n4,0.1,0.1,9,51,K__\n",
+                    of=[], sounds=[aac, ac3, dts])[0][3], [{"index": 2, "at": 0.04}, {"index": 1, "at": 0.0}, {"index": 3, "at": 0.5}, {"index": 4, "at": 0.25}])
+        t.eq("null where none tells it: a stream without a packet, a packet without a time, a picture without a keyframe, samples of no known rate",
+             listed("2,0.0,0.0,5,0,___\n1,N/A,N/A,9,5,K__\n4,0.0,0.0,9,14,K__,256\n", of=[], sounds=[aac, ac3, {"index": 4}])[0][3], [{"index": i, "at": None} for i in (2, 1, 3, 4)])
+        mp4 = "mov,mp4,m4a,3gp,3g2,mj2"
+        sample = lambda pts, flags="K__", skip=None: dict({"pts_time": pts, "dts_time": "-1.0", "flags": flags}, **({"side_data_list": [{"side_data_type": "Skip Samples", "skip_samples": skip}]} if skip else {}))  # noqa: E731
+        gone = [sample(f"{(n - 60) / 25:.3f}", "KD_" if not n % 50 else "_D_") for n in range(60)]  # 60 pictures the edit list hides
+        t.eq("of an MP4, the packets of which are listed without its edit lists, they are read apart, the first packets of each as those lists have them: the first picture they show, by time, and a sound's first packet",
+             listed("5,0\n7,188\n", mp4, [], [aac], {"1%+#1": [sample("-1.017333", skip=48832)], "2%+#48": gone[:48], "2%+#480": [*gone, sample("0.080", "___"), sample("0.000", "___"), sample("0.040", "___"), *[sample("0.2", "___")] * 40]}),
+             (((2, 12, True), (188, 7), [], [{"index": 2, "at": 0.0}, {"index": 1, "at": 0.0}]), True, 4))
+        t.eq("one whose first keyframe is shown starts with it, and one read of 48 is enough", [listed("5,0\n", mp4, [], [aac], {"1%+#1": [sample("0.500")], "2%+#48": x})[0][3] for x in (
+            [sample("0.080"), sample("0.000", "___")], [sample("-0.040", "___"), sample("0.080")])], [[{"index": 2, "at": 0.08}, {"index": 1, "at": 0.5}]] * 2)
+        t.eq("null where no packet is there, or none is shown or has a time", [listed("5,0\n", mp4, [], [aac], {"1%+#1": s, "2%+#48": x, "2%+#480": x})[0][3] for s, x in (([], []), ([sample(None) | {"dts_time": None}], gone))],
+             [[{"index": 2, "at": None}, {"index": 1, "at": None}]] * 2)
+        t.eq("a read of them that fails is an error of the reader, and the scan is not complete", listed("5,0\n", mp4, [], [aac], {"1%+#1": [], "2%+#48": []}, 1)[0], None)
 
         def ff(*args):
             return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
@@ -4291,6 +4365,22 @@ def test_starts_pictures_and_lines(t):
              "nothing but a tag, which it keeps as such a sample",
              {n: (x["complete"], x["packets"], x.get("subtitles")) for n, x in scans.items()},
              {n: (True, 100, [{"index": 2, "events": lines}, {"index": 3, "events": 3}]) for n, lines in (("lines.mkv", 5), ("lines.mp4", 4))})
+        # a second of noise kept bit for bit, 12 MB: the sound's first packet, 0.9 s behind the picture's, lies past what a probe reads
+        noise = lambda name: ("-f", "lavfi", "-i", "nullsrc=s=640x480:r=25:d=1,geq=lum='random(1)*255':cb=128:cr=128", "-itsoffset", "0.9", "-f", "lavfi", "-i", "sine=r=48000:d=1",  # noqa: E731
+                              "-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-qp", "0", "-g", "12", "-c:a", "ac3", at(name))
+        clips = {"late.mkv": noise("late.mkv"), "late.ts": noise("late.ts"), "late.mp4": noise("late.mp4"),
+                 "cut.mp4": ("-ss", "1", "-i", at("lines.mp4"), "-map", "0:0", "-map", "0:1", "-c", "copy", at("cut.mp4")),  # an edit list that hides 25 pictures and a second of sound
+                 "b.mkv": ("-i", at("lines.mkv"), "-map", "0:0", "-map", "0:1", "-c:v", "libx264", "-bf", "2", "-c:a", "copy", at("b.mkv")),
+                 "an.avi": ("-i", at("lines.mkv"), "-map", "0:0", "-map", "0:1", "-c:v", "libx264", "-bf", "0", "-c:a", "ac3", at("an.avi"))}
+        t.ok("the clips of the starts are made", all([ff(*args) for args in clips.values()]))
+        apart = {}
+        for name in clips:
+            scan = rec.caption_scan(at(name), rec.ffprobe(at(name)))[0]
+            told = {x["index"]: x["at"] for x in scan["starts"]} if scan["complete"] else {}
+            apart[name] = round(told[1] - told[0], 2) if None not in (told.get(0), told.get(1)) else None
+        t.eq("a scan of a real file says when its picture and its sound start, wherever their first packets lie: of a sound 0.9 s behind the picture that, though a probe may give both one start; an MP4 "
+             "as its edit list has it, with what that hides or without; a picture whose first shown is not its first decoded; an AVI, which keeps the picture's decoding times alone",
+             apart, {n: 0.9 if n.startswith("late") else 0.0 for n in clips})
 
 
 def test_record_logic_number(t):
@@ -4705,7 +4795,7 @@ def test_whole_and_parts(t):
         {"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]), lambda k: k["renditions"]["video"][0].update(videoRange="PQ", hdr10Metadata=True))
     told = changed(pq[0], lambda s: rec.picture_of(s["streams"])["hdr"].update(format="hdr10plus"))
     ended = lambda src: changed(src, lambda s: rec.picture_of(s["streams"]).update(captionScan={
-        "form": 4, "codec": "h264", "complete": False, "captions": False}))
+        "form": 5, "codec": "h264", "complete": False, "captions": False}))
     light = {"in PQ, its scan found none": (pq, []), "in PQ, its scan found it": ((scanned(pq[0], hdr10plus=True), *pq[1:]), ["hdr10Plus"]),
              "its probe lists it": (listed, ["hdr10Plus"]), "its record says it": ((told, *pq[1:]), ["hdr10Plus"]),
              "in PQ, a scan of form 1": ((changed(pq[0], lambda s: (scan_in(s).update(form=1), scan_in(s).pop("hdr10plus"))), *pq[1:]),
@@ -5308,7 +5398,7 @@ def test_ordinary_files(t):
             "a scan that ends at 60 %": (scanned(packets=15000, span={"start": 0.0, "end": 600.0}), package, ["closedCaptions"]),
             "a scan to the end that counts too few": (scanned(packets=24900), package, ["closedCaptions"]),
             "a scan cut short": (changed(source, lambda s: rec.picture_of(s["streams"]).update(captionScan={
-                "form": 4, "codec": "h264", "complete": False, "captions": False})), package, ["closedCaptions"]),
+                "form": 5, "codec": "h264", "complete": False, "captions": False})), package, ["closedCaptions"]),
             "a read-through that ends at 60 %": (source, through(frames=15000, packets=15000, determined=14000, offCadence=3000), ["interlaced"]),
             "one that saw fields": (source, through(chunksInFields=1), ["interlaced"]),
             "a sound that ends with the picture in the package": (source, changed(package, lambda k: k["renditions"]["audio"][0].update(

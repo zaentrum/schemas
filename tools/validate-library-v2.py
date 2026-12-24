@@ -241,15 +241,15 @@ CAPTION_PLAN_JSON = r'''{
   "soundTail": {"maxS": 10, "frameSteps": 1, "words": "where the stored probe is Matroska and gives the picture no duration, its picture may end up to maxS before the file: where every tag of the picture that starts DURATION is a time h:mm:ss.f, the longest of them is where it ends, that is more than endTolerance and at most maxS before the file's end, and a sound's own such tag ends within endTolerance of the file's end. The scan of its packets then ends within frameSteps of that tag, to a millisecond, not within endTolerance: a tag that is short would else let a package be short by as much again. Any other picture ends where the file does, and is held where it doesn't; so is one that runs on past such a tag, or starts late in a file whose tags count from its own start"},
   "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 600, "timeoutS": 180},
   "scan": {
-    "form": 4,
+    "form": 5,
     "codecs": {"h264": "sei", "hevc": "sei", "av1": "t35", "mpeg1video": "userData", "mpeg2video": "userData"},
     "signatures": {"t35": ["b500314741393403", "b500314741393404", "b500314741393405"], "sei": ["b500314741393403", "b500314741393404", "b500314741393405", "04..b5002f03"], "userData": ["000001b24741393403", "000001b2434301f8", "000001b20301", "000001b20381", "000001b20502", "000001b2bb02", "000001b29902", "000001b24741393404", "000001b24741393405", "000001b20209", "000001b20602", "000001b273522106"]},
     "hdr10plus": ["b5003c000104"],
     "firstFrame": [48, 480],
     "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
     "words": {
-      "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures of its codec's kind (codecs), across the packets' borders too. A signature is bytes in hex, two digits a byte, and .. is one byte of any value. t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as AV1 carries it, and beside it the two other kinds of line 21 data GA94 carries, additional EIA-608 data (type 4) and luma PAM data (type 5); sei, the same as H.264 and HEVC carry it, prefix or suffix, and DirecTV's message (country b5, provider 002f, type 3) behind its SEI payload type 04 and its size of one byte: the message's four bytes alone would be met by chance in every few GB, the five fixed ones in about one file in eleven of 100 GB, which is kept then without need; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it -, and the forms it does not: the two ReplayTV recorders write (bb 02, 99 02), GA94 of types 4 and 5, and what other readers of captions know, Divicom's (02 09), DirecTV's (06 02) and a GXF file's line 21 packets (73 52 21 06). A picture of a codec that is not in codecs is not scanned, and is not known. The same packets, of every codec, are searched for HDR10+ (hdr10plus): SMPTE ST 2094-40 in an ITU-T T.35 message, country b5, provider 003c, code 0001, application 04. A scan of form 1 did not look for it, nor hash the file; one of form 2 said where what it read ends (endsAt) without a look at what lies among a Matroska file's attachments and cues, and one of form 3 without one at its tracks, its chapters and its tags' binaries, at what lies among an MP4's tables and at where they say its samples are, and at an AVI's index",
-      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt, chapters, firstFrame, subtitles}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, each byte of whose data its tracks' tables name, counted once, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names, what stands among an MP4's tables or behind their entries, a Matroska tag's binary, what is no entry of an AVI's index) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files and tracks as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds and nothing in it says that a part of it lies there; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told; chapters, of a Matroska file, how many it holds, those of every edition, those in a chapter and those behind its clusters counted: a probe lists fewer of them, and the version's record keeps those the probe lists, so another number is a loss of its own (chapters), and so is none given; firstFrame, {primaries, transfer, matrix, sideData}, what the first decoded frame of the picture says of its light, its colours by ffprobe's names, null each where it says none, and the types of its side data: the frame of the first of as many packets as firstFrame's first number, or as its second where those give none, read from the same open file; and subtitles, where the file has subtitle streams, [{index, events}], one for each: events, how many of its packets hold a line or a picture, counted in the second reader's read of the packets, null where they don't tell it (a transport stream's, one for a part of a picture; teletext, its pages over and over). A scan without it tells none as well, and leaves the lines of the subtitles not known (subtitleCues). A probe may give the colours a container writes, and a stream may say others, or have HDR10 metadata no container lists: the wider range of the two counts; what one of them leaves open, naming no transfer but a sign of another range than SDR, is not known, unless the other names PQ or HLG; a transfer on no list in either, or PQ in one and HLG in the other, is not known whatever else is said; and a scan that doesn't say it leaves the range unknown (videoRange). The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
+      "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures of its codec's kind (codecs), across the packets' borders too. A signature is bytes in hex, two digits a byte, and .. is one byte of any value. t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as AV1 carries it, and beside it the two other kinds of line 21 data GA94 carries, additional EIA-608 data (type 4) and luma PAM data (type 5); sei, the same as H.264 and HEVC carry it, prefix or suffix, and DirecTV's message (country b5, provider 002f, type 3) behind its SEI payload type 04 and its size of one byte: the message's four bytes alone would be met by chance in every few GB, the five fixed ones in about one file in eleven of 100 GB, which is kept then without need; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it -, and the forms it does not: the two ReplayTV recorders write (bb 02, 99 02), GA94 of types 4 and 5, and what other readers of captions know, Divicom's (02 09), DirecTV's (06 02) and a GXF file's line 21 packets (73 52 21 06). A picture of a codec that is not in codecs is not scanned, and is not known. The same packets, of every codec, are searched for HDR10+ (hdr10plus): SMPTE ST 2094-40 in an ITU-T T.35 message, country b5, provider 003c, code 0001, application 04. A scan of form 1 did not look for it, nor hash the file; one of form 2 said where what it read ends (endsAt) without a look at what lies among a Matroska file's attachments and cues, and one of form 3 without one at its tracks, its chapters and its tags' binaries, at what lies among an MP4's tables and at where they say its samples are, and at an AVI's index; one of form 4 did not say when its picture and its sounds start",
+      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt, chapters, firstFrame, subtitles, starts}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, each byte of whose data its tracks' tables name, counted once, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names, what stands among an MP4's tables or behind their entries, a Matroska tag's binary, what is no entry of an AVI's index) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files and tracks as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds and nothing in it says that a part of it lies there; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told; chapters, of a Matroska file, how many it holds, those of every edition, those in a chapter and those behind its clusters counted: a probe lists fewer of them, and the version's record keeps those the probe lists, so another number is a loss of its own (chapters), and so is none given; firstFrame, {primaries, transfer, matrix, sideData}, what the first decoded frame of the picture says of its light, its colours by ffprobe's names, null each where it says none, and the types of its side data: the frame of the first of as many packets as firstFrame's first number, or as its second where those give none, read from the same open file; subtitles, required of a complete scan from form 5 on, [{index, events}], one for each subtitle stream of the file, none where it has none: events, how many of its packets hold a line or a picture, counted in the second reader's read of the packets, null where they don't tell it (a transport stream's, one for a part of a picture; teletext, its pages over and over); and starts, required of one from form 5 on too, [{index, at}], one for the picture and one for each sound of the file: at, when it starts, in seconds on the file's own timeline, to a thousandth: the picture at the presentation time of its first keyframe, a sound at that of its first packet and behind it the samples its codec put in front of it, which no player gives; its decoding time where the container keeps no other (an AVI); null where no packet tells it. It is taken from that same read of the packets, which passes over an MP4's edit lists, so of an MP4 from one more read of the first packets of each, as a player shows them that keeps to those lists: of pictures they hide, the first one behind them. A probe reads the first few MB of a file alone, and may give a stream whose first packet lies behind them the start of another: no start_time of it says where a sound starts (soundStart). A probe may give the colours a container writes, and a stream may say others, or have HDR10 metadata no container lists: the wider range of the two counts; what one of them leaves open, naming no transfer but a sign of another range than SDR, is not known, unless the other names PQ or HLG; a transfer on no list in either, or PQ in one and HLG in the other, is not known whatever else is said; and a scan that doesn't say it leaves the range unknown (videoRange). The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
       "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its sha256 is the record's where that gives one (file.fixity.sha256), its endsAt is its sizeBytes, its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets is at least the number of pictures the container says it holds (the most any count of the stored probe's picture says, nb_frames or a tag that starts NUMBER_OF_FRAMES, each in digits alone; none given holds nothing, one that can't be read tells no none), packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's, the end within a frame step where the picture's own tag gave the plan's (soundTail)",
       "notSeen": "a scan that tells none tells it of these signatures and of nothing else. Closed captions it does not see, and no decoded window does either unless its decoder exports them: a T.35 message of another country, provider or identifier than those above, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type (a user data unregistered one, type 5, among them); user data of an MPEG-1 or MPEG-2 picture that begins otherwise; captions in the picture itself, line 21 in its first lines or text burnt in; data a container keeps beside a packet and not in it (a Matroska block's additions); a part of the file its demuxer does not hand on (samples of a second description), but for what endsAt says; and anything in a stream that is encrypted. Streams of captions of their own, and heights that keep line 21, are the closed lists' to say. Nor does hdr10plus see what a container keeps beside a packet, or another maker's metadata of a scene's light, but what the first frame has of it. firstFrame is that one frame alone: a picture whose range or metadata change behind it says no more than its beginning",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"
@@ -663,7 +663,7 @@ def windows_tell(read, plan):
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
-SCAN_KEYS = ("form", "codec", "complete", "packets", "span", "captions", "hdr10plus", "sizeBytes", "qh1", "sha256", "endsAt", "chapters", "firstFrame", "subtitles")
+SCAN_KEYS = ("form", "codec", "complete", "packets", "span", "captions", "hdr10plus", "sizeBytes", "qh1", "sha256", "endsAt", "chapters", "firstFrame", "subtitles", "starts")
 FRAME_WORDS = ("primaries", "transfer", "matrix")  # beside sideData: what a scan's firstFrame says, and nothing else
 
 
@@ -681,24 +681,33 @@ def events_told(subtitles):
         x["events"] is None or gate_count(x["events"]) is not None) for x in subtitles) and len({x["index"] for x in subtitles}) == len(subtitles)
 
 
+def times_told(starts):
+    """Whether what a scan says of when the picture and the sounds of its file start (starts) can be read: a list of {index, at}, each stream
+    once, at a number of seconds, null where no packet tells it."""
+    return isinstance(starts, list) and all(isinstance(x, dict) and set(x) == {"index", "at"} and gate_count(x["index"]) is not None and (
+        x["at"] is None or gate_number(x["at"]) is not None) for x in starts) and len({x["index"] for x in starts}) == len(starts)
+
+
 def scan_of(scan):
     """A scan of every packet of a picture (the plan's scan: a record's captionScan, or scan of a deletion's
     captionsRead) where it can be read as one, else None: an object of SCAN_KEYS alone whose form is a whole number
     from 1, codec a text, complete and captions booleans and, where it is complete, packets a whole number from 0,
     span {start, end}, numbers, end not before start, sizeBytes and qh1 those of the file it read (file_told), and from
-    form 2 on hdr10plus a boolean and sha256 that of the whole file (sha256_told); endsAt and chapters, where they
-    are given, each a whole number from 0, and firstFrame and subtitles, too, ones that can be read (frame_told, events_told)."""
+    form 2 on hdr10plus a boolean and sha256 that of the whole file (sha256_told), and from form 5 on subtitles and
+    starts; endsAt and chapters, where they are given, each a whole number from 0, and firstFrame, subtitles and starts,
+    too, ones that can be read (frame_told, events_told, times_told)."""
     if not isinstance(scan, dict) or not gate_count(scan.get("form")) or not isinstance(scan.get("codec"), str) \
             or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool) \
             or any(k not in SCAN_KEYS for k in scan) or any(k in scan and gate_count(scan[k]) is None for k in ("endsAt", "chapters")) \
-            or "firstFrame" in scan and not frame_told(scan["firstFrame"]) or "subtitles" in scan and not events_told(scan["subtitles"]):
+            or "firstFrame" in scan and not frame_told(scan["firstFrame"]) or "subtitles" in scan and not events_told(scan["subtitles"]) \
+            or "starts" in scan and not times_told(scan["starts"]):
         return None
     if scan["complete"]:
         span = gate_dict(scan.get("span"))
         start, end = gate_number(span.get("start")), gate_number(span.get("end"))
         if gate_count(scan.get("packets")) is None or start is None or end is None or end < start \
                 or None in file_told(scan) or scan["form"] >= 2 and not (
-                    isinstance(scan.get("hdr10plus"), bool) and sha256_told(scan)):
+                    isinstance(scan.get("hdr10plus"), bool) and sha256_told(scan)) or scan["form"] >= 5 and not ("subtitles" in scan and "starts" in scan):
             return None
     return scan
 
@@ -2264,8 +2273,9 @@ def file_unseen(probe):
 
 # How many milliseconds a sound may start earlier or later in a package than in its original, against the picture. An ordinary package leaves
 # some: what a codec puts before its first sample, of which a release of ffprobe counts none, a part or all (AAC 21 ms at 48 kHz, 43 ms at
-# 24 kHz; E-AC-3 and AC-3 at most 6), and a millisecond of rounding on either side. The defects known are 80 ms and more, the delay of
-# reordered pictures counted on one side alone. 50 lies between them, and is hardly more than one picture of a film (42 ms).
+# 24 kHz; E-AC-3 and AC-3 at most 6), and a millisecond of rounding on either side. 50 lies just above that, and is hardly more than one
+# picture of a film (42 ms). The defect known counts the delay of reordered pictures on one side alone, two pictures as a rule: 83 ms at 24
+# pictures a second, 80 at 25, 67 at 29.97, all seen. Above 40 pictures a second two are less, 40 ms at 50 and 33 at 60, and aren't.
 SOUND_APART_MS = 50
 # How many pictures the top rendition of a package may have fewer, or more, than each original: one at either end, which one decoder hands on
 # and another doesn't, as the last of a file cut off. One that is lost elsewhere counts for one of them.
@@ -2280,10 +2290,12 @@ def gate_whole(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and abs(v) <= GATE_COUNT_MAX else None
 
 
-def sound_shifted(probes, package):
+def sound_shifted(probes, package, starts):
     """Why a sound of a package is not known to start where it does in its original, or None: of every rendition of it, where it starts after
-    the top video rendition (startMs of both) is where the sound starts after the picture in the original's probe (start_time of both), within
-    SOUND_APART_MS. A start neither says is not known. Of several originals the first alone has a start in the package; where a
+    the top video rendition (startMs of both) is where the sound starts after the picture in the original by the scan of its packets (starts:
+    starts_told of the first original), within SOUND_APART_MS. A start neither says is not known; a probe's start_time says none, as it may be
+    filled in with another stream's. Where no scan of the original tells none, closedCaptions keeps it, and only a number the package doesn't
+    give is named. Of several originals the first alone has a start in the package; where a
     later one has a sound, nothing says where that one starts, and it is not known. A sound without a rendition is audioTrack's."""
     streams = [[st for st in map(gate_dict, gate_list(gate_dict(p).get("streams"))) if st.get("codec_type") == "audio"] for p in probes]
     if any(streams[1:]):
@@ -2291,16 +2303,19 @@ def sound_shifted(probes, package):
     film, ren = film_of(probes[0]) if streams else None, gate_dict(package.get("renditions"))
     if film is None:
         return None
-    picture, shown = gate_seconds(film.get("start_time")), gate_dict(next(iter(gate_list(ren.get("video"))), None)).get("startMs")
+    shown = gate_dict(next(iter(gate_list(ren.get("video"))), None)).get("startMs")
     for st in streams[0]:
-        i, sound = gate_count(st.get("index")), gate_seconds(st.get("start_time"))
+        i = gate_count(st.get("index"))
         for a in map(gate_dict, gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))):
             if i is None or gate_count(a.get("sourceStreamIndex")) != i:
                 continue
-            if None in (picture, sound):
-                return f"where sound {i} starts in the original, or its picture, is not told by its probe"
             if None in (gate_whole(shown), gate_whole(a.get("startMs"))):
                 return f"its package does not say where its picture and its sound {i} start (startMs {shown!r} and {a.get('startMs')!r})"
+            if starts is None:
+                continue
+            picture, sound = starts.get(gate_count(film.get("index"))), starts.get(i)
+            if None in (picture, sound):
+                return f"where sound {i} starts in the original, or its picture, is not told by the scan of its packets"
             apart = a["startMs"] - shown - round((sound - picture) * 1000, 3)
             if abs(apart) > SOUND_APART_MS:
                 return f"sound {i} starts {abs(apart):.0f} ms {'later' if apart > 0 else 'earlier'} against the picture than in the original"
@@ -2340,6 +2355,15 @@ def lines_told(scans):
     for x in (x for scan in scans for x in scan.get("subtitles", ())):
         told.setdefault(x["index"], []).append(x["events"])
     return {i: None if None in n else max(n) for i, n in told.items()} if scans else None
+
+
+def starts_told(scans):
+    """{index of the picture or a sound of an original: when it starts, in seconds} as the scans of its packets that tell none
+    (scan_tells_none) say it (starts), None where one can't tell it or two say otherwise. None where there is no such scan."""
+    told = {}
+    for x in (x for scan in scans for x in scan["starts"]):
+        told.setdefault(x["index"], set()).add(gate_number(x["at"]))
+    return {i: next(iter(at)) if len(at) == 1 else None for i, at in told.items()} if scans else None
 
 
 def cues_short(x, text, read, had):
@@ -2388,13 +2412,14 @@ def cues_lost(ids, probes, package, lines):
     return out
 
 
-def compared(records, probes, package, frames=(), packages=(), lines=()):
+def compared(records, probes, package, frames=(), packages=(), lines=(), starts=()):
     """What a version's package has less of than its originals beyond what the essences say, {key: why}: the length
     (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture, or of another stream, sources), where its sounds start
     (soundStart: sound_shifted) and how many pictures it has (pictures: pictures_lost), neither accepted either, the
     picture (picture_lost), each stream by itself (tracks_lost), the lines of its subtitles (cues_lost) and what the probe says of the file (file_unseen). records
     are the source records, probes the kept probe of each and frames what its first frame says (frames_told), a list for each, packages the
-    package records of every version of the title and lines what the scans counted of each original's subtitles (lines_told). What is not compared, on purpose, and so not named, is the
+    package records of every version of the title, lines what the scans counted of each original's subtitles (lines_told) and starts when they
+    say its picture and its sounds start (starts_told). What is not compared, on purpose, and so not named, is the
     README's list ("What the gate does not compare"). Nothing without a package: package holds then."""
     if not isinstance(package, dict):
         return {}
@@ -2404,7 +2429,7 @@ def compared(records, probes, package, frames=(), packages=(), lines=()):
     why = copied_picture(package)
     if why:
         out["copiedPicture"] = why
-    for key, why in (("sources", picture_of_another(probes, package)), ("soundStart", sound_shifted(probes[:len(records)], package)),
+    for key, why in (("sources", picture_of_another(probes, package)), ("soundStart", sound_shifted(probes[:len(records)], package, starts[0] if starts else None)),
                      ("pictures", pictures_lost(records, probes, package, packages))):
         if why:
             out[key] = why
@@ -2445,7 +2470,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
     probes += [None] * (len(sources) - len(probes))
     # reads that are no list are one that can't be read, and keep the original
     reads = [of if isinstance(of, list) else [of] for of in given] or [[] for _ in sources]
-    held, essences, chapters, frames, lines = gate_holds(sources, packages, probes, [r for of in reads for r in of]), [], [], [], []
+    held, essences, chapters, frames, lines, starts = gate_holds(sources, packages, probes, [r for of in reads for r in of]), [], [], [], [], []
     if len(probes) != len(sources) or len(reads) != len(sources):
         held["records"] = "its probes, or the reads of its deletions, are not one for each of its originals"
     for s, probe, of in zip(sources, probes, reads):
@@ -2463,6 +2488,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
         chapters.append(chapters_hidden(probe, told))
         frames.append(frames_told(told))
         lines.append(lines_told(told))
+        starts.append(starts_told(told))
         why = bytes_differ(plan, scans, packages)
         if why:
             for key in CARRIED_KEYS:
@@ -2481,7 +2507,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
         why = package_against(package, alone, streams)
         if why:
             held.setdefault("records", why)
-    for k, why in compared(sources, probes, package, frames, packages, lines).items():
+    for k, why in compared(sources, probes, package, frames, packages, lines, starts).items():
         held.setdefault(k, why)
     said = {"closedCaptions": "its closed captions are carried" if any(e.get("closedCaptions") is True for e in essences)
             else "its closed captions are not known", "interlaced": "it is marked as fields"}
