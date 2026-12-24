@@ -499,7 +499,17 @@ metadata of a picture in PQ (`hdr10Metadata`), which may lie in the stream alone
 it; whether a sound is lossless, of a codec on neither list (`losslessAudio`); the range of a picture that names no
 transfer, and primaries or a matrix of another range than SDR (`videoRange`). And what it tells and no package keeps has a
 name too: `pictureMetadata`, side data of the picture that is on no list (`PICTURE_SIDE_DATA`), as a crop, a sphere or another
-maker's metadata of its light; `alpha`, a transparent picture; `programs`, a file of more than one programme.
+maker's metadata of its light; `alpha`, a transparent picture; `programs`, a file of more than one programme; and `chroma`,
+more colour detail than 4:2:0 holds (4:2:2, 4:4:4, 4:1:1, 4:4:0, RGB), by the original's `pix_fmt`, or a `pix_fmt` that
+doesn't say (`CHROMA_HELD`). No record of a package states the sampling of its rendition, and every encode is 4:2:0, so such
+an original is named whatever its package says. Grey has no colour to lose.
+
+The picture's rate is held to the original's (`frameRate`, `top_step_of`). The top rendition has the probe's `avg_frame_rate`,
+within one part in 10,000. Where `r_frame_rate` is above that average by more, the original's rate varies, and a package at
+the average may have fewer pictures than its fastest part: the top rendition has `r_frame_rate` then. A rendition faster than
+the rate it is held to is named too. A probe that says no `r_frame_rate` doesn't tell that the rate is one, and `frameRate`
+is named. MPEG-1 alone has an `r_frame_rate` of twice its rate in a transport and a program stream, the rate of its fields:
+exactly twice the average is one rate there, and for no other codec.
 
 Two things a scan of the packets tells beside the probe. A probe may give the colours a container writes, and the stream may say
 others, so the scan keeps what the first decoded frame says of its colours and its side data (`firstFrame`): the wider range of
@@ -558,7 +568,9 @@ its own, or keeps the original:
 | Left out | Why |
 |---|---|
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
-| colours, but for range and depth | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
+| colours, but for range, depth and sampling | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
+| the colour sampling of a rendition | No record states it. An original of more than 4:2:0 is named whatever the package holds (`chroma`) |
+| a variable rate that the probe doesn't show | A Matroska file's header gives one rate as `r_frame_rate` and `avg_frame_rate` alike, and a transport stream's average is taken from its start. What holds such a file is the count of its pictures against its length, within a frame and 0.5 s (`interlaced`: no read-through proves it). A faster stretch of fewer pictures than that is not seen |
 | metadata of a scene's light behind the first frame, but for HDR10+ | No probe lists it, and one frame is decoded. What the probe or that frame has is asked (`pictureMetadata`) |
 | what a picture's HDR10 metadata says | Only that the package has it is asked (`hdr10Metadata`). No record of a rendition states its values, so other ones than the original's are not seen |
 | a range that changes behind the first frame | One frame is decoded, and it stands for the picture |
@@ -1020,6 +1032,21 @@ package that never finished, a version's or an extra's, and an extra its writer 
 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
+
+- **2026-12-24** — the deletion gate names a lost frame rate of an original whose rate varies, and lost colour detail (record
+  logic 19). In each an original went with nothing named. Both are told in "The deletion gate" above, and both are read from
+  the probe that is kept, so no original is read again.
+  - *A variable rate*: the package was held to the average, so an original with 50 pictures a second in one half and 25 in the
+    other went with a package at 37.6, or at 25. Where `r_frame_rate` is above the average, the top rendition has
+    `r_frame_rate`, or `frameRate` is named; a package at that rate is no longer named as faster than the original. A probe
+    that says no `r_frame_rate` is named too.
+  - *Colour detail*: an original in 4:4:4 or 4:2:2 went with a package in 4:2:0. It is a loss by a name of its own, `chroma`,
+    which a person may accept; so is a `pix_fmt` that is unknown or missing.
+
+  An original of one rate in 4:2:0 or grey goes as it did. An MP4 whose pictures are not evenly spaced, by more than one part
+  in 10,000 of its average, is held now: a dropped picture in a short film does it. **Nothing else changes**: not what the
+  module writes, not the plan, not the shape of a scan. A record written before stays valid, and a scan made before counts as
+  it did.
 
 - **2026-12-24** — right before a deletion, each playlist is held to the length its record says (`playlist_short`). A package of
   half a film whose record gave the full length let its original go: the check of the records took the length as stated, and
