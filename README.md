@@ -570,7 +570,7 @@ its own, or keeps the original:
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
 | colours, but for range, depth and sampling | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
 | the colour sampling of a rendition | No record states it. An original of more than 4:2:0 is named whatever the package holds (`chroma`) |
-| a variable rate that the probe doesn't show | A Matroska file's header gives one rate as `r_frame_rate` and `avg_frame_rate` alike, and a transport stream's average is taken from its start. What holds such a file is the count of its pictures against its length, within a frame and 0.5 s (`interlaced`: no read-through proves it). A faster stretch of fewer pictures than that is not seen |
+| a variable rate that the probe doesn't show | A Matroska file's header gives one rate as `r_frame_rate` and `avg_frame_rate` alike, and a transport stream's average is taken from its start. What holds such a file is the count of its pictures against its length, within a frame and 0.5 s (`interlaced`: no read-through proves it). A faster stretch that adds no more pictures than a frame and 0.5 s hold at that rate is not seen |
 | metadata of a scene's light behind the first frame, but for HDR10+ | No probe lists it, and one frame is decoded. What the probe or that frame has is asked (`pictureMetadata`) |
 | what a picture's HDR10 metadata says | Only that the package has it is asked (`hdr10Metadata`). No record of a rendition states its values, so other ones than the original's are not seen |
 | a range that changes behind the first frame | One frame is decoded, and it stands for the picture |
@@ -1043,8 +1043,8 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *Colour detail*: an original in 4:4:4 or 4:2:2 went with a package in 4:2:0. It is a loss by a name of its own, `chroma`,
     which a person may accept; so is a `pix_fmt` that is unknown or missing.
 
-  An original of one rate in 4:2:0 or grey goes as it did. An MP4 whose pictures are not evenly spaced, by more than one part
-  in 10,000 of its average, is held now: a dropped picture in a short film does it. **Nothing else changes**: not what the
+  An original of one rate in 4:2:0 or grey goes as it did. One whose average lies under its `r_frame_rate` by more than one part
+  in 10,000 is held now: an MP4 of a short film with one picture dropped is one. **Nothing else changes**: not what the
   module writes, not the plan, not the shape of a scan. A record written before stays valid, and a scan made before counts as
   it did.
 
