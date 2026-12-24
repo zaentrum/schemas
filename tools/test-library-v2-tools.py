@@ -1298,7 +1298,8 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     numbered(probe, manifest)
     lines = [{"index": st["index"], "events": LINES} for st in probe["streams"] if st.get("codec_type") == "subtitle"]
     film = rec.film_of(probe) or probe["streams"][0]
-    starts = [{"index": st["index"], "at": rec.seconds(st.get("start_time"))} for st in probe["streams"] if st is film or st.get("codec_type") == "audio"]
+    starts = [{"index": st["index"], "at": rec.seconds(st.get("start_time"))} for st in probe["streams"]
+              if (st is film or st.get("codec_type") == "audio") and st.get("index") is not None]
     plan = rec.plan_of(probe, 1000000, ORIGINAL)
     windows = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
                for a, p in zip(rec.CAPTION_WINDOWS, rec.plan_places(plan))]
@@ -4384,6 +4385,21 @@ def test_starts_pictures_and_lines(t):
         t.eq("a scan of a real file says when its picture and its sound start, wherever their first packets lie: of a sound 0.9 s behind the picture that, though a probe may give both one start; an MP4 "
              "as its edit list has it, with what that hides or without; a picture whose first shown is not its first decoded; an AVI, which keeps the picture's decoding times alone",
              apart, {n: 0.9 if n.startswith("late") else 0.0 for n in clips})
+        # the README's example of a sample the edit begins inside, held to such files: the edit and the frame are theirs, and each start is reckoned from them
+        with open(os.path.join(TOOLS, "..", "README.md"), encoding="utf-8") as f:
+            example = re.search(r"an edit of (\d+) samples and frames of (\d+) samples give a `startMs` of (-?\d+), not (-?\d+) \(the next frame, (\d+) samples on\) and not (-?\d+) ", " ".join(f.read().split()))
+
+        def clipped(codec):
+            made = ff("-f", "lavfi", "-i", "sine=r=48000:d=2", "-c:a", codec, "-movflags", "+dash+delay_moov+frag_keyframe", at(f"{codec}.mp4"))
+            first = [json.loads(subprocess.run(["ffprobe", "-v", "error", *more, "-read_intervals", "%+#1", "-show_entries", "packet=pts,duration", "-of", "json", at(f"{codec}.mp4")],
+                                               capture_output=True).stdout)["packets"][0] for more in (["-ignore_editlist", "1"], [])] if made else None
+            if first is None:
+                return None
+            edit, frame = first[0]["pts"] - first[1]["pts"], first[0]["duration"]
+            ends = next(n for n in range(frame, 10 * frame, frame) if n > edit)  # the end of the first frame that isn't hidden whole
+            return [edit, frame, *(round(x / 48) for x in (max(ends - frame - edit, 0), ends - edit)), ends - edit, round((ends - frame - edit) / 48)]
+        t.eq("a sound whose edit begins inside a frame starts with the edit, neither with the next frame nor at the frame's own time: the README's example is that of a real file",
+             [clipped(x) for x in ("ac3", "eac3")], [[int(x) for x in example.groups()] if example else "no example in the README"] * 2)
 
 
 def test_record_logic_number(t):
@@ -5501,10 +5517,10 @@ def test_a_disk_that_fails(t):
             last -= 188
         t.eq("a transport stream whose last five pictures carry captions: a scan finds them; where the disk tells one of its two readers that the file ends before them, it is not complete, whichever it is; "
              "the same file without them tells none, and is not complete either where a reader misses its end",
-             [asked("carries.ts"), asked("carries.ts", last), asked("other.ts"), asked("other.ts", last), asked("other.ts", last, "ffprobe", "size,pos -of csv")],
+             [asked("carries.ts"), asked("carries.ts", last), asked("other.ts"), asked("other.ts", last), asked("other.ts", last, "ffprobe", "-of csv")],
              [(True, False, False, False), (False, False, False, False), (False, True, True, True), (False, False, False, False), (False, False, False, False)])
         # the same byte ends both readers, or every reader but the hash: their counts agree
-        both, two = ("-copyts", "size,pos -of csv"), {}
+        both, two = ("-copyts", "-of csv"), {}
         for ext, step in (("ts", 188), ("m2ts", 192)):
             data = open(at(f"carries.{ext}"), "rb").read()
             begins = data.index(b"\xb5\0\x31GA94") // step * step
@@ -5574,7 +5590,7 @@ def test_a_disk_that_fails(t):
         fresh()
         untouched = asked("work.mkv")
         over = []
-        for tool, only in (("ffmpeg", ""), ("ffprobe", "-show_frames"), ("ffprobe", "size,pos -of csv")):
+        for tool, only in (("ffmpeg", ""), ("ffprobe", "-show_frames"), ("ffprobe", "-of csv")):
             fresh()
             over.append((*asked("work.mkv", None, tool, only, writes)[:3], os.stat(work).st_mtime_ns == stamp, rec.sha_file(work) == rec.sha_file(at("carries-before.mkv"))))
         t.eq("a file without captions, written over in its place by one with them after any of the scan's reads, of the same size and qh1, its time set back, is not complete: its record would say none, and name the file that has them",

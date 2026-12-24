@@ -686,13 +686,18 @@ original, from its probe or from what the encoder was asked to do, as the gate w
 
 | Field, in `package.json` | What it is | Measured |
 |---|---|---|
-| `renditions.video[].startMs` | When the first shown picture is presented | The lowest presentation time of a sample of the first segment that the edit list doesn't hide: the `tfdt` base time and the sample's composition offset, less the edit's `media_time`, over the track's timescale, plus the length of an empty edit before it |
+| `renditions.video[].startMs` | When the first shown picture is presented | The lowest presentation time of a sample of the first segment that the edit list doesn't hide: the `tfdt` base time and the sample's composition offset, less the edit's `media_time`, over the track's timescale, plus the length of an empty edit before it. A sample the edit begins inside starts with the edit: below |
 | `renditions.audio[].startMs`, `renditions.audioSurround[].startMs` | When the first sample of the original's sound is heard | The same, and behind it the samples the encoder put in front of the sound, where no edit list hides them: 1024 of ffmpeg's AAC-LC, 256 of its AC-3 and E-AC-3, 0 of a sound that was copied. Another encoder's own number, or none and the field left out |
-| `renditions.video[].pictures` | How many pictures it shows | The samples of every segment its playlist lists (the `trun` counts of the video track), less those the edit list hides |
+| `renditions.video[].pictures` | How many pictures it shows | The samples of every segment its playlist lists (the `trun` counts of the video track), less those the edit list hides whole |
 | `subtitles[].cues` | How many lines or pictures its file has | WebVTT: its timing lines. PGS: its display sets, the ones that clear the screen too. VobSub: the entries of its `.idx` |
 | `subtitles[].emptyCues` | How many of a text's cues show nothing | Those with nothing left once the tags and all white space, a no-break space (`&nbsp;`) too, are taken away. Left out of pictures |
 | `subtitles[].styled.cues` | How many events the script has | Its `Dialogue:` lines. `Comment:` lines don't count |
 
+- **A sample the edit begins inside** is shown from there on, so it **starts with the edit**, not at its own time and not where the
+  next whole one does. The edit list hides a sample only where the sample ends at the edit's `media_time` or before it. Example, a
+  sound of AC-3 or E-AC-3 at 48 kHz whose `tfdt` is 0: an edit of 256 samples and frames of 1536 samples give a `startMs` of 0, not
+  27 (the next frame, 1280 samples on) and not -5 (the frame's own time, 256 samples before). Behind an empty edit of 500 ms it is 500. The 256 samples are
+  the encoder's own, and the edit hides them, so nothing is added for them. A picture the edit begins inside is one of `pictures`.
 - **Rounding**: times to the nearest whole millisecond, once, at the end; reckoned in the timescale until then. A time before
   the clock's 0 is written as it is, below 0, and never set to 0.
 - **One clock**: a picture and its sounds are measured the same way. A packager that moves all of them by one offset moves both
