@@ -560,10 +560,15 @@ readings are held to 50 ms, so what they are apart is taken from what is left, o
 | HE-AAC 48 kHz | 44 ms | -50 to 6 ms |
 | HE-AAC 24 kHz | 88 ms | -50 to -38 ms |
 
-A right package starts the sound at 0 of that column, or as many ms before it as the samples last. HE-AAC at 24 kHz has more of them than
-the 50 ms, so **a right package of it always keeps its original**. So does one of an MP4 that was cut without an encode, whose edit list
-hides more than 50 ms of the sound: what it hides counts as such samples. A transport stream, an AVI and an MP4 without an edit list have no
-word for them, and every release of ffprobe reads those alike, so they count as none.
+A right package starts the sound at 0 of that column, or as many ms before it as the samples last. Where more than 50 ms of them lie in
+front of a sound, **a right package always keeps its original**. Those are
+
+- HE-AAC at 24 kHz (88 ms), 32 kHz (66 ms) and 22.05 kHz (96 ms), and HE-AAC at 48 kHz in an MP4 whose writer put 88 ms there, as macOS's own does;
+- AAC-LC at 16 kHz (64 ms) and MP3 at 16 kHz (69 ms);
+- the sound of an MP4 that was cut without an encode, where the edit list hides more than 50 ms of it: what it hides counts as such samples.
+
+A transport stream, an AVI and an MP4 without an edit list have no word for them, so they count as none, and what goes there is 50 ms either way of
+the first packet: of AAC at 48 kHz, 21 ms of which are no sound yet, -71 to 29 ms against the sound's place behind them.
 
 A probe's `start_time` says nothing of where a sound starts. One release of `ffprobe` takes the samples in front of a Matroska file's
 sound off it and another doesn't (9.0 does, 7.1 and 8.0 don't), and it reads the first few MB of a file (or its first seconds), and
@@ -635,7 +640,7 @@ its own, or keeps the original:
 | the times and titles of the chapters | They are in the version's record; that it has as many as the originals is asked (`chapters`) |
 | whether the numbers a package says of itself are right | `startMs`, `pictures`, `cues` and `emptyCues` are its writer's word, as `durationMs` is; no segment is counted again before a deletion |
 | a sound behind its start | One that drifts out of step later, and one that has a hole which its segments' durations cover, start and end where they should. No scan counts the sound's packets |
-| a sound that is out of step by 50 ms or less | It can't be told from the samples a codec puts in front of it. Never more than 50 ms against the sound's place behind those samples, and late by less where the original has some ("The deletion gate"). At 50 pictures a second and more, that is a sound off by the delay of two B pictures too |
+| a sound that is out of step by 50 ms or less | It can't be told from the samples a codec puts in front of it. The 50 ms count from the sound's place behind those samples, and late by less, where the original's container states them; where it has no word for them (a transport stream, an AVI, an MP4 without an edit list) they count from its first packet, so a sound may be early by as much more as they last ("The deletion gate"). At 50 pictures a second and more, that is a sound off by the delay of two B pictures too |
 | which pictures are there | Their number is asked. A picture held in place of one that is lost, up to 2 lost ones, and the leading ones (16 at most) are not seen |
 | where a rung below the top one starts, and how many pictures it has | The top one stands for the picture. Each rung has its length held to the playlist |
 | what a subtitle's lines say, and when | Their number is asked, and that they aren't empty. A text cut short, in a wrong alphabet or at a wrong time is not seen |
@@ -762,11 +767,16 @@ A complete scan of form 5 has two lists beside what it said before, **always bot
 - **The picture** starts at the presentation time of its first keyframe, as no decoder gives what lies before it. **A sound** starts at the
   presentation time of its first packet, which every release of ffprobe says alike. First is first in the file, not the lowest time. Where the
   container keeps no presentation time (an AVI's picture) the decoding time counts; neither, or no packet at all, is `null`.
-- **The samples in front of a sound** are read where every release says the same, one place for each container, over the `sample_rate` of the probe:
-  a Matroska file's from the stream's `initial_padding` in the probe (its packet's `skip_samples` are there in 9.0 and not in 7.1 and 8.0), an MP4's
-  from the `skip_samples` of its first packet, none being 0 (its `initial_padding` is 0 in 7.1 and 8.0 and not in 9.0). Any other container has no word
-  for them: 0. Measured on files of AAC, HE-AAC, AC-3, E-AC-3, Opus, MP3 and FLAC, made by 8.0.1 and 9.0.2 and read by 7.1.5, 8.0.1 and 9.0.2. A
-  Matroska sound whose probe has no `initial_padding`, or samples without a rate, is `null`. So two scans of one file by two releases say the same.
+- **The samples in front of a sound** are read in one place for each container, the one where the releases 7.1.5, 8.0.1 and 9.0.2 give the same
+  number, and each place counts in a unit of its own:
+  - a Matroska file's: the stream's `initial_padding` in the probe, over its `sample_rate` (its packet's `skip_samples` are there in 9.0 and not in 7.1 and 8.0);
+  - an MP4's: the `skip_samples` of its first packet, none being 0, times the stream's `time_base`, the whole fraction and not only its lower
+    number (its `initial_padding` is 0 in 7.1 and 8.0 and not in 9.0). They count in **the track's timescale, not in the `sample_rate`**: an HE-AAC sound of
+    48 kHz may count in 1/24000, and 2112 of them are 88 ms then, not 44;
+  - any other container has no word for them: 0.
+
+  Compared on files of AAC, HE-AAC, AC-3, E-AC-3, Opus, MP3 and FLAC. A Matroska sound whose probe has no `initial_padding` or no `sample_rate`, and an MP4's
+  samples without a `time_base` that is a fraction above 0, are `null`.
 - **One listing gives all of it**, that of the second reader (`packets_again`): `ffprobe -show_entries
   packet=stream_index,pts_time,dts_time,size,pos,flags` over every stream, where it listed the picture alone of a file without
   a subtitle. The file isn't read once more: a Matroska file's and a transport stream's demuxer goes through every block anyway. What it costs is lines: a

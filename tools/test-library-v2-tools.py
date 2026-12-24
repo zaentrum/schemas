@@ -1299,7 +1299,7 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     numbered(probe, manifest)
     lines = [{"index": st["index"], "events": LINES} for st in probe["streams"] if st.get("codec_type") == "subtitle"]
     film = rec.film_of(probe) or probe["streams"][0]
-    starts = [{"index": st["index"], "at": rec.seconds(st.get("start_time")), "priming": rec.priming_of(st.get("initial_padding", 0), st)} for st in probe["streams"]
+    starts = [{"index": st["index"], "at": rec.seconds(st.get("start_time")), "priming": rec.priming_of(st.get("initial_padding", 0), f"1/{st.get('sample_rate')}")} for st in probe["streams"]
               if (st is film or st.get("codec_type") == "audio") and st.get("index") is not None]
     plan = rec.plan_of(probe, 1000000, ORIGINAL)
     windows = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
@@ -2709,7 +2709,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "42577b69dacf046af39292a0f7289fed0b570248eed85d806cefdc672c58e132"
+PLAN_SHA256 = "8da5cf063abf1de5d00f9da924a3c0cf48931726d64ff3df9ea6cf42aa996590"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -4365,7 +4365,7 @@ def test_starts_pictures_and_lines(t):
             timed("1,x,0"), "x\n", "y,0.0,0.0,5,0,K__\n", timed("2,y,0"), "2,5,0\n", "1,soon,0.0,5,0,K__\n", "2,0.0,0.0,5,0\n")], [None] * 7)
 
         # when the picture and the sounds start
-        aac, ac3, dts = ({"index": i, "sample_rate": rate, "initial_padding": n} for i, rate, n in ((1, "48000", 1024), (3, "48000", 256), (4, "44100", 0)))
+        aac, ac3, dts = ({"index": i, "sample_rate": rate, "time_base": "1/1000", "initial_padding": n} for i, rate, n in ((1, "48000", 1024), (3, "48000", 256), (4, "44100", 0)))
         begins = lambda *of: [{"index": i, "at": x, "priming": p} for i, x, p in of]  # noqa: E731
         packets = "2,-0.040,-0.120,5,0,___\n1,-0.021000,-0.021000,9,5,K__\n2,0.040,-0.080,5,14,K__,\n2,0.000,-0.040,5,19,K__\n1,0.500,0.500,9,24,K__\n3,0.495000,0.495000,9,33,K__\n4,N/A,0.250,9,42,K__\n4,0.1,0.1,9,51,K__\n"
         t.eq("in that read too it keeps when the picture and each sound start: the picture at its first keyframe, a sound at its first packet, in the order of the file, not of time, and beside "
@@ -4376,7 +4376,7 @@ def test_starts_pictures_and_lines(t):
         t.eq("null where none tells it: a stream without a packet, a packet without a time, a picture without a keyframe, samples of no known rate or in no number",
              listed("2,0.0,0.0,5,0,___\n1,N/A,N/A,9,5,K__\n4,0.0,0.0,9,14,K__\n6,0.0,0.0,9,14,K__\n", of=[], sounds=[aac, ac3, {"index": 4, "initial_padding": 256}, {"index": 6, "sample_rate": "48000"}])[0][3],
              begins((2, None, 0.0), (1, None, 0.021), (3, None, 0.005), (4, 0.0, None), (6, 0.0, None)))
-        mp4 = "mov,mp4,m4a,3gp,3g2,mj2"
+        mp4, aac = "mov,mp4,m4a,3gp,3g2,mj2", dict(aac, time_base="1/48000")
         sample = lambda pts, flags="K__", skip=None: dict({"pts_time": pts, "dts_time": "-1.0", "flags": flags}, **({"side_data_list": [{"side_data_type": "Skip Samples", "skip_samples": skip}]} if skip else {}))  # noqa: E731
         gone = [sample(f"{(n - 60) / 25:.3f}", "KD_" if not n % 50 else "_D_") for n in range(60)]  # 60 pictures the edit list hides
         t.eq("of an MP4, the packets of which are listed without its edit lists, they are read apart, the first packets of each as those lists have them: the first picture they show, by time, and a sound's first packet, "
@@ -4385,6 +4385,15 @@ def test_starts_pictures_and_lines(t):
              (((2, 12, True), (188, 7), [], begins((2, 0.0, 0.0), (1, -1.017, 1.017))), True, 4))
         t.eq("what a probe says of its samples is not asked, as one release of ffprobe has them there and another none: the packet tells them, alike in all", [
             listed("5,0\n", mp4, [], [dict(aac, initial_padding=n)], {"1%+#1": [sample("-0.021333", skip=1024)], "2%+#48": [sample("0.080")]})[0][3] for n in (0, 1024, None)], [begins((2, 0.08, 0.0), (1, -0.021, 0.021))] * 3)
+        hidden = lambda unit, pts, skip=2112: listed("5,0\n", mp4, [], [dict(aac, time_base=unit)], {"1%+#1": [sample(pts, skip=skip)], "2%+#48": [sample("0.000")]})[0][3]  # noqa: E731
+        t.eq("they count in the track's timescale, not in the sound's rate: 2112 of an HE-AAC sound of 48 kHz are 88 ms where the track counts in 24000, 22 where it counts in 96000, and of a time base the whole fraction counts",
+             [hidden(*x)[1] for x in (("1/48000", "-0.044"), ("1/24000", "-0.088"), ("2/48000", "-0.088"), ("1/96000", "-0.022"))], begins((1, -0.044, 0.044), (1, -0.088, 0.088), (1, -0.088, 0.088), (1, -0.022, 0.022)))
+        odd = (None, "", "1", "24000", "0/1", "1/0", "0/0", "-1/24000", "1/24000.5", "1/24000/1", " 1/24000", 24000, ["1/24000"])
+        t.eq("null where the time base is missing or no fraction above 0, unless there are none of them", [[hidden(x, "0.0", n)[1]["priming"] for x in odd] for n in (2112, None)], [[None] * len(odd), [0.0] * len(odd)])
+        halved = [rec.starts_told([{"starts": hidden(*x)}]) for x in (("1/24000", "-0.088"), ("1/96000", "-0.022"))]
+        t.eq("so a sound 83 ms early, two pictures at 24 a second, is named whichever the track counts in, and with 88 ms hidden a right package is kept", [
+            [alike(lambda m: m.sound_shifted([{"streams": [{"index": 2, "codec_type": "video"}, {"index": 1, "codec_type": "audio"}]}], {
+                "renditions": {"video": [{"startMs": 0}], "audio": [{"startMs": ms, "sourceStreamIndex": 1}]}}, told)) is None for ms in (0, -83)] for told in halved], [[False, False], [True, False]])
         t.eq("one whose first keyframe is shown starts with it, and one read of 48 is enough", [listed("5,0\n", mp4, [], [aac], {"1%+#1": [sample("0.500")], "2%+#48": x})[0][3] for x in (
             [sample("0.080"), sample("0.000", "___")], [sample("-0.040", "___"), sample("0.080")])], [begins((2, 0.08, 0.0), (1, 0.5, 0.0))] * 2)
         hides = lambda n, after: [*[sample("-1.0", "KD_" if not k else "_D_") for k in range(n)], *[sample(f"{x:.3f}", "___") for x in after]]  # noqa: E731
@@ -4456,6 +4465,16 @@ def test_starts_pictures_and_lines(t):
             real[name] = [told, [[alike(lambda m: m.sound_shifted([probe_], of_clip(start_ + off), [told])) is None for off in (0, 60, -60)] for start_ in (0, round(-before * 1000))]], before
         t.eq("a scan of real files says how long the samples are in front of AAC, by either container, and a right package goes with them or without, and one moved by 60 ms either way doesn't",
              {n: x for n, (x, _) in real.items()}, {n: [{0: (0.0, 0.0), 1: (round(-before, 3), round(before, 3))}, [[True, False, False]] * 2] for n, (_, before) in real.items()})
+        # the same MP4 with its sound's track counting in half the timescale, and in twice: what the edit list hides is as many samples, each twice as long, and half
+        with open(at("lc48000.mp4"), "rb") as f:
+            data = f.read()
+        place = next((m.start() + 16 for m in re.finditer(b"mdhd\0", data) if data[m.start() + 16:m.start() + 20] == (48000).to_bytes(4, "big")), None)
+        scales = {}
+        for scale in (24000, 96000) if place else ():
+            with open(at("scaled.mp4"), "wb") as f:
+                f.write(data[:place] + scale.to_bytes(4, "big") + data[place + 4:])
+            scales[scale] = told_of("scaled.mp4")[0].get(1)
+        t.eq("ffprobe counts what a real MP4 hides in its track's timescale: 1024 samples are 43 ms in one of 24000 and 11 in one of 96000, as its first packet has it", scales, {24000: (-0.043, 0.043), 96000: (-0.011, 0.011)})
         # the README's example of a sample the edit begins inside, held to such files: the edit and the frame are theirs, and each start is reckoned from them
         with open(os.path.join(TOOLS, "..", "README.md"), encoding="utf-8") as f:
             example = re.search(r"an edit of (\d+) samples and frames of (\d+) samples give a `startMs` of (-?\d+), not (-?\d+) \(the next frame, (\d+) samples on\) and not (-?\d+) ", " ".join(f.read().split()))
