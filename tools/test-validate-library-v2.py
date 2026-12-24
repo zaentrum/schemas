@@ -1273,6 +1273,19 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
      "deleted, before 2027-01-01, an original whose package doesn't show that it has its sounds in step, all its pictures "
      "and all its lines (soundStart: ", []),
+    # the very moment the rule begins
+    ("the same, made in the last second of 2026: a note", True,
+     lambda r: (after_counts_rule(r, "2026-12-31T23:59:59Z"), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
+     "deleted, before 2027-01-01, an original whose package doesn't show that it has its sounds in step", [], "deletes an original the gate keeps"),
+    ("the same, made in the first of 2027", False,
+     lambda r: (after_counts_rule(r, "2027-01-01T00:00:00Z"), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
+     "deletes an original the gate keeps (soundStart: sound 1 starts 500 ms later against the picture than in the original", [], "deleted, before 2027-01-01"),
+    ("half the lines of its subtitle, in the last second of 2026: a note", True,
+     lambda r: (after_counts_rule(r, "2026-12-31T23:59:59Z"), keeps_subtitle(r, cues=450, emptyCues=0)),
+     "deleted, before 2027-01-01, an original whose package doesn't show that it has", [], "whose loss nobody accepted"),
+    ("half the lines of its subtitle, in the first of 2027", False,
+     lambda r: (after_counts_rule(r, "2027-01-01T00:00:00Z"), keeps_subtitle(r, cues=450, emptyCues=0)),
+     "deletes an original whose loss nobody accepted (subtitleCues:2: ", [], "deleted, before 2027-01-01"),
     # what the scan of a deletion says of the starts
     ("a scan that says a start of the sound no package has", False,
      lambda r: (after_counts_rule(r), edit(deletion(r), lambda d: d["captionsRead"]["scan"].update(starts=[{"index": 0, "at": 0.0}, {"index": 1, "at": 0.5}]))),
