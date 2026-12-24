@@ -150,8 +150,12 @@ import array, collections, copy, datetime, hashlib, itertools, json, os, re, shu
 # a scan, its form and the plan are those of 17. 19: the deletion gate names two losses it did not: a lost frame rate of
 # an original whose rate varies (frameRate, held to its r_frame_rate and its average) and lost colour detail (chroma: 4:4:4
 # or 4:2:2 gone to 4:2:0, or a pix_fmt not known). A reader that keeps a verdict under this number asks it again. What
-# the module writes, the plan and the shape of a scan are those of 18.
-LIBV2_RECORDS = 19
+# the module writes, the plan and the shape of a scan are those of 18. 20: a package says where its renditions start (startMs), how many
+# pictures a video rendition has (pictures) and how many lines a subtitle and its script have, and how many of them have no text (cues, emptyCues), where its
+# manifest does; a scan counts the lines of the file's subtitle streams (subtitles; the form stays 4: a scan without them tells what it told); and the
+# deletion gate holds the ones to the others: a sound that doesn't start where it did (soundStart), pictures that are missing (pictures), which no deletion
+# accepts, and lines of a subtitle that are (subtitleCues). A manifest without them gives the record it gave, and its original stays.
+LIBV2_RECORDS = 20
 
 NS = uuid.uuid5(uuid.NAMESPACE_URL, "https://zaentrum.github.io/schemas/library")
 PACKAGE_DIRS = ("hls", "subs", "trickplay", "trailers")
@@ -1367,7 +1371,7 @@ class Opened:
     where the closed lists have it."""
 
     def __init__(self, path, file, container):
-        self.path, self.file = path, file
+        self.path, self.file, self.container = path, file, container
         self.form = ["-f", container.split(",")[0]] if container in CONTAINERS else []
 
     def __str__(self):
@@ -1418,17 +1422,33 @@ def first_frame(opened, v):
     return None, reads
 
 
-def packets_again(opened, v, reads, until):
+def lines_least(st, container):
+    """How many bytes a packet of the subtitle stream st of a probe has at least that holds a line or a picture, or None where its packets don't
+    tell how many there are. A Matroska file and an MP4 keep one of them in a packet: an ASS line, a line of SubRip, a picture of a disc and
+    what clears it, each of which a package's file has as one too. An MP4's text fills the time between two lines with samples of two bytes that
+    say that there is none. A transport stream has a packet for a part of a picture, and teletext its pages over and over."""
+    if container not in CONTAINERS[:2] or st.get("codec_name") == "dvb_teletext":
+        return None
+    return 3 if st.get("codec_name") == "mov_text" else 1
+
+
+def packets_again(opened, v, reads, until, subtitles=()):
     """Every packet of the picture v of an open file (Opened) as a second reader sees them, none decoded, in a read of the file of its
     own: (how many, their bytes, whether reads, those of the first frame (first_frame), were whole: each got as many packets as it asked
-    for, or all there are, and every one of them is one of these, of its size and at its place), and (the last place one is listed at, None
-    where none is; the bytes of the packets from that one on). None where the read failed. An MP4's edit list hides none
+    for, or all there are, and every one of them is one of these, of its size and at its place), (the last place one is listed at, None
+    where none is; the bytes of the packets from that one on), and of the subtitle streams of its probe, subtitles, in the same read,
+    [{index, events}]: how many packets of each hold a line or a picture (lines_least), None where they don't tell it. None where the read
+    failed. An MP4's edit list hides none
     of them, as in the scan. It runs under the scan's bounds, to until at most; past one it raises CaptionsTimeout."""
     fd, bounds = opened.file.fileno(), CAPTION_SCAN["bounds"]
+    least = {x["index"]: lines_least(x, opened.container) for x in subtitles}
+    events = {i: 0 for i, n in least.items() if n is not None}
+    of_all, picture = bool(events), str(v["index"]).encode()
     opened.file.seek(0)  # /dev/fd may share the place the file is read at
     try:
         p = subprocess.Popen(["ffprobe", "-v", "error", "-threads", str(bounds["threads"]), *(["-ignore_editlist", "1"] if opened.form[1:] == ["mov"] else []), *opened.form,
-                              "-select_streams", str(v["index"]), "-show_entries", "packet=size,pos", "-of", "csv=p=0", f"/dev/fd/{fd}"],
+                              *([] if of_all else ["-select_streams", str(v["index"])]), "-show_entries", f"packet={'stream_index,' if of_all else ''}size,pos",
+                              "-of", "csv=p=0", f"/dev/fd/{fd}"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=(fd,),
                              preexec_fn=lambda: read_bounds(bounds))
     except (OSError, subprocess.SubprocessError):
@@ -1439,6 +1459,14 @@ def packets_again(opened, v, reads, until):
     with p.stdout:
         for line in p.stdout:
             moved.set()
+            if of_all:
+                stream, _, line = line.partition(b",")
+                if stream != picture:
+                    m = re.match(rb"([0-9]+),([0-9]+|N/A)\b", line)
+                    sound = sound and (m is not None and stream.isdigit() or not (stream + line).strip())
+                    if m and stream.isdigit() and int(stream) in events:
+                        events[int(stream)] += int(m.group(1)) >= least[int(stream)]
+                    continue
             m = re.match(rb"([0-9]+),([0-9]+|N/A)\b", line)
             if m is None:
                 sound = sound and not line.strip()
@@ -1455,7 +1483,8 @@ def packets_again(opened, v, reads, until):
                               f"or was not done after {bounds['timeoutS']} s")
     if code != 0 or not sound:
         return None
-    return (packets, total, not missing and all(len(got) == min(asked, packets) for asked, got in reads)), (place, since)
+    return (packets, total, not missing and all(len(got) == min(asked, packets) for asked, got in reads)), (place, since), [
+        {"index": i, "events": events.get(i)} for i in least]
 
 
 def watched(p, moved, until):
@@ -2065,7 +2094,8 @@ def scan_open(original, path, probe, v, codec):
             and seen["codec"] == codec and not any(r.is_alive() for r in readers):
         opened = Opened(path, original, name)
         first = first_frame(opened, v)
-        again = packets_again(opened, v, first[1], until) if first else None
+        texts = [x for x in probe["streams"] if x.get("codec_type") == "subtitle"]
+        again = packets_again(opened, v, first[1], until, texts) if first else None
         if again is None or again[0] != (seen["packets"], total, True):
             return {v["index"]: scan}
         stream = TransportPackets(probe, v, again[1]) if name == "mpegts" else None
@@ -2078,7 +2108,7 @@ def scan_open(original, path, probe, v, codec):
             walked = WholeReads(original, before[2])
             more = {"endsAt": stream.end(before[2]) if stream else contents_end(walked, name, before[2], probe),
                     "chapters": chapters_in(walked, before[2]) if name == CONTAINERS[0] else None,
-                    "firstFrame": first[0]}
+                    "firstFrame": first[0], "subtitles": again[2] or None}
         except OSError:
             return {v["index"]: scan}
         if whole is not None and to_its_end and (stream is None or stream.to_the_last()) and file_identity(original) == before:
@@ -2378,7 +2408,7 @@ CAPTION_PLAN_JSON = r'''{
     "bounds": {"threads": 1, "addressSpaceMiB": 1280, "cpuS": 7200, "stallS": 120, "timeoutS": 21600},
     "words": {
       "read": "every packet of the picture, none decoded, from the file's first to its last - those before the first keyframe and those an MP4's edit list hides among them - searched for the signatures of its codec's kind (codecs), across the packets' borders too. A signature is bytes in hex, two digits a byte, and .. is one byte of any value. t35, A53 cc_data in an ITU-T T.35 message (country b5, provider 0031, GA94, type 3) as AV1 carries it, and beside it the two other kinds of line 21 data GA94 carries, additional EIA-608 data (type 4) and luma PAM data (type 5); sei, the same as H.264 and HEVC carry it, prefix or suffix, and DirecTV's message (country b5, provider 002f, type 3) behind its SEI payload type 04 and its size of one byte: the message's four bytes alone would be met by chance in every few GB, the five fixed ones in about one file in eleven of 100 GB, which is kept then without need; userData, A53, DVD, SCTE-20 and Dish Network (05 02) captions in an MPEG-1 or MPEG-2 picture's user data, every form a release of ffmpeg's decoder reads - an older one not the last, so a decoded window may show none of it -, and the forms it does not: the two ReplayTV recorders write (bb 02, 99 02), GA94 of types 4 and 5, and what other readers of captions know, Divicom's (02 09), DirecTV's (06 02) and a GXF file's line 21 packets (73 52 21 06). A picture of a codec that is not in codecs is not scanned, and is not known. The same packets, of every codec, are searched for HDR10+ (hdr10plus): SMPTE ST 2094-40 in an ITU-T T.35 message, country b5, provider 003c, code 0001, application 04. A scan of form 1 did not look for it, nor hash the file; one of form 2 said where what it read ends (endsAt) without a look at what lies among a Matroska file's attachments and cues, and one of form 3 without one at its tracks, its chapters and its tags' binaries, at what lies among an MP4's tables and at where they say its samples are, and at an AVI's index",
-      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt, chapters, firstFrame}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, each byte of whose data its tracks' tables name, counted once, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names, what stands among an MP4's tables or behind their entries, a Matroska tag's binary, what is no entry of an AVI's index) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files and tracks as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds and nothing in it says that a part of it lies there; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told; chapters, of a Matroska file, how many it holds, those of every edition, those in a chapter and those behind its clusters counted: a probe lists fewer of them, and the version's record keeps those the probe lists, so another number is a loss of its own (chapters), and so is none given; firstFrame, {primaries, transfer, matrix, sideData}, what the first decoded frame of the picture says of its light, its colours by ffprobe's names, null each where it says none, and the types of its side data: the frame of the first of as many packets as firstFrame's first number, or as its second where those give none, read from the same open file. A probe may give the colours a container writes, and a stream may say others, or have HDR10 metadata no container lists: the wider range of the two counts; what one of them leaves open, naming no transfer but a sign of another range than SDR, is not known, unless the other names PQ or HLG; a transfer on no list in either, or PQ in one and HLG in the other, is not known whatever else is said; and a scan that doesn't say it leaves the range unknown (videoRange). The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
+      "record": "{form, codec, complete, packets, span, captions, hdr10plus, sizeBytes, qh1, sha256, endsAt, chapters, firstFrame, subtitles}: form, this form's number; codec, the codec the picture was read as; captions, whether a packet carries a signature, true being enough on its own however far the scan came; complete, whether it was read to its end without an error, a line on stderr or a bound hit, the file the same after it as before; packets and span, of a complete scan, how many packets it read and their first presentation time to the last one's end; sizeBytes and qh1, required of a complete scan, the size and the qh1 (sha256(first 64 KiB || last 64 KiB || uint64be(size)), as a source record's file.fixity writes it) of the file it read, both taken from the open file it read, before the first packet and again after the last, never from a path before or after: what binds the scan to the file; hdr10plus and sha256, required of a complete scan from form 2 on, whether a packet carries the signature of HDR10+, and the sha256 of every byte of the file, read from the same open file after the packets and before the last look at it: a qh1 is of the file's two ends alone; endsAt, where what the packets are of ends in the file, in bytes from its start, the file's size where nothing else is in it: a Matroska file's one segment, an MP4's one movie, each byte of whose data its tracks' tables name, counted once, an AVI's chunks, each with at most 64 KiB in parts no reader looks at (free boxes, void elements, junk, data no table names, what stands among an MP4's tables or behind their entries, a Matroska tag's binary, what is no entry of an AVI's index) and 1 MiB of metadata around the tables, a Matroska file with 1 MiB of cues at most and as many attached files and tracks as the probe lists, what lies beside those among its attachments being in a part no reader looks at; zeros, read as such, hold nothing and count for none, up to 16 MiB of them in a Matroska file's voids before its first cluster, room kept for an index, or behind an MP4's last box where its tables name no more than its data holds and nothing in it says that a part of it lies there; a transport stream's packets to the last byte, with at most 64 KiB of streams the probe does not list; left out where that can't be told; chapters, of a Matroska file, how many it holds, those of every edition, those in a chapter and those behind its clusters counted: a probe lists fewer of them, and the version's record keeps those the probe lists, so another number is a loss of its own (chapters), and so is none given; firstFrame, {primaries, transfer, matrix, sideData}, what the first decoded frame of the picture says of its light, its colours by ffprobe's names, null each where it says none, and the types of its side data: the frame of the first of as many packets as firstFrame's first number, or as its second where those give none, read from the same open file; and subtitles, where the file has subtitle streams, [{index, events}], one for each: events, how many of its packets hold a line or a picture, counted in the second reader's read of the packets, null where they don't tell it (a transport stream's, one for a part of a picture; teletext, its pages over and over). A scan without it tells none as well, and leaves the lines of the subtitles not known (subtitleCues). A probe may give the colours a container writes, and a stream may say others, or have HDR10 metadata no container lists: the wider range of the two counts; what one of them leaves open, naming no transfer but a sign of another range than SDR, is not known, unless the other names PQ or HLG; a transfer on no list in either, or PQ in one and HLG in the other, is not known whatever else is said; and a scan that doesn't say it leaves the range unknown (videoRange). The windows of a read name the file they were read of the same way, sizeBytes and qh1 beside them (a record's captionSizeBytes and captionQh1), taken from the open file before the first window and again after the last, and each counts its interlaced frames (interlacedFrames): windows that name no file, or leave a count out, tell nothing, and those of another file than the record's hold the original, whatever the scan beside them says. A source record keeps a scan only where it is complete or captions is true, and one of an older form whose captions is false counts as no scan",
       "none": "a scan tells none only where it can be read whole as record says, with no key but its own, its sizeBytes and its qh1 are both the source record's (file.sizeBytes, file.fixity.qh1; a record without either is one no scan speaks for), its sha256 is the record's where that gives one (file.fixity.sha256), its endsAt is its sizeBytes, its form is this one, its codec is in codecs and is the stored probe's picture's, it is complete, captions is false, packets is at least the number of pictures the container says it holds (the most any count of the stored probe's picture says, nb_frames or a tag that starts NUMBER_OF_FRAMES, each in digits alone; none given holds nothing, one that can't be read tells no none), packets x frameStep >= end - start - endTolerance, and both ends of its span lie within endTolerance of the plan's, the end within a frame step where the picture's own tag gave the plan's (soundTail)",
       "notSeen": "a scan that tells none tells it of these signatures and of nothing else. Closed captions it does not see, and no decoded window does either unless its decoder exports them: a T.35 message of another country, provider or identifier than those above, DirecTV's of 255 bytes or more, or one in an SEI message of another payload type (a user data unregistered one, type 5, among them); user data of an MPEG-1 or MPEG-2 picture that begins otherwise; captions in the picture itself, line 21 in its first lines or text burnt in; data a container keeps beside a packet and not in it (a Matroska block's additions); a part of the file its demuxer does not hand on (samples of a second description), but for what endsAt says; and anything in a stream that is encrypted. Streams of captions of their own, and heights that keep line 21, are the closed lists' to say. Nor does hdr10plus see what a container keeps beside a packet, or another maker's metadata of a scene's light, but what the first frame has of it. firstFrame is that one frame alone: a picture whose range or metadata change behind it says no more than its beginning",
       "when": "only when a deletion of the original is considered, never for every analysis: it reads every byte of the original. A read without a scan is one of windows alone, and is not read again to be safe: it is not known"
@@ -2792,7 +2822,7 @@ def windows_tell(read, plan):
 
 
 # What a scan of every packet says, and nothing else: one that says more is one the gate doesn't know how to read.
-SCAN_KEYS = ("form", "codec", "complete", "packets", "span", "captions", "hdr10plus", "sizeBytes", "qh1", "sha256", "endsAt", "chapters", "firstFrame")
+SCAN_KEYS = ("form", "codec", "complete", "packets", "span", "captions", "hdr10plus", "sizeBytes", "qh1", "sha256", "endsAt", "chapters", "firstFrame", "subtitles")
 FRAME_WORDS = ("primaries", "transfer", "matrix")  # beside sideData: what a scan's firstFrame says, and nothing else
 
 
@@ -2803,17 +2833,24 @@ def frame_told(frame):
         and isinstance(frame["sideData"], list) and all(isinstance(x, str) for x in frame["sideData"])
 
 
+def events_told(subtitles):
+    """Whether what a scan says of the subtitle streams of its file (subtitles) can be read: a list of {index, events}, each stream once,
+    events how many of its packets hold a line or a picture, null where its container doesn't tell."""
+    return isinstance(subtitles, list) and all(isinstance(x, dict) and set(x) == {"index", "events"} and gate_count(x["index"]) is not None and (
+        x["events"] is None or gate_count(x["events"]) is not None) for x in subtitles) and len({x["index"] for x in subtitles}) == len(subtitles)
+
+
 def scan_of(scan):
     """A scan of every packet of a picture (the plan's scan: a record's captionScan, or scan of a deletion's
     captionsRead) where it can be read as one, else None: an object of SCAN_KEYS alone whose form is a whole number
     from 1, codec a text, complete and captions booleans and, where it is complete, packets a whole number from 0,
     span {start, end}, numbers, end not before start, sizeBytes and qh1 those of the file it read (file_told), and from
     form 2 on hdr10plus a boolean and sha256 that of the whole file (sha256_told); endsAt and chapters, where they
-    are given, each a whole number from 0, and firstFrame, too, one that can be read (frame_told)."""
+    are given, each a whole number from 0, and firstFrame and subtitles, too, ones that can be read (frame_told, events_told)."""
     if not isinstance(scan, dict) or not gate_count(scan.get("form")) or not isinstance(scan.get("codec"), str) \
             or not isinstance(scan.get("complete"), bool) or not isinstance(scan.get("captions"), bool) \
             or any(k not in SCAN_KEYS for k in scan) or any(k in scan and gate_count(scan[k]) is None for k in ("endsAt", "chapters")) \
-            or "firstFrame" in scan and not frame_told(scan["firstFrame"]):
+            or "firstFrame" in scan and not frame_told(scan["firstFrame"]) or "subtitles" in scan and not events_told(scan["subtitles"]):
         return None
     if scan["complete"]:
         span = gate_dict(scan.get("span"))
@@ -3903,9 +3940,11 @@ def package_essence(man, source=None, streams=None):
 # (package), not known to be as long (duration), not known to be made of every original of its version, or its picture of
 # their film (sources), or its
 # picture is not an encode of a known encoder (copiedPicture): what proves a package's picture whole is that its frames
-# were decoded and encoded, and nothing proves it of a copy. Every other key is a loss a person may accept by its name.
+# were decoded and encoded, and nothing proves it of a copy; or a sound that is not known to start where it did (soundStart),
+# or a picture not known to have all its pictures (pictures): a film out of step, or with a hole in it, is no whole one. Every
+# other key is a loss a person may accept by its name.
 CARRIED_KEYS = ("closedCaptions", "interlaced")
-NEVER_ACCEPTED = (*CARRIED_KEYS, "package", "records", "duration", "copiedPicture", "sources")
+NEVER_ACCEPTED = (*CARRIED_KEYS, "package", "records", "duration", "copiedPicture", "sources", "soundStart", "pictures")
 # The encoders a rendition's encoder may name.
 ENCODERS = ("hevc_nvenc", "h264_nvenc", "libx265", "libx264")
 
@@ -4108,6 +4147,35 @@ def length_lost(records, probes, package):
     return None
 
 
+def of_original(x, source, several):
+    """Whether a rendition, a script or a font of a package is of the original source: it names it (sourceIds), or names none where
+    there is one original alone (several false)."""
+    return source in gate_list(x.get("sourceIds")) or not several and "sourceIds" not in x
+
+
+def renditions_of(st, package, source, several):
+    """(the renditions a package has of a sound or a subtitle st of an original's probe, those of them in its language), a language
+    the original doesn't tell being any: of its stream (sourceStreamIndex) and of that original (of_original). A subtitle made from a
+    file beside the original is of no stream."""
+    ren, i, told = gate_dict(package.get("renditions")), gate_count(st.get("index")), lang(gate_dict(st.get("tags")).get("language"))[0]
+    entries = gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround")) if st.get("codec_type") == "audio" \
+        else [x for x in gate_list(package.get("subtitles")) if "fromSidecar" not in gate_dict(x)]
+    of = [x for x in map(gate_dict, entries) if i is not None and gate_count(x.get("sourceStreamIndex")) == i and of_original(x, source, several)]
+    return of, [x for x in of if told in (None, "und") or lang(x.get("language"))[0] == told]
+
+
+def scripts_of(entries, source, several):
+    """The scripts the subtitles entries of a package keep beside them (styled) of the original source: each a file, in one of
+    STYLED_FORMATS."""
+    return [x for x in (gate_dict(y.get("styled")) for y in entries) if isinstance(x.get("path"), str) and x["path"].strip()
+            and x.get("format") in STYLED_FORMATS and of_original(x, source, several)]
+
+
+def as_form(x, pictures):
+    """Whether a subtitle of a package is one of pictures, where pictures says so, or one of text."""
+    return isinstance(x.get("format"), str) and (x["format"] in IMAGE_FORMATS) == pictures
+
+
 def tracks_lost(probe, package, source=None, several=False):
     """The streams of an original its package has none of, {key: why}, each by its index in the probe. A sound or a
     subtitle needs a rendition that names it (sourceStreamIndex), in its language where it has one, a sound with as many
@@ -4120,20 +4188,12 @@ def tracks_lost(probe, package, source=None, several=False):
     of that index then, and another sound or subtitle there, perhaps. So the key names the original too (audioTrack:<sourceId>:3),
     and a rendition of a sound, a subtitle, a script and a font each have to say which of them they are of (sourceIds): all whose
     stream was joined in it, or the one it was taken from."""
-    found, out, ren = {}, {}, gate_dict(package.get("renditions"))
+    found, out = {}, {}
     named = lambda x: isinstance(x.get("path"), str) and bool(x["path"].strip())  # noqa: E731
-
-    def of_it(x):
-        # whether a rendition, a script or a font is this original's: it names it, or names none where there is one alone
-        return source in gate_list(x.get("sourceIds")) or not several and "sourceIds" not in x
-    sounds = [gate_dict(x) for x in gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))]
-    subs = [x for x in map(gate_dict, gate_list(package.get("subtitles"))) if "fromSidecar" not in x]
-    word = lambda x: lang(x.get("language"))[0]  # noqa: E731
     for st in map(gate_dict, gate_list(gate_dict(probe).get("streams"))):
         i, kind, codec = gate_count(st.get("index")), st.get("codec_type"), st.get("codec_name")
         told, facts = lang(gate_dict(st.get("tags")).get("language"))[0], probe_facts(st)
-        of = [x for x in (sounds if kind == "audio" else subs) if i is not None and gate_count(x.get("sourceStreamIndex")) == i and of_it(x)]
-        same = [x for x in of if told in (None, "und") or word(x) == told]
+        of, same = renditions_of(st, package, source, several)
         if kind == "audio":
             most, had = most_channels(same), gate_digits(st.get("channels"))
             if not same:
@@ -4142,13 +4202,12 @@ def tracks_lost(probe, package, source=None, several=False):
                 found["audioChannels", i] = f"sound {i} has {had or 'an untold number of'} channels, its renditions {most} at most"
         elif kind == "subtitle":
             pictures = subtitle_form(codec) == "image"
-            if not any((x.get("format") in IMAGE_FORMATS) == pictures and isinstance(x.get("format"), str) for x in same):
+            if not any(as_form(x, pictures) for x in same):
                 found["subtitleTrack", i] = f"no subtitle is of stream {i} ({codec}, {told}), as {'pictures' if pictures else 'text'}"
-            if facts["styled"] and not any(named(x) and x.get("format") in STYLED_FORMATS and of_it(x)
-                                            for x in (gate_dict(y.get("styled")) for y in of)):
+            if facts["styled"] and not scripts_of(of, source, several):
                 found["styledSubtitle", i] = f"no subtitle keeps the script of the styled stream {i} ({codec}, {told})"
         elif kind == "attachment" and facts["font"]:
-            if i is None or not any(gate_count(x.get("sourceStreamIndex")) == i and named(x) and of_it(x)
+            if i is None or not any(gate_count(x.get("sourceStreamIndex")) == i and named(x) and of_original(x, source, several)
                                     for x in map(gate_dict, gate_list(package.get("fonts")))):
                 found["font", i] = f"no font file is of attachment {i} ({codec})"
         elif kind == "attachment" or kind == "video" and attached_picture(st):
@@ -4362,11 +4421,139 @@ def file_unseen(probe):
     return out
 
 
-def compared(records, probes, package, frames=()):
+# How many milliseconds a sound may start earlier or later in a package than in its original, against the picture. An ordinary package leaves
+# some: what a codec puts before its first sample, of which a release of ffprobe counts none, a part or all (AAC 21 ms at 48 kHz, 43 ms at
+# 24 kHz; E-AC-3 and AC-3 at most 6), and a millisecond of rounding on either side. The defects known are 80 ms and more, the delay of
+# reordered pictures counted on one side alone. 50 lies between them, and is hardly more than one picture of a film (42 ms).
+SOUND_APART_MS = 50
+# How many pictures the top rendition of a package may have fewer, or more, than each original: one at either end, which one decoder hands on
+# and another doesn't, as the last of a file cut off. One that is lost elsewhere counts for one of them.
+PICTURE_ENDS = 2
+# How many cues of a text subtitle may have no text left: so many, or this share of them. A file has a few lines of nothing but a tag or a
+# space, and each of them is a cue; a conversion that lost the text leaves many of them so, or all.
+EMPTY_CUES, EMPTY_SHARE = 2, 0.02
+
+
+def gate_whole(v):
+    """v where it is a whole number of either sign, no boolean, and none a signed 64-bit one can't hold, else None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and abs(v) <= GATE_COUNT_MAX else None
+
+
+def sound_shifted(probes, package):
+    """Why a sound of a package is not known to start where it does in its original, or None: of every rendition of it, where it starts after
+    the top video rendition (startMs of both) is where the sound starts after the picture in the original's probe (start_time of both), within
+    SOUND_APART_MS. A start neither says is not known. Of several originals the first alone has a start in the package; where a
+    later one has a sound, nothing says where that one starts, and it is not known. A sound without a rendition is audioTrack's."""
+    streams = [[st for st in map(gate_dict, gate_list(gate_dict(p).get("streams"))) if st.get("codec_type") == "audio"] for p in probes]
+    if any(streams[1:]):
+        return "it is made of several originals, and nothing says where the sound of a later one starts in it"
+    film, ren = film_of(probes[0]) if streams else None, gate_dict(package.get("renditions"))
+    if film is None:
+        return None
+    picture, shown = gate_seconds(film.get("start_time")), gate_dict(next(iter(gate_list(ren.get("video"))), None)).get("startMs")
+    for st in streams[0]:
+        i, sound = gate_count(st.get("index")), gate_seconds(st.get("start_time"))
+        for a in map(gate_dict, gate_list(ren.get("audio")) + gate_list(ren.get("audioSurround"))):
+            if i is None or gate_count(a.get("sourceStreamIndex")) != i:
+                continue
+            if None in (picture, sound):
+                return f"where sound {i} starts in the original, or its picture, is not told by its probe"
+            if None in (gate_whole(shown), gate_whole(a.get("startMs"))):
+                return f"its package does not say where its picture and its sound {i} start (startMs {shown!r} and {a.get('startMs')!r})"
+            apart = a["startMs"] - shown - round((sound - picture) * 1000, 3)
+            if abs(apart) > SOUND_APART_MS:
+                return f"sound {i} starts {abs(apart):.0f} ms {'later' if apart > 0 else 'earlier'} against the picture than in the original"
+    return None
+
+
+def pictures_lost(records, probes, package, packages):
+    """Why the top video rendition of a package is not known to have every picture of its originals, or None: it says how many it has
+    (pictures), and they are those a read-through of each original counted (verified, of a package of the title that proves it whole
+    frames: frames_proven) but its leading pictures, which no decoder gives; or as many of them as its frame rate has, where that is lower (frameRate names that).
+    Not more either, but for those that fill the length of the original at that rate: a gap is filled with held pictures, and a
+    varying rate may be made even. PICTURE_ENDS for each original on either side. Without such a read-through the count is not compared: interlaced
+    keeps the original then."""
+    top = gate_dict(next(iter(gate_list(gate_dict(package.get("renditions")).get("video"))), None))
+    has, rate = gate_count(top.get("pictures")), rate_of(top.get("frameRate"))
+    if has is None:
+        return f"its package does not say how many pictures its top video rendition has (pictures {top.get('pictures')!r})"
+    had, least, lasts = 0, 0, 0
+    for record, probe in zip(records, probes):
+        plan = plan_of(probe, gate_dict(gate_dict(record).get("container")).get("durationMs"), gate_dict(record).get("file"))
+        read = [k["scan"]["verified"] for k in packages if frames_proven(k, plan)]
+        if not read:
+            return None
+        counted, share = max(v["packets"] - v["leading"] for v in read), 1 if rate is None else rate * plan["step"]
+        had, least = had + counted, least + counted * (share if share < 1 - RATE_SLACK else 1)
+        lasts += lengths_of(record, probe)[2] + caption_tolerance(plan)
+    ends = PICTURE_ENDS * len(records)
+    if not least - ends <= has <= max(had, lasts * (rate or 0)) + ends:
+        return f"its top video rendition has {has} pictures, the original {had}"
+    return None
+
+
+def lines_told(scans):
+    """{index of a subtitle stream of an original: how many of its packets hold a line or a picture} as the scans of its packets that tell none
+    (scan_tells_none) say it (subtitles), the most where they differ, None where one can't count them. None where there is no such scan."""
+    told = {}
+    for x in (x for scan in scans for x in scan.get("subtitles", ())):
+        told.setdefault(x["index"], []).append(x["events"])
+    return {i: None if None in n else max(n) for i, n in told.items()} if scans else None
+
+
+def cues_short(x, text, read, had):
+    """Why a subtitle of a package, or its script (x), is not known to have the lines of the original's stream, or None. It says how many it
+    has (cues) and, of text (text), how many of them have none left (emptyCues). read is whether the original's packets were read, and had how many
+    lines they hold, None where they weren't counted: x has no fewer - more are none lost, as where a line was split -, and at most
+    EMPTY_CUES or EMPTY_SHARE of them without text, and not all."""
+    cues, empty = gate_count(x.get("cues")), gate_count(x.get("emptyCues"))
+    if read and had == 0:
+        return None
+    if cues is None or text and empty is None:
+        return f"does not say how many lines it has (cues {x.get('cues')!r}" + (f", emptyCues {x.get('emptyCues')!r})" if text else ")")
+    if not read:
+        return None
+    if had is None:
+        return "can't be held to the original: no scan of its packets counted its lines"
+    if cues < had:
+        return f"has {cues} lines, the original {had}"
+    if text and (empty > max(EMPTY_CUES, EMPTY_SHARE * cues) or empty >= cues):
+        return f"has {empty} lines without text, of {cues}"
+    return None
+
+
+def cues_lost(ids, probes, package, lines):
+    """The subtitles of a package that are not known to have every line of their stream, {key: why}, by its index, as tracks_lost names one
+    (subtitleCues:2, or with its original, subtitleCues:<sourceId>:2). ids are the originals' sourceIds, probes their probes and lines
+    what the scans of their packets counted (lines_told), one for each. One of the renditions of a stream has to have them (cues_short), of the
+    pictures as pictures and the text as text; of a styled stream its script, where the package keeps it. One of several originals has the
+    lines of each it is of. A stream without a rendition is subtitleTrack's. Where no scan of the original tells none, closedCaptions keeps
+    it, and only a number the package doesn't give is named."""
+    out, several = {}, len(ids) > 1
+    streams = [[st for st in map(gate_dict, gate_list(gate_dict(p).get("streams"))) if st.get("codec_type") == "subtitle"] for p in probes]
+    for n, source in enumerate(ids[:len(streams)]):
+        for st in streams[n]:
+            i, pictures, whys = gate_count(st.get("index")), subtitle_form(st.get("codec_name")) == "image", []
+            of, same = renditions_of(st, package, source, several)
+            scripts = scripts_of(of, source, several) if probe_facts(st)["styled"] else []
+            for x in scripts or [x for x in same if as_form(x, pictures)]:
+                also = [m for m, of_m in enumerate(streams) if ids[m:m + 1] and ids[m] in gate_list(x.get("sourceIds")) and any(gate_count(s.get("index")) == i for s in of_m)]
+                counted = [told for m, told in enumerate(lines) if m == n or m in also]
+                read = bool(counted) and None not in counted
+                events = [c.get(i) for c in counted] if read else []
+                whys.append(cues_short(x, not pictures and not scripts, read, None if None in events else sum(events)))
+            if whys and None not in whys:
+                out[f"subtitleCues:{source}:{i}" if several else f"subtitleCues:{i}"] = f"its {'script' if scripts else 'subtitle'} of stream {i} {whys[0]}"
+    return out
+
+
+def compared(records, probes, package, frames=(), packages=(), lines=()):
     """What a version's package has less of than its originals beyond what the essences say, {key: why}: the length
-    (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture, or of another stream, sources), the
-    picture (picture_lost), each stream by itself (tracks_lost) and what the probe says of the file (file_unseen). records
-    are the source records, probes the kept probe of each and frames what its first frame says (frames_told), a list for each. What is not compared, on purpose, and so not named, is the
+    (duration, which no deletion accepts, nor a picture that is a copy, copiedPicture, or of another stream, sources), where its sounds start
+    (soundStart: sound_shifted) and how many pictures it has (pictures: pictures_lost), neither accepted either, the
+    picture (picture_lost), each stream by itself (tracks_lost), the lines of its subtitles (cues_lost) and what the probe says of the file (file_unseen). records
+    are the source records, probes the kept probe of each and frames what its first frame says (frames_told), a list for each, packages the
+    package records of every version of the title and lines what the scans counted of each original's subtitles (lines_told). What is not compared, on purpose, and so not named, is the
     README's list ("What the gate does not compare"). Nothing without a package: package holds then."""
     if not isinstance(package, dict):
         return {}
@@ -4376,9 +4563,11 @@ def compared(records, probes, package, frames=()):
     why = copied_picture(package)
     if why:
         out["copiedPicture"] = why
-    why = picture_of_another(probes, package)
-    if why:
-        out["sources"] = why
+    for key, why in (("sources", picture_of_another(probes, package)), ("soundStart", sound_shifted(probes[:len(records)], package)),
+                     ("pictures", pictures_lost(records, probes, package, packages))):
+        if why:
+            out[key] = why
+    out.update(cues_lost([gate_dict(r).get("sourceId") for r in records], probes, package, lines))
     for n, (record, probe) in enumerate(zip(records, probes)):
         for k, reason in {**picture_lost(probe, package, frames[n] if n < len(frames) else ()), **file_unseen(probe), **tracks_lost(
                 probe, package, gate_dict(record).get("sourceId"), len(records) > 1)}.items():
@@ -4406,7 +4595,8 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
     package_against); package, where the package does not stand (package_standing); duration, where it is not known to
     be as long as the original (length_lost); copiedPicture, where its picture is no known encoder's (copied_picture);
     sources, where it is not known to be made of every original of the version (sources_unnamed), or its picture of their film
-    (picture_of_another).
+    (picture_of_another); soundStart, where a sound is not known to start where it did (sound_shifted); pictures, where its picture is not
+    known to have every picture of theirs (pictures_lost).
 
     It reads no file. Whoever deletes asks deletion_problems (in the record logic) right before it: whether the original's
     file is still the one that was read, and every file of the package still there with the bytes it was hashed with."""
@@ -4414,7 +4604,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
     probes += [None] * (len(sources) - len(probes))
     # reads that are no list are one that can't be read, and keep the original
     reads = [of if isinstance(of, list) else [of] for of in given] or [[] for _ in sources]
-    held, essences, chapters, frames = gate_holds(sources, packages, probes, [r for of in reads for r in of]), [], [], []
+    held, essences, chapters, frames, lines = gate_holds(sources, packages, probes, [r for of in reads for r in of]), [], [], [], []
     if len(probes) != len(sources) or len(reads) != len(sources):
         held["records"] = "its probes, or the reads of its deletions, are not one for each of its originals"
     for s, probe, of in zip(sources, probes, reads):
@@ -4431,6 +4621,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
         told = [x for x in scans if scan_tells_none(x, plan)]
         chapters.append(chapters_hidden(probe, told))
         frames.append(frames_told(told))
+        lines.append(lines_told(told))
         why = bytes_differ(plan, scans, packages)
         if why:
             for key in CARRIED_KEYS:
@@ -4449,7 +4640,7 @@ def version_gate(version, sources, package, standing, packages=(), probes=(), re
         why = package_against(package, alone, streams)
         if why:
             held.setdefault("records", why)
-    for k, why in compared(sources, probes, package, frames).items():
+    for k, why in compared(sources, probes, package, frames, packages, lines).items():
         held.setdefault(k, why)
     said = {"closedCaptions": "its closed captions are carried" if any(e.get("closedCaptions") is True for e in essences)
             else "its closed captions are not known", "interlaced": "it is marked as fields"}
@@ -4794,9 +4985,9 @@ def version_record(version_id, source, *, created_at, created_by, chapters=(), c
 
 # ---------------------------------------------------------------- package.json
 def rendition_end(v):
-    """Where the last segment of a rendition ends, as the manifest measured it (durationMs), {} where it gives none that
-    is a whole number from 0."""
-    return counts_of(v, ("durationMs",))
+    """Where a rendition starts and its last segment ends, as the manifest measured it: startMs, a whole number of either sign, and
+    durationMs, one from 0. One it gives none that is such a number of is left out."""
+    return {**({"startMs": v["startMs"]} if gate_whole(v.get("startMs")) is not None else {}), **counts_of(v, ("durationMs",))}
 
 
 def video_rendition(v):
@@ -4811,7 +5002,7 @@ def video_rendition(v):
         out["sourceStreamIndex"] = num(v["sourceStreamIndex"])
     if num(v.get("peakBitrateBps")) is not None and num(v["peakBitrateBps"]) >= 0:
         out["peakBitrateBps"] = num(v["peakBitrateBps"])
-    out.update(rendition_end(v))
+    out.update(rendition_end(v), **counts_of(v, ("pictures",)))
     ratio = v.get("sampleAspectRatio")
     if isinstance(ratio, str) and re.fullmatch(r"[1-9][0-9]{0,8}:[1-9][0-9]{0,8}", ratio):
         out["sampleAspectRatio"] = ratio
@@ -4877,17 +5068,18 @@ def subtitle_rendition(s, i, from_sidecar=None):
         out["styled"] = styled
     if from_sidecar:
         out["fromSidecar"] = from_sidecar
-    return {**out, **of_sources(s)}
+    return {**out, **counts_of(s, ("cues", "emptyCues")), **of_sources(s)}
 
 
 def styled_original(v):
-    """A subtitle's styled original as its record keeps it, {path, format}: the ASS/SSA script the
+    """A subtitle's styled original as its record keeps it, {path, format, cues}: the ASS/SSA script the
     package keeps beside the subtitle's own file (path), its text and styles as the stream or the file
-    beside the original had them, in one of STYLED_FORMATS. None for an entry that names none, no path,
+    beside the original had them, in one of STYLED_FORMATS, and how many lines it has, where the manifest counted them (cues). None for
+    an entry that names none, no path,
     or a format a record does not know. Of a package of several originals, those whose stream it holds (of_sources)."""
     if not isinstance(v, dict) or not text(v.get("path")) or v.get("format") not in STYLED_FORMATS:
         return None
-    return {"path": text(v["path"]), "format": v["format"], **of_sources(v)}
+    return {"path": text(v["path"]), "format": v["format"], **counts_of(v, ("cues",)), **of_sources(v)}
 
 
 def of_sources(entry):

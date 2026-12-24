@@ -420,6 +420,10 @@ what it cannot do is prove a byte, so it is not verified, and its original is no
 `.complete` again over that. Only a migration writes a pending record; a packager closes the chain
 as it completes a package, and an extra's checksums are never pending.
 
+A `package.json` is written again in one other case: a finished package that doesn't say where it starts, how many pictures and
+how many lines it has gets these numbers, measured in its own files, and nothing else of the record changes ("What a package
+says of itself" below).
+
 The checksums file therefore never lists `.complete`, `package.json` or itself — each holds the hash
 of the link below it — and it never lists the originals, which their source records' fixity covers
 and which may be deleted later. A version that has no package yet has no checksums file, and its
@@ -488,8 +492,9 @@ every loss, or the original stays. Some names are nobody's to accept: `closedCap
 (ADR-0015), `package` — no package that is whole, current and hashed stands for the original —,
 `records` — a record can't be read, or contradicts its probe or itself —, `duration` — the package
 is not as long as the original, or doesn't say so —, `copiedPicture` — its picture is no encode of a
-known encoder, and nothing proves a copy whole — and `sources` — it is not known to be made of every
-original of its version, or its picture not of their film.
+known encoder, and nothing proves a copy whole —, `sources` — it is not known to be made of every
+original of its version, or its picture not of their film —, `soundStart` — a sound is not known to
+start where the original has it — and `pictures` — it is not known to have every picture.
 
 What the original has is the probe's word, so the gate asks whether the probe can say it (`probe_unsure`), and holds the
 original on `records` where it can't: it holds an error; it lists other than as many streams as it counts (`nb_streams`);
@@ -525,6 +530,28 @@ where it gives the stream's, nothing tells that the container says another range
 second view and side data on no list (`FRAME_SIDE_DATA`) are lost by their names where the frame alone has them. And a Matroska file may hold more chapters than its probe lists: those of a second edition, those in a chapter, the
 second of two at one time. The scan counts them (`chapters`), and another number than the probe's, or none, is a loss by the name
 `chapters`, which a person may accept.
+
+A package of the right length may still have its sound out of step, a hole in its picture or a subtitle without its lines.
+So it says three numbers of itself (how each is measured: "What a package says of itself" below), and the gate holds each to
+what is known of the original. A package that doesn't say one keeps its original, and the reason names the number:
+
+| Number | Held to | Left to it, and why |
+|---|---|---|
+| `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original's probe (`start_time` of both) | 50 ms, either way. A codec's priming is told by one ffprobe and not by another, in part or whole (AAC 21 ms at 48 kHz, 43 ms at 24 kHz, AC-3 and E-AC-3 6 ms at most), and each side is rounded. A start that counts the delay of B pictures on one side alone is 80 ms off and more, so it is not covered. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
+| `pictures` of the top picture: `pictures` | Not fewer than the packets a read-through of the original counted (`scan.verified`), less its `leading` ones, which no decoder gives, times the package's rate over the original's where that is lower (an accepted `frameRate`). Not more than those, or than the original's length and the plan's end tolerance hold at the package's rate | 2 for each original, either way: a picture at its first or last end that one decoder gives and another doesn't. More are allowed up to the length, as a gap is filled with held pictures, a last picture is held, and a varying rate is made even |
+| `cues` and `emptyCues` of a subtitle: `subtitleCues:<index>` | `cues` is not under the events the scan counted in the stream (`subtitles`); pictures as pictures, clear events counted on both sides; of a styled stream its script (`styled.cues`), not the WebVTT copy. Of several renditions of a stream one is enough | None fewer. More are none lost: a conversion may split a line. Of text, 2 cues or 2 % may have nothing left (a tag or a space alone is a line of the original too), and never all of them. A stream without an event asks for nothing |
+
+`soundStart` and `pictures` are nobody's to accept, as `duration` isn't: a film out of step or with a hole is no whole one. The lines of
+a subtitle are a loss a person may accept, as the subtitle itself is. Where the scan can't count the lines (a transport
+stream has several packets for one picture, teletext sends its pages over and over, a container other than Matroska and MP4 is
+not known to have one line in a packet) or was made before record logic 20, they are not known and named; a read of the
+original with a scan of today counts them where they can be. A
+subtitle made from a file beside the original is of no stream, and isn't asked. Of several originals in one package, a later
+one's sound starts at a place no record says, so `soundStart` keeps such originals.
+
+An original in fields, one whose frames were telecined and one whose clock jumps are kept before any of this
+(`interlaced`), so the pictures an inverse telecine drops or a deinterlacer adds are never compared. Where no read-through
+proves an original's frames whole, there is no number to hold `pictures` to, and `interlaced` keeps it.
 
 The gate is only as true as the numbers of the streams. The packager finds a rendition's stream by its place among those
 of its kind and codec in the encode it packages, which keeps the original's order, and writes that stream's index in the
@@ -583,7 +610,14 @@ its own, or keeps the original:
 | a rung below the top one | Nothing is lost with it that the top one has |
 | a track's title and flags | The source record keeps them, and the probe beside it |
 | the times and titles of the chapters | They are in the version's record; that it has as many as the originals is asked (`chapters`) |
-| whether a subtitle has all its lines | An empty one is an ordinary thing: a stream without a cue |
+| whether the numbers a package says of itself are right | `startMs`, `pictures` and `cues` are its writer's word, as `durationMs` is; no segment is counted again before a deletion |
+| a sound behind its start | One that drifts out of step later, and one that has a hole which its segments' durations cover, start and end where they should. No scan counts the sound's packets |
+| a sound that is out of step by 50 ms or less | It can't be told from a codec's priming |
+| which pictures are there | Their number is asked. A picture held in place of one that is lost, up to 2 lost ones, and the leading ones (16 at most) are not seen |
+| where a rung below the top one starts, and how many pictures it has | The top one stands for the picture. Each rung has its length held to the playlist |
+| what a subtitle's lines say, and when | Their number is asked, and that they aren't empty. A text cut short, in a wrong alphabet or at a wrong time is not seen |
+| the lines of a subtitle's HLS copy, and of the WebVTT copy of a styled one | The first is made from the subtitle's file, and the second is a stand-in for the script, which is asked |
+| the lines of a subtitle made from a file beside the original | The source folder keeps that file |
 | whether a sound's own tag of its length is out of date | It is what the file says; a sound that says nothing is as long as the file |
 | what lies in a stream, or in a cluster or an AVI's list of data, and no probe tells | A reader skips it, so nothing says what it was. What lies outside of them is asked (`contents_end`) |
 | a picture of 10 bits of which neither the probe nor the first frame names a transfer, primaries or a matrix | Most of them are SDR, and nothing in the file says otherwise |
@@ -637,6 +671,55 @@ python tools/validate-library-v2.py --check-checksums <root>  # also hash every 
 python tools/test-validate-library-v2.py                      # prove it rejects broken trees
 python tools/make-library-v2-examples.py                      # regenerate library/v2/examples
 ```
+
+### What a package says of itself
+
+`startMs`, `pictures`, `cues` and `emptyCues` are optional in `package.schema.json`, and a record without them is as valid as it
+was. A packager writes them into its manifest under the same names, on the same entries, and `libv2_records.py` takes them over
+into `package.json`. Each is **measured in the files the package lists**, after they are written: never computed from the
+original, from its probe or from what the encoder was asked to do, as the gate would then hold the original to itself.
+
+| Field, in `package.json` | What it is | Measured |
+|---|---|---|
+| `renditions.video[].startMs` | When the first shown picture is presented | The lowest presentation time of a sample of the first segment that the edit list doesn't hide: the `tfdt` base time and the sample's composition offset, less the edit's `media_time`, over the track's timescale, plus the length of an empty edit before it |
+| `renditions.audio[].startMs`, `renditions.audioSurround[].startMs` | When the first sample of the original's sound is heard | The same, and behind it the samples the encoder put in front of the sound, where no edit list hides them: 1024 of ffmpeg's AAC-LC, 256 of its AC-3 and E-AC-3, 0 of a sound that was copied. Another encoder's own number, or none and the field left out |
+| `renditions.video[].pictures` | How many pictures it shows | The samples of every segment its playlist lists (the `trun` counts of the video track), less those the edit list hides |
+| `subtitles[].cues` | How many lines or pictures its file has | WebVTT: its timing lines. PGS: its display sets, the ones that clear the screen too. VobSub: the entries of its `.idx` |
+| `subtitles[].emptyCues` | How many of a text's cues show nothing | Those with nothing left once the tags and all white space, a no-break space (`&nbsp;`) too, are taken away. Left out of pictures |
+| `subtitles[].styled.cues` | How many events the script has | Its `Dialogue:` lines. `Comment:` lines don't count |
+
+- **Rounding**: times to the nearest whole millisecond, once, at the end; reckoned in the timescale until then. A time before
+  the clock's 0 is written as it is, below 0, and never set to 0.
+- **One clock**: a picture and its sounds are measured the same way. A packager that moves all of them by one offset moves both
+  numbers, and nothing changes for the gate.
+- **What can't be measured is left out**: a box that can't be read, a segment missing, an encoder whose priming isn't known, a
+  form of subtitle not named here. Never 0, never a guess, never the original's number: 0 cues says that the file was read and
+  has none. The original stays then, with the number named.
+- **Every rendition**, the lower rungs and each sound of a language too. The gate asks the top picture and every rendition of a sound.
+- `durationMs` stays as it is.
+
+**A finished package gets the numbers without an encode.** All of them are in the files it has, so a writer reads those and
+writes the record once more. This and the pending checksums above are the only cases in which a `package.json` is written again:
+
+1. Take only a package that is whole and current: `.complete` names the hash of its `package.json`, that names the hash of its
+   `checksums.sha256`, its `state` is `complete`, and its checksums aren't pending. Anything else is left alone.
+2. Read what the numbers are measured in - each rendition's playlist, its init, the boxes of its segments (`moof`; the media
+   data isn't needed), each subtitle's file and script. A file read whole is held to its line in `checksums.sha256`, and one
+   that differs ends it: the package is damaged, and it gets no numbers. A segment of which only the boxes were read isn't proven
+   by that; `deletion_problems` holds every byte to its hash before an original goes.
+3. Write `package.json` again with the fields of the table added, and nothing else changed: not a key, not a value, not
+   `createdAt`, not the checksums' hash. A field that is there already stays; where the measured number is another one, stop and
+   report it.
+4. Write it as a new file beside it, flush it, rename it over `package.json`, and then do the same with `.complete`, holding the
+   hash of the new one. `checksums.sha256` is not touched: it lists neither.
+
+A run that stops between the two renames leaves a `.complete` that doesn't name its `package.json`: the chain doesn't hold, so the
+original stays, and the validator names it. The next run finishes it, but only by a journal of its own that says which
+`package.json` it wrote, as `library-v2-fill-checksums.py` does; without one it can't tell its own write from a damaged record. A
+second run over a finished package changes nothing. A reader that keeps a verdict by the hash of `package.json` asks again.
+
+The original's side needs nothing from the packager: `start_time` is in the probe that is kept, the pictures were counted by the
+read-through (`scan.verified`), and the events of its subtitles are counted by the scan that is made when a deletion is considered.
 
 ### Writing and reading a tree
 
@@ -1037,6 +1120,22 @@ package that never finished, a version's or an extra's, and an extra its writer 
 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
+
+- **2026-12-24** — the deletion gate asks where a package's sounds start, how many pictures it has and how many lines its
+  subtitles have (record logic 20). Until now an original went with a package whose sound starts half a second early, whose
+  picture lacks a thousand frames in the middle, or whose subtitle has not one line.
+  - *The fields*, all optional: `startMs` of a video and an audio rendition, `pictures` of a video one, `cues` and `emptyCues` of
+    a subtitle, `cues` of its script. How each is measured, and how a finished package gets them without an encode, is told in
+    "What a package says of itself".
+  - *The gate*: `soundStart` and `pictures`, which no deletion accepts, and `subtitleCues:<index>` (`subtitleCues:<sourceId>:<index>` of
+    several originals), which a person may accept. "The deletion gate" above says how much is left to each, and why, and what is still not compared.
+  - *The scan* of an original's packets counts the events of its subtitle streams (`subtitles`), in the listing it made
+    anyway. The plan's form stays 4: a scan without them tells of captions what it told.
+
+  **A package written before says none of the numbers, so its original stays until it does.** Every record on disk stays valid: an
+  `original-deleted` event dated before 2027-01-01 that lacks the new names is a note, and one from then on is an error. The words of the
+  plan changed (`library/v2/caption-windows.json`), and with them its hash: a reader that keeps a copy takes both. A reader of
+  record logic 19 can't read a scan that has `subtitles`, and keeps the original.
 
 - **2026-12-24** — the deletion gate names a lost frame rate of an original whose rate varies, and lost colour detail (record
   logic 19). In each an original went with nothing named. Both are told in "The deletion gate" above, and both are read from

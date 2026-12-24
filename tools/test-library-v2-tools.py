@@ -1231,11 +1231,42 @@ def proven(file=None, packets=25000, more=(), **verified):
 FFPROBE_71 = "ffprobe version 7.1 Copyright (c) 2007-2024 the FFmpeg developers"
 
 
+LINES = 900  # how many lines every subtitle of a made-up original has
+
+
+def numbered(probe, manifest):
+    """The numbers a packager states of a whole package (record logic 20), written into its manifest wherever it says none: each sound starts
+    where the probe has it, the picture at 0 with every one of its pictures, and each subtitle and script has its LINES. A number a
+    test gives, None too, stays as it is."""
+    at = {st.get("index"): st for st in probe["streams"]}
+    film = next((st for st in probe["streams"] if st.get("codec_type") == "video"), {})
+    for st in at.values():
+        if st.get("codec_type") == "audio":
+            st.setdefault("start_time", "0.000000")
+
+    def start(st):
+        try:
+            return float(st.get("start_time"))
+        except (TypeError, ValueError):  # one the probe doesn't say: its package has it at 0
+            return 0.0
+    ren = manifest["renditions"]
+    for v in ren["video"]:
+        v.setdefault("startMs", 0)
+        v.setdefault("pictures", 25000)
+    for a in ren["audio"] + ren.get("audioSurround", []):
+        a.setdefault("startMs", round((start(at.get(a.get("sourceStreamIndex"), {})) - start(film)) * 1000))
+    for s in manifest["subtitles"]:
+        s.setdefault("cues", LINES)
+        s.setdefault("emptyCues", 0)
+        if s.get("styled"):
+            s["styled"].setdefault("cues", LINES)
+
+
 def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     """A title whose original the whole gate lets go (version_gate names nothing), as (source record, its probe, package
     record): 1000 s of H.264, a stereo sound and a subtitle, both English, read by the plan's windows and a scan of
     every packet, no captions in either; and a package that carries all of it, whose scan proves the original whole
-    frames. The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
+    frames, and whose numbers are the original's (numbered). The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
     them; scanned, what the scan of the packets says otherwise."""
     probe = {"format": {"filename": "original.mkv", "format_name": "matroska,webm", "start_time": "0.000000", "duration": "1000.000000",
                         "size": str(ORIGINAL["sizeBytes"]), "tags": {}}, "chapters": [],
@@ -1262,6 +1293,8 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     probe["format"].setdefault("nb_programs", 0)
     if of_manifest:
         of_manifest(manifest)
+    numbered(probe, manifest)
+    lines = [{"index": st["index"], "events": LINES} for st in probe["streams"] if st.get("codec_type") == "subtitle"]
     film = rec.film_of(probe) or probe["streams"][0]
     plan = rec.plan_of(probe, 1000000, ORIGINAL)
     windows = [{"at": a, "start": p, "end": p + 1.92, "frames": 48, "captions": False, "interlacedFrames": 0}
@@ -1272,7 +1305,7 @@ def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
                                   captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
                                   signature={film["index"]: clean_scan(1000.0, film["codec_name"], chapters=len(probe["chapters"]), firstFrame={
                                       "primaries": film.get("color_primaries"), "transfer": film.get("color_transfer"), "matrix": film.get("color_space"),
-                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]}, **dict(scanned))})
+                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]}, **{**({"subtitles": lines} if lines else {}), **dict(scanned)})})
     package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
     return source, probe, package
 
@@ -1923,7 +1956,7 @@ def test_captions_and_fields(t):
         finally:
             os.environ["PATH"] = path
         t.eq("the second reader says too where the packet lies that is the furthest in the file, and how many bytes the packets have from it on, those without a place and those listed late too",
-             places, [((4, 19, True), (188, 14)), ((2, 12, True), (188, 7)), ((2, 9, True), (None, 9)), ((0, 0, True), (None, 0))])
+             places, [((4, 19, True), (188, 14), []), ((2, 12, True), (188, 7), []), ((2, 9, True), (None, 9), []), ((0, 0, True), (None, 0), [])])
         plus = b"\xb5\x00\x3c\x00\x01\x04"
         t.eq("a complete scan says whether a packet carries the signature of HDR10+, which is no caption",
              [scanning(b"x" * 90 + x + b"x" * (4910 - len(x)), listed())[0].get("hdr10plus") for x in (plus, plus[:-1], b"")],
@@ -2658,7 +2691,7 @@ else:
 
 # The plan every reader of closed captions reads its windows by, pinned: a copy that differs fails the build.
 PLAN = os.path.join(TOOLS, "..", "library", "v2", "caption-windows.json")
-PLAN_SHA256 = "5cffc106a0f2ad944bf90aa02947f3ea58e9512d5f27f5754d09a3fce21c0111"
+PLAN_SHA256 = "8175aa336d93aab831e4f4e2fc798710d5d702a3f14cea0a05f6137ed739537b"
 GATE_BLOCK = ("# ==== the deletion gate, shared ====", "# ==== the deletion gate, shared: end ====")
 
 
@@ -3460,7 +3493,7 @@ def test_essence_computed(t):
     t.eq("a package that carries everything of an original read whole lets it go: the gate names nothing; the same in all "
          "three copies", [m.version_gate(version_of((source, probe)), [source], package, None, [package], [probe], [[]]) for m in readers], [{}] * len(readers))
     t.eq("the keys no deletion accepts", [sorted(m.NEVER_ACCEPTED) for m in readers],
-         [["closedCaptions", "copiedPicture", "duration", "interlaced", "package", "records", "sources"]] * len(readers))
+         [["closedCaptions", "copiedPicture", "duration", "interlaced", "package", "pictures", "records", "soundStart", "sources"]] * len(readers))
     sound = lambda i, language: {"index": i, "codec_type": "audio", "codec_name": "aac", "profile": "LC", "channels": 2,
                                  "disposition": {}, "tags": {"language": language}}
     japanese = whole_title(rec, lambda p: p["streams"].append(sound(3, "jpn")))
@@ -3763,7 +3796,7 @@ def test_compared_one_by_one(t):
              "none": (None, ["font:3", "font:4", "fonts"]), "two of no stream": (kept({}, {}), ["font:3", "font:4", "fonts"]),
              "two of another original": (kept({"sourceStreamIndex": 3, "sourceIds": ["x"]}, {"sourceStreamIndex": 4, "sourceIds": ["x"]}), ["font:3", "font:4"])}
     t.eq("each font is lost by itself, by its index", {n: lost(add(font(3), font(4)), of_record=c) for n, (c, _) in fonts.items()}, {n: want for n, (_, want) in fonts.items()})
-    script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
+    script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass", "cues": LINES}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
     styled = lambda p: p["streams"][2].update(codec_name="ass")  # noqa: E731
     t.eq("and each styled subtitle whose script isn't kept", [lost(styled, of_record=c) for c in (script(), None)], [[], ["styledSubtitle:2", "styledSubtitles"]])
     named = lambda more, c: [k for k in lost(more, of_record=c) if ":" in k]  # noqa: E731
@@ -3963,7 +3996,7 @@ def test_variable_rate_and_colour(t):
 
         def of_manifest(m):
             m["scan"] = proven(packets=pictures, codec=codec, more={"frameRate": rate})["scan"]
-            top(frameRate=packaged)(m)
+            top(frameRate=packaged, pictures=round(1000 * rec.rate_of(packaged)))(m)
         return lost(of_probe, of_manifest, scanned={"packets": pictures})
 
     def check(what, cases, want):
@@ -4069,10 +4102,195 @@ def test_variable_rate_and_colour(t):
               "sha256": WHOLE, "endsAt": ORIGINAL["sizeBytes"], "chapters": 0,
               "firstFrame": {"primaries": None, "transfer": "bt709", "matrix": None, "sideData": []}}
     kept = lambda s: next(x for x in s["streams"] if x["type"] == "video").update(captionScan=copy.deepcopy(stored))  # noqa: E731
-    t.eq("a scan stored before record logic 19 still tells what it told: its title goes, and the two new names alone "
-         "keep one of a variable rate or of 4:4:4",
+    t.eq("a scan stored before record logic 19 still tells what it told: its title is held by the lines of its subtitle alone, which it "
+         "didn't count, and by the names of a variable rate or of 4:4:4",
          [lost(of_source=kept), lost(film(r_frame_rate="50/1"), of_source=kept), lost(film(pix_fmt="yuv444p"), of_source=kept)],
-         [[], ["frameRate"], ["chroma"]])
+         [["subtitleCues:2"], ["frameRate", "subtitleCues:2"], ["chroma", "subtitleCues:2"]])
+
+
+def test_starts_pictures_and_lines(t):
+    """Where a sound starts, how many pictures a package has and how many lines its subtitles have (record logic 20), each held to the
+    original: what is missing is named, what neither side says is, and a whole package goes, with what an ordinary one leaves."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+
+    def alike(ask):
+        said = [ask(m) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+
+    def lost(of_probe=None, of_manifest=None, of_record=None, scanned=(), of_source=None, reads=()):
+        source, probe, package = whole_title(rec, of_probe, of_manifest, scanned)
+        for change, doc in ((of_record, package), (of_source, source)):
+            if change:
+                change(doc)
+        return alike(lambda m: gate_of(m, source, probe, package, reads))
+    ren = lambda kind, n=0, **kw: (lambda k: k["renditions"][kind][n].update(kw))  # noqa: E731
+    both = lambda *changes: (lambda x: [c(x) for c in changes if c])  # noqa: E731
+    without = lambda kind, key: (lambda k: k["renditions"][kind][0].pop(key))  # noqa: E731
+
+    # ---- where a sound starts
+    late = lambda at, picture="0.000000": (lambda p: (p["streams"][1].update(start_time=at), p["streams"][0].update(start_time=picture)))  # noqa: E731
+    six = lambda **kw: both(lambda k: k["renditions"].update(audioSurround=[dict(k["renditions"]["audio"][0], id="s0", dir="hls/s0", channels=6)]), ren("audioSurround", **kw))  # noqa: E731
+    held = {"half a second late, packaged from 0": (late("0.500000"), ren("audio", startMs=0)), "from 0, half a second late in the package": (None, ren("audio", startMs=500)),
+            "half a second early in the package": (None, ren("audio", startMs=-500)), "51 ms late": (None, ren("audio", startMs=51)), "51 ms early": (None, ren("audio", startMs=-51)),
+            "the picture 80 ms late, the delay of its reordered pictures": (None, ren("video", startMs=80)),
+            "no word of the sound": (None, without("audio", "startMs")), "no word of the picture": (None, without("video", "startMs")), "null": (None, ren("audio", startMs=None)),
+            "true": (None, ren("audio", startMs=False)), "a text": (None, ren("audio", startMs="0")), "a broken number": (None, ren("audio", startMs=0.0)),
+            "more than a count holds": (None, both(ren("audio", startMs=1 << 63), ren("video", startMs=1 << 63))),
+            "a probe that doesn't say it": (late(None), None), "nor of its picture, though the file's is there": (lambda p: p["streams"][0].pop("start_time"), None), "one that is no number": (late("soon"), None)}
+    t.eq("a sound that starts earlier or later against the picture than in the original, by more than 50 ms, keeps it, and so does one of which either side doesn't say it: soundStart",
+         {n: lost(p, of_record=k) for n, (p, k) in held.items()}, dict.fromkeys(held, ["soundStart"]))
+    goes = {"where it was": (None, None), "half a second late in both": (late("0.500000"), None), "50 ms late": (None, ren("audio", startMs=50)), "50 ms early": (None, ren("audio", startMs=-50)),
+            "AAC's priming": (late("-0.021000"), ren("audio", startMs=0)), "priming counted on the other side": (late("0.021000"), ren("audio", startMs=0)),
+            "a package whose clock starts elsewhere": (None, both(ren("audio", startMs=5000), ren("video", startMs=5000))),
+            "a lower rung that says nothing": (None, lambda k: k["renditions"]["video"].append({x: v for x, v in k["renditions"]["video"][0].items() if x not in ("startMs", "pictures")}))}
+    t.eq("a whole one goes: where the sound starts against the picture is asked, not what either clock says, and 50 ms are what a codec and a rounding leave",
+         {n: lost(p, of_record=k) for n, (p, k) in goes.items()}, dict.fromkeys(goes, []))
+    # a clock of 1.4 s moves the plan's span, which the made-up reads are not of: soundStart alone is looked at
+    t.eq("so does one of a transport stream, whose clock starts at 1.4 s", [
+        "soundStart" in lost(late("1.394667", "1.400000"), of_record=ren("audio", startMs=x)) for x in (-5, 1395)], [False, True])
+    t.eq("the companion of more channels is held to it as well", [lost(of_manifest=six(startMs=x)) for x in (0, 500)], [[], ["soundStart"]])
+    mute = lambda p: p["streams"].pop(1)  # noqa: E731
+    t.eq("an original without a sound asks nothing of the start", lost(mute, lambda m: (m["renditions"].update(audio=[]), m["renditions"]["video"][0].update(startMs=None))), [])
+
+    # ---- how many pictures
+    top = lambda **kw: ren("video", **kw)  # noqa: E731
+    fewer = {"40 s of them missing inside": 24000, "three": 24997, "all": 0, "no number": None, "a text": "25000", "true": True, "below 0": -1, "twice as many": 50000, "more than its length holds": 25016}
+    t.eq("a package that lacks pictures of the original, says none or more than its length holds keeps it: pictures",
+         {n: lost(of_record=top(pictures=x)) for n, x in fewer.items()}, dict.fromkeys(fewer, ["pictures"]))
+    t.eq("and so does one that leaves the number out", lost(of_record=without("video", "pictures")), ["pictures"])
+    t.eq("one more or less at either end, and those that fill a gap of the tolerance, are a whole film's", {n: lost(of_record=top(pictures=n)) for n in (24998, 24999, 25001, 25015)},
+         dict.fromkeys((24998, 24999, 25001, 25015), []))
+    led = lambda m: m.update(scan=proven(leading=4, frames=24996)["scan"])  # noqa: E731
+    t.eq("the leading pictures of the stream, which no decoder gives, are not missed, and no other is", [lost(None, led, top(pictures=n)) for n in (24994, 24993)], [[], ["pictures"]])
+    slower = lambda n: both(top(frameRate="25/2", pictures=n))  # noqa: E731
+    t.eq("a package of half the rate has half of them: the rate is named, which a person may accept, and more that are missing are named beside it",
+         [lost(of_record=slower(n)) for n in (12500, 12498, 12497)], [["frameRate"], ["frameRate"], ["frameRate", "pictures"]])
+    source, probe, package = whole_title(rec)
+    unread = changed(package, lambda k: (k.pop("scan"), k["essence"].pop("scan"), k.update(sourceIds=[source["sourceId"]])))
+    fewer_unread = changed(unread, top(pictures=24000))
+    t.eq("the count is held to the read-through of any package of the title that proves the original; where none does the original is kept by its fields, and only a number that is missing is named",
+         [alike(lambda m, k=k, of=of: gate_of(m, source, probe, k, packages=of)) for k, of in (
+             (unread, [unread, package]), (fewer_unread, [fewer_unread, package]), (fewer_unread, [fewer_unread]), (changed(unread, without("video", "pictures")), [unread]))],
+         [[], ["pictures"], ["interlaced"], ["interlaced", "pictures"]])
+
+    # ---- how many lines
+    line = lambda **kw: (lambda k: k["subtitles"][0].update(kw))  # noqa: E731
+    counted = lambda *events: {"subtitles": [{"index": i, "events": n} for i, n in events]}  # noqa: E731
+    text = {"an empty one": line(cues=0), "a line less": line(cues=899), "no number": line(cues=None), "no word of the empty ones": line(emptyCues=None), "a text": line(cues="900"),
+            "true": line(cues=True), "every line without its text": line(emptyCues=900), "19 of 900 without": line(emptyCues=19)}
+    t.eq("a subtitle with fewer lines than its stream, with too many that have no text, or that doesn't say it is named by its stream: subtitleCues",
+         {n: lost(of_record=c) for n, c in text.items()}, dict.fromkeys(text, ["subtitleCues:2"]))
+    whole = {"split lines": (line(cues=1000), ()), "18 of 900 without a text": (line(emptyCues=18), ()), "a forced one of three lines, two without": (line(cues=3, emptyCues=2), counted((2, 3))),
+             "a stream without a line, which asks for no number": (line(cues=None, emptyCues=None), counted((2, 0)))}
+    t.eq("a whole one goes: a line split in two, a few without text, a forced track of a few lines, a stream that has none", {n: lost(of_record=c, scanned=s) for n, (c, s) in whole.items()}, dict.fromkeys(whole, []))
+    short = {"a forced one of one line, without its text": (line(cues=1, emptyCues=1), counted((2, 1))), "of three lines, all three": (line(cues=3, emptyCues=3), counted((2, 3))),
+             "a stream no scan counted": (None, counted()), "one whose packets don't tell it": (None, counted((2, None))), "another stream counted": (None, counted((3, 900)))}
+    t.eq("but not one that has no text at all, nor one whose lines the scan of the original didn't count", {n: lost(of_record=c, scanned=s) for n, (c, s) in short.items()}, dict.fromkeys(short, ["subtitleCues:2"]))
+    codec = lambda name: (lambda p: p["streams"][2].update(codec_name=name))  # noqa: E731
+    pgs = lambda **kw: both(lambda m: m["subtitles"][0].update(format="pgs", path="subs/0.sup"), line(**kw))  # noqa: E731
+    t.eq("a subtitle of pictures counts its pictures and what clears them, as its stream does, and has none without text",
+         [lost(codec("hdmv_pgs_subtitle"), pgs(cues=n, emptyCues=None)) for n in (900, 899, None)], [[], ["subtitleCues:2"], ["subtitleCues:2"]])
+    script = lambda **kw: both(line(cues=0, emptyCues=0), lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
+    t.eq("of a styled one the script is asked, and the text made from it is not; where no script is kept, that is",
+         [lost(codec("ass"), of_record=script(cues=n)) for n in (900, 899, None)] + [lost(codec("ass"), line(cues=n)) for n in (900, 899)],
+         [[], ["subtitleCues:2"], ["subtitleCues:2"], ["styledSubtitle:2", "styledSubtitles"], ["styledSubtitle:2", "styledSubtitles", "subtitleCues:2"]])
+    twice = lambda *cues: (lambda m: (m["subtitles"][0].update(cues=cues[0]), m["subtitles"].append(dict(m["subtitles"][0], id="s1", path="subs/1.vtt", cues=cues[1]))))  # noqa: E731
+    t.eq("one whole rendition of a stream is enough, whichever it is", [lost(of_manifest=twice(*c)) for c in ((899, 900), (900, 0), (899, 0))], [[], [], ["subtitleCues:2"]])
+    picture = lambda s: next(x for x in s["streams"] if x["type"] == "video")  # noqa: E731
+    unscanned = lambda s: (picture(s).pop("captionScan"), picture(s).pop("captionSignature"))  # noqa: E731
+    t.eq("where no scan of the original's packets is known its captions keep it, and of the lines only a number that is missing is named",
+         [[k for k in lost(of_record=c, of_source=unscanned) if k != "records"] for c in (line(cues=0), line(cues=None))], [["closedCaptions"], ["closedCaptions", "subtitleCues:2"]])
+    read = lambda n: [{"windows": picture(source)["captionWindows"], "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF,  # noqa: E731
+                       "scan": dict(picture(source)["captionScan"], **counted((2, n)))}]
+    uncounted = lambda s: picture(s)["captionScan"].pop("subtitles")  # noqa: E731
+    t.eq("a deletion's own scan counts them where the record's doesn't, and the larger of two counts holds", [lost(of_source=uncounted, reads=read(900)), lost(reads=read(901)), lost(reads=read(899))],
+         [[], ["subtitleCues:2"], []])
+    t.eq("a person may accept a line that is lost, and neither of the other two", [[k in m.NEVER_ACCEPTED for k in ("subtitleCues", "subtitleCues:2", "soundStart", "pictures")] for m in readers],
+         [[False, False, True, True]] * len(readers))
+    unknown = {"no list": {}, "a stream twice": counted((2, 9), (2, 9))["subtitles"], "an entry more": [{"index": 2, "events": 9, "codec": "ass"}], "one less": [{"index": 2}],
+               "a count below 0": counted((2, -1))["subtitles"], "a count as a text": counted((2, "9"))["subtitles"], "an index as a list": [{"index": [2], "events": 9}], "no entry": [None]}
+    t.eq("a scan whose count of the lines can't be read is none at all: the original's captions are not known",
+         {n: "closedCaptions" in lost(of_source=lambda s, x=x: picture(s)["captionScan"].update(subtitles=x)) for n, x in unknown.items()}, dict.fromkeys(unknown, True))
+
+    # several originals: the pictures and the lines of all of them
+    ids = [source["sourceId"], source["sourceId"][:-1] + "2"]
+    second = changed(source, lambda s: s.update(sourceId=ids[1]))
+
+    def joined(pictures=50000, cues=1800, of=ids):
+        k = changed(package, lambda k: (k.update(durationMs=2000000, sourceIds=ids), [x.update(durationMs=2000000, sourceIds=ids) for x in k["renditions"]["audio"]],
+                                        k["renditions"]["video"][0].update(durationMs=2000000, pictures=pictures), k["subtitles"][0].update(cues=cues, sourceIds=of)))
+        return alike(lambda m: sorted(set(m.version_gate(version_of((source, probe), (second, probe)), [source, second], k, None, [k], [probe, probe], [[], []])) - {"soundStart"}))
+    t.eq("a package of two originals has the pictures and the lines of both, two pictures for the ends of each, a subtitle of one those of that one",
+         [joined(), joined(pictures=49996), joined(pictures=49995), joined(cues=1799), joined(cues=900, of=ids[:1])],
+         [[], [], ["pictures"], [f"subtitleCues:{i}:2" for i in ids], [f"subtitleTrack:{ids[1]}:2"]])
+
+    why = lambda **kw: rec.version_gate(version_of((source, probe)), [source], changed(package, both(*kw.pop("of"))), None, [package], [probe], [[]])  # noqa: E731
+    said = why(of=(ren("audio", startMs=500), top(pictures=24000), line(cues=0)))
+    t.eq("each says what a person needs to know, in numbers", said, {
+        "soundStart": "sound 1 starts 500 ms later against the picture than in the original", "pictures": "its top video rendition has 24000 pictures, the original 25000",
+        "subtitleCues:2": "its subtitle of stream 2 has 0 lines, the original 900"})
+
+    # ---- what the records keep of a manifest's numbers
+    entry = {"startMs": -21, "pictures": 9, "cues": 7, "emptyCues": 0, "styled": {"path": "a.ass", "format": "ass", "cues": 6}}
+    kept = lambda e: [{k: v for k, v in r.items() if k in ("startMs", "pictures", "cues", "emptyCues", "styled")} for r in (  # noqa: E731
+        rec.video_rendition(e), rec.audio_rendition(e, 0), rec.subtitle_rendition(e, 0))]
+    none = [dict.fromkeys(("startMs", "pictures", "cues", "emptyCues"), x) for x in (None, "9", 9.5, True)] + [{}]
+    t.eq("a package's record keeps the numbers its manifest gives, each where it belongs, and none that is no whole number; a start alone may lie below 0",
+         [kept(entry), *(kept(x) for x in none), kept({"startMs": -1, "pictures": -1, "cues": -1, "emptyCues": -1})],
+         [[{"startMs": -21, "pictures": 9}, {"startMs": -21}, {"cues": 7, "emptyCues": 0, "styled": entry["styled"]}], *[[{}, {}, {}]] * 5, [{"startMs": -1}, {"startMs": -1}, {}]])
+
+    # ---- how the scan counts them
+    with tempfile.TemporaryDirectory() as tmp:
+        at = lambda name: os.path.join(tmp, name)  # noqa: E731
+        os.mkdir(at("bin"))
+        path = os.environ["PATH"]
+        streams = [{"index": 1, "codec_name": "subrip"}, {"index": 12, "codec_name": "mov_text"}, {"index": 5, "codec_name": "dvb_teletext"}]
+
+        def listed(text_, container="matroska,webm", of=streams):
+            """What the second reader of a scan says where ffprobe lists the packets of text_, and what it was asked."""
+            with open(at("bin/ffprobe"), "w") as f:
+                f.write(f"#!{sys.executable}\nimport sys\nopen({at('asked')!r}, 'w').write(' '.join(sys.argv[1:-1]))\nprint({text_!r}, end='')\n")
+            os.chmod(at("bin/ffprobe"), 0o755)
+            with open(at("o"), "wb") as f:
+                f.write(b"x")
+            os.environ["PATH"] = at("bin") + os.pathsep + path
+            try:
+                with open(at("o"), "rb", buffering=0) as f:
+                    told = rec.packets_again(rec.Opened(at("o"), f, container), {"index": 2}, [], time.monotonic() + 60, of)
+            finally:
+                os.environ["PATH"] = path
+            return told, open(at("asked")).read().split(" -show_entries ")[0].endswith("-select_streams 2")
+        packets = "2,5,0\n1,3,5\n0,400,8\n1,0,9\n2,7,408\n12,2,415\n12,3,417\n1,1,N/A\n5,40,420\n2,3,N/A\n"
+        t.eq("the second reader counts the packets of the subtitle streams that hold something, in the one read that lists the picture's, whose own count and place are what they are without them; "
+             "a text sample of two bytes in an MP4 is none, and teletext doesn't tell",
+             listed(packets), (((3, 15, True), (408, 10), [{"index": 1, "events": 2}, {"index": 12, "events": 1}, {"index": 5, "events": None}]), False))
+        t.eq("one of a transport stream tells of none of them, and a file without a subtitle has none: the picture's packets alone are listed",
+             [listed("5,0\n7,188\n", c, of) for c, of in (("mpegts", streams), ("matroska,webm", []))],
+             [(((2, 12, True), (188, 7), [{"index": i, "events": None} for i in (1, 12, 5)]), True), (((2, 12, True), (188, 7), []), True)])
+        t.eq("a line that is no packet, of whichever stream, is an error of that reader", [listed("2,5,0\n" + x)[0] for x in ("1,x,0\n", "x\n", "y,5,0\n", "2,y,0\n")], [None] * 4)
+
+        def ff(*args):
+            return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+        stamp = lambda n, comma=",": f"00:00:0{n // 2}{comma}{'500' if n % 2 else '000'}"  # noqa: E731
+        with open(at("lines.srt"), "w") as f:
+            f.write("".join(f"{n + 1}\n{stamp(n)} --> 00:00:0{n // 2}{',900' if n % 2 else ',400'}\n{text_}\n\n" for n, text_ in enumerate(("one", "two", "<i>three</i>", "{\\an8}", "five"))))
+        with open(at("lines.ass"), "w") as f:
+            f.write("[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                    + "".join(f"{kind}: 0,0:00:0{n}.00,0:00:0{n}.50,Default,,0,0,0,,line {n}\n" for n, kind in enumerate(("Dialogue", "Comment", "Dialogue", "Dialogue"))))
+        film = ("-f", "lavfi", "-i", "testsrc2=size=64x64:rate=25:duration=4", "-f", "lavfi", "-i", "sine=duration=4", "-i", at("lines.srt"), "-i", at("lines.ass"), "-map", "0", "-map", "1", "-map", "2", "-map", "3",
+                "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac")
+        made = bool(shutil.which("ffmpeg") and shutil.which("ffprobe")) and ff(*film, "-c:s", "copy", at("lines.mkv")) and ff(*film, "-c:s", "mov_text", at("lines.mp4"))
+        if not made:
+            t.skip("the lines of a real file counted", "no ffmpeg here that makes the clips")
+            if os.environ.get("LIBRARY_V2_CLIPS") == "required":
+                t.ok("the clips are made: CI installs ffmpeg for them (LIBRARY_V2_CLIPS=required)", False, "no ffmpeg")
+            return
+        scans = {n: rec.caption_scan(at(n), rec.ffprobe(at(n)))[0] for n in ("lines.mkv", "lines.mp4")}
+        t.eq("a scan of a real file counts the lines of its SubRip, one of nothing but a tag too, and of its ASS, a comment being none; in an MP4 the samples between two lines are none, nor is the line that was "
+             "nothing but a tag, which it keeps as such a sample",
+             {n: (x["complete"], x["packets"], x.get("subtitles")) for n, x in scans.items()},
+             {n: (True, 100, [{"index": 2, "events": lines}, {"index": 3, "events": 3}]) for n, lines in (("lines.mkv", 5), ("lines.mp4", 4))})
 
 
 def test_record_logic_number(t):
@@ -4508,26 +4726,33 @@ def test_whole_and_parts(t):
     second, other = changed(source, lambda s: s.update(sourceId=second_id)), changed(probe, lambda p: None)
     ids = [source["sourceId"], second_id]
     twice = lambda **kw: changed(package, lambda k: (k.update(durationMs=2000000, **kw), [  # noqa: E731
-        r.update(durationMs=2000000) for r in k["renditions"]["video"] + k["renditions"]["audio"]],
-        [x.update(sourceIds=ids) for x in k["renditions"]["audio"] + k["subtitles"]]))
+        r.update(durationMs=2000000) for r in k["renditions"]["video"] + k["renditions"]["audio"]], k["renditions"]["video"][0].update(pictures=50000),
+        [x.update(sourceIds=ids) for x in k["renditions"]["audio"] + k["subtitles"]], [x.update(cues=2 * LINES) for x in k["subtitles"]]))
     of_two = {"names both": twice(sourceIds=ids), "names neither": twice(), "names the first": twice(sourceIds=ids[:1]),
               "names them the other way": twice(sourceIds=ids[::-1]), "names them in a text": twice(sourceIds=" ".join(ids)),
               "names both, as long as the first": changed(package, lambda k: (k.update(sourceIds=ids), [x.update(sourceIds=ids) for x in k["renditions"]["audio"] + k["subtitles"]]))}
     pair = version_of((source, probe), (second, other))
 
     def both_of(m, k, version=pair, others=()):
-        return sorted(m.version_gate(version, [source, second], k, None, [k, *others], [probe, other], [[], []]))
-    t.eq("a version of two files is kept until its package names both, in their order (sources), and is as long as both (duration)",
+        # but soundStart, which every version of two files with a sound in the second has: the next test is of that
+        return sorted(set(m.version_gate(version, [source, second], k, None, [k, *others], [probe, other], [[], []])) - {"soundStart"})
+    mute = lambda x: changed(x, lambda d: d.update(streams=[s for s in d["streams"] if "audio" not in (s.get("type"), s.get("codec_type"))]))  # noqa: E731
+    silent = mute(second), changed(mute(other), lambda p: p["format"].update(nb_streams=2))
+    silent[0]["essence"] = dict(rec.source_essence(silent[0]["streams"], []), closedCaptionsKnown=True)
+    t.eq("where the sound of the second of two files starts in their package nothing says, so soundStart keeps them; where the second has no sound the first's alone is asked",
+         [alike(lambda m, b=b: sorted(m.version_gate(pair, [source, b[0]], of_two["names both"], None, [of_two["names both"]], [probe, b[1]], [[], []])))
+          for b in ((second, other), silent)], [["soundStart"], []])
+    t.eq("a version of two files is kept until its package names both, in their order (sources), and is as long as both (duration), with the pictures and the lines of both",
          {n: alike(lambda m, k=k: both_of(m, k)) for n, k in of_two.items()},
          {"names both": [], **dict.fromkeys(["names neither", "names the first", "names them the other way", "names them in a text"], ["sources"]),
-          "names both, as long as the first": ["duration"]})
+          "names both, as long as the first": ["duration", "pictures", *(f"subtitleCues:{i}:2" for i in ids)]})
     in_pq = {"primaries": "bt2020", "transfer": "smpte2084", "matrix": "bt2020nc", "sideData": []}
     t.eq("the first frame of each original is asked: one in PQ keeps a version packaged in SDR, whichever of the two it is",
          [alike(lambda m, x=x: sorted(m.version_gate(pair, x, of_two["names both"], None, [of_two["names both"]], [probe, other], [[], []]))) for x in (
-             [scanned(source, firstFrame=in_pq), second], [source, scanned(second, firstFrame=in_pq)])], [["hdr10Metadata", "videoRange"]] * 2)
+             [scanned(source, firstFrame=in_pq), second], [source, scanned(second, firstFrame=in_pq)])], [["hdr10Metadata", "soundStart", "videoRange"]] * 2)
     t.eq("whatever another version's package proves: one made of the first alone keeps both",
          alike(lambda m: both_of(m, package, others=[twice(sourceIds=ids)])),
-         sorted(["duration", "sources", *(f"{kind}:{i}:{n}" for i in ids for kind, n in (("audioTrack", 1), ("subtitleTrack", 2)))]))
+         sorted(["duration", "pictures", "sources", *(f"{kind}:{i}:{n}" for i in ids for kind, n in (("audioTrack", 1), ("subtitleTrack", 2)))]))
     of_one = {"names it": changed(package, lambda k: k.update(sourceIds=ids[:1])), "names another": changed(package, lambda k: k.update(sourceIds=ids[1:])),
               "null": changed(package, lambda k: k.update(sourceIds=None))}
     t.eq("a package of one file need not name it, and is held to the one it names",
@@ -4552,8 +4777,12 @@ def test_whole_and_parts(t):
         k = twice(sourceIds=ids)
         if change:
             change(k)
+        for x in k["subtitles"]:  # every one with the lines of both, and every script: these cases are of the tracks
+            x.update(cues=2 * LINES, emptyCues=0)
+            if isinstance(x.get("styled"), dict):
+                x["styled"]["cues"] = 2 * LINES
         k["essence"] = rec.package_essence(k, None, None)
-        return alike(lambda m: sorted(m.version_gate(version_of(a, b), [a[0], b[0]], k, None, [k], [a[1], b[1]], [[], []])))
+        return alike(lambda m: sorted(set(m.version_gate(version_of(a, b), [a[0], b[0]], k, None, [k], [a[1], b[1]], [[], []])) - {"soundStart"}))
     font = lambda i: {"index": i, "codec_type": "attachment", "codec_name": "ttf", "disposition": {}, "tags": {"mimetype": "font/ttf", "filename": f"{i}.ttf"}}  # noqa: E731
     with_fonts = lambda *at: (lambda p: p["streams"].extend(font(i) for i in at))  # noqa: E731
     files = lambda *of: (lambda k: k.update(fonts=[dict({"path": f"subs/{n}.ttf", "format": "ttf", "names": []}, **x) for n, x in enumerate(of)]))  # noqa: E731
@@ -4617,7 +4846,7 @@ def test_whole_and_parts(t):
     t.eq("a source that has no name is named by no version", {n: alike(lambda m, s=s: "sources" in gate_of(m, s, probe, package))
                                                              for n, s in nameless.items()}, dict.fromkeys(nameless, True))
     t.eq("nor is one named twice", alike(lambda m: sorted(m.version_gate(
-        dict(pair, sourceIds=ids[:1] * 2), [source, source], twice(sourceIds=ids[:1] * 2), None, [twice(sourceIds=ids[:1] * 2)], [probe, probe], [[], []]))), ["sources"])
+        dict(pair, sourceIds=ids[:1] * 2), [source, source], twice(sourceIds=ids[:1] * 2), None, [twice(sourceIds=ids[:1] * 2)], [probe, probe], [[], []]))), ["soundStart", "sources"])
     one = version_of((source, probe))
     versions = {"none": {}, "no list": dict(one, sourceIds=ids[0]), "an empty one": dict(one, sourceIds=[]), "another": dict(one, sourceIds=ids[1:]),
                 "both, one record": dict(one, sourceIds=ids), "one twice": dict(one, sourceIds=ids[:1] * 2)}
@@ -5015,12 +5244,13 @@ def test_ordinary_files(t):
 
         def of_all(k):
             k.update(durationMs=whole, sourceIds=[s["sourceId"] for s, _ in of])
-            k["renditions"]["video"][0].update(durationMs=round(video * 1000))
+            k["renditions"]["video"][0].update(durationMs=round(video * 1000), pictures=25000 * len(of))
             k["renditions"]["audio"][0].update(durationMs=whole, sourceIds=k["sourceIds"])
-            k["subtitles"][0].update(sourceIds=k["sourceIds"])
+            k["subtitles"][0].update(sourceIds=k["sourceIds"], cues=LINES * len(of))
             k["essence"] = rec.package_essence(k, None, None)
         k = changed(package_of_one, of_all)
-        return alike(lambda m: sorted(m.version_gate(version_of(*of), [s for s, _ in of], k, None, [k], [p for _, p in of], [[] for _ in of])))
+        # but soundStart, which every version of several files with a sound in a later one has
+        return alike(lambda m: sorted(set(m.version_gate(version_of(*of), [s for s, _ in of], k, None, [k], [p for _, p in of], [[] for _ in of])) - {"soundStart"}))
     package_of_one = whole_title(rec)[2]
     several = {"two, whole": (([10, 10], 2010), []), "two, 10 s short": (([10, 10], 2000), ["duration"]), "two, 11 s short": (([10, 10], 1999), ["duration"]),
                "two, short by the tolerance of each": (([10, 10], 2008.95), []), "two, by more": (([10, 10], 2008.9), ["duration"]),
@@ -11179,6 +11409,7 @@ def main():
                         ("what a package has less of, one by one", test_compared_one_by_one),
                         ("what a probe tells of an original, and what it can't", test_told_of_the_original),
                         ("a variable rate and colour detail", test_variable_rate_and_colour),
+                        ("where a sound starts, the pictures and the lines", test_starts_pictures_and_lines),
                         ("the number of the record logic", test_record_logic_number),
                         ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
