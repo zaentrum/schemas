@@ -4160,9 +4160,25 @@ def frame_lost(frame):
     return out
 
 
+def top_step_of(film):
+    """One over the frame rate the top rendition of a package is held to (frameRate), None where the probe of the original
+    (film, its picture) doesn't tell it. It is the plan's frame step (frame_step_of), the average, but r_frame_rate's where that
+    is above it by more than RATE_SLACK: the original's rate varies then, and a package at the average may have fewer
+    pictures than its fastest part. An original whose probe says no r_frame_rate is not known to have one rate.
+
+    MPEG-1 alone has, at one rate, an r_frame_rate of twice it: in a transport and a program stream ffprobe takes it from the
+    rate the stream states, and counts fields. MPEG-1 has neither field pictures nor repeated fields, so exactly twice the
+    average is one rate."""
+    step, fastest = frame_step_of(film), frame_step_of({"avg_frame_rate": film.get("r_frame_rate")})
+    if step is None or fastest is None:
+        return None
+    fields = film.get("codec_name") == "mpeg1video" and abs(step / fastest - 2) <= 2 * RATE_SLACK
+    return step if fields or step <= fastest * (1 + RATE_SLACK) else fastest
+
+
 def picture_lost(probe, package, frames=()):
     """What the top video rendition of a package doesn't have as the original's picture does, {key: why}: its frame rate
-    (frameRate), which is no higher either, as frames that were made up or a wrong count are no picture of it; its width as
+    (frameRate, top_step_of), which is no higher either, as frames that were made up or a wrong count are no picture of it; its width as
     shown (maxVideoWidth) and its range (videoRange), by its probe and its first frame (frames, of frames_told: one for each scan that
     read it, None for one that doesn't say). What either doesn't say is lost. So is the HDR10 metadata of a picture in PQ whose
     probe lists none, or of one whose first frame has it (hdr10Metadata), as it may lie in the stream alone, unless the package says that
@@ -4178,9 +4194,10 @@ def picture_lost(probe, package, frames=()):
     if film is None:
         return out
     top = gate_dict(next(iter(gate_list(gate_dict(package.get("renditions")).get("video"))), None))
-    step, rate = frame_step_of(film), rate_of(top.get("frameRate"))
+    step, rate = top_step_of(film), rate_of(top.get("frameRate"))
     if step is None or rate is None or not 1 - RATE_SLACK <= rate * step <= 1 + RATE_SLACK:
-        out["frameRate"] = f"the original has {film.get('avg_frame_rate')} frames a second, its package {top.get('frameRate')!r}"
+        out["frameRate"] = (f"the original has {film.get('avg_frame_rate')} frames a second, its r_frame_rate is "
+                            f"{film.get('r_frame_rate')}, its package has {top.get('frameRate')!r}")
     told, ratio, shown = film.get("sample_aspect_ratio"), top.get("sampleAspectRatio"), film.get("display_aspect_ratio")
     had, has = shown_width(film.get("width"), told), shown_width(top.get("width"), ratio)
     high, less = gate_count(film.get("height")), gate_count(top.get("height"))

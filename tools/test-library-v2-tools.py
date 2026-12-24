@@ -1231,12 +1231,12 @@ def proven(file=None, packets=25000, more=(), **verified):
 FFPROBE_71 = "ffprobe version 7.1 Copyright (c) 2007-2024 the FFmpeg developers"
 
 
-def whole_title(rec, of_probe=None, of_manifest=None):
+def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
     """A title whose original the whole gate lets go (version_gate names nothing), as (source record, its probe, package
     record): 1000 s of H.264, a stereo sound and a subtitle, both English, read by the plan's windows and a scan of
     every packet, no captions in either; and a package that carries all of it, whose scan proves the original whole
     frames. The record logic writes both records, from the probe and the manifest as of_probe and of_manifest change
-    them."""
+    them; scanned, what the scan of the packets says otherwise."""
     probe = {"format": {"filename": "original.mkv", "format_name": "matroska,webm", "start_time": "0.000000", "duration": "1000.000000",
                         "size": str(ORIGINAL["sizeBytes"]), "tags": {}}, "chapters": [],
              "streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "profile": "High", "pix_fmt": "yuv420p",
@@ -1272,7 +1272,7 @@ def whole_title(rec, of_probe=None, of_manifest=None):
                                   captions={film["index"]: {"windows": windows, "span": {"start": 0.0, "end": 1000.0}, "gop": 1.0, **READ_OF}},
                                   signature={film["index"]: clean_scan(1000.0, film["codec_name"], chapters=len(probe["chapters"]), firstFrame={
                                       "primaries": film.get("color_primaries"), "transfer": film.get("color_transfer"), "matrix": film.get("color_space"),
-                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]})})
+                                      "sideData": ["H.26[45] User Data Unregistered SEI message"]}, **dict(scanned))})
     package, _ = rec.package_record("0b5a4a55-0a8e-5c55-8f0e-3f6f2f1f7a11", manifest, [("subs/0.vtt", "0" * 64, 9)], source=source)
     return source, probe, package
 
@@ -3609,7 +3609,7 @@ def test_compared_one_by_one(t):
     t.eq("each of the rate, the width as shown and the range is a loss of its own",
          {n: of_picture(p, m) for n, (p, m, _) in pictures.items()}, {n: ["hdr10Metadata"] * (n == "PQ packaged as SDR") + [k] for n, (_, _, k) in pictures.items()})
     alike = {
-        "23.976 beside 24000/1001": (film(avg_frame_rate="24000/1001"), top(frameRate="23.976")),
+        "23.976 beside 24000/1001": (film(avg_frame_rate="24000/1001", r_frame_rate="24000/1001"), top(frameRate="23.976")),
         "a rounding of the rate": (None, top(frameRate="24.998")), "one up": (None, top(frameRate="25.002")),
         "2 px narrower": (None, top(width=1918)), "wide samples kept": (film(width=720, sample_aspect_ratio="64:45"), top(width=720, sampleAspectRatio="64:45")),
         "wide samples made square": (film(width=720, sample_aspect_ratio="64:45"), top(width=1024, sampleAspectRatio="1:1")),
@@ -3923,6 +3923,74 @@ def test_told_of_the_original(t):
     t.eq("a picture of square samples whose package has another shape, or that its probe says is shown in another than its size makes, is lost as one of others is: maxVideoWidth",
          {n: [k for k in lost(p, m) if k != "maxVideoHeight"] for n, (p, m) in shapes.items()}, dict.fromkeys(shapes, ["maxVideoWidth"]))
     t.eq("and one of its own shape goes, a side rounded to an even number too", {n: lost(p, m) for n, (p, m) in alike.items()}, dict.fromkeys(alike, []))
+
+
+def test_variable_rate_and_colour(t):
+    """A variable rate and colour detail (record logic 19). Where the probe's r_frame_rate is above its avg_frame_rate the top
+    rendition has that rate, or frameRate is named; an original whose picture has more colour detail than 4:2:0, or whose
+    pix_fmt doesn't say, is named chroma. A scan made before this still counts."""
+    rec = load_tool(RECORDS)
+    readers = [rec, load_tool(REBUILD)] + ([load_tool(VALIDATOR)] if have_jsonschema() else [])
+
+    def lost(of_probe=None, of_manifest=None, of_source=None, scanned=()):
+        source, probe, package = whole_title(rec, of_probe, of_manifest, scanned)
+        if of_source:
+            of_source(source)
+        said = [gate_of(m, source, probe, package) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+    film, top = lambda **kw: (lambda p: p["streams"][0].update(kw)), lambda **kw: (lambda m: m["renditions"]["video"][0].update(kw))  # noqa: E731
+
+    def rated(avg, r, packaged, codec="h264"):
+        """What is named of a title of 1000 s whose probe gives avg_frame_rate avg and r_frame_rate r (None: none), its top
+        rendition of packaged frames a second, and the read-through of its frames at the average."""
+        rate = r if avg == "0/0" else avg
+        num, den = (int(x) for x in rate.split("/"))
+
+        def of_probe(p):
+            p["streams"][0].update(avg_frame_rate=avg, r_frame_rate=r, codec_name=codec)
+            if r is None:
+                del p["streams"][0]["r_frame_rate"]
+
+        pictures = round(1000 * num / den)
+
+        def of_manifest(m):
+            m["scan"] = proven(packets=pictures, codec=codec, more={"frameRate": rate})["scan"]
+            top(frameRate=packaged)(m)
+        return lost(of_probe, of_manifest, scanned={"packets": pictures})
+
+    def check(what, cases, want):
+        t.eq(what, {n: rated(*c) for n, c in cases.items()}, dict.fromkeys(cases, want))
+
+    check("where r_frame_rate is above the average, a package below it keeps the original: frameRate", {
+        "50 then 25, at the average": ("5000/133", "50/1", "5000/133"), "50 and 25, packaged at 25": ("25/1", "50/1", "25/1"),
+        "between the two": ("25/1", "50/1", "40/1"), "just below r_frame_rate": ("25/1", "50/1", "49.99"),
+        "one picture of 1500 dropped, at the average": ("1499/60", "25/1", "1499/60")}, ["frameRate"])
+    check("one at r_frame_rate goes, within the rounding", {
+        "at r_frame_rate": ("5000/133", "50/1", "50/1"), "over an average of 25": ("25/1", "50/1", "50/1"),
+        "a rounding below": ("25/1", "50/1", "49.996"), "a rounding above": ("25/1", "50/1", "50.004"),
+        "a dropped picture, packaged at 25": ("1499/60", "25/1", "25/1")}, [])
+    check("and one above r_frame_rate is above the original's", {
+        "just above": ("25/1", "50/1", "50.01"), "twice as fast": ("25/1", "50/1", "100/1")}, ["frameRate"])
+    check("an r_frame_rate within the rounding of the average is not above it: the package is held to the average", {
+        "r a rounding above": ("25/1", "25002/1000", "24.998"), "the same number": ("24000/1001", "24000/1001", "23.976"),
+        "r below the average": ("25/1", "24/1", "25/1"), "no average, so r_frame_rate alone": ("0/0", "25/1", "25/1")}, [])
+    check("one more than the rounding above it is", {"r above": ("25/1", "25003/1000", "25/1")}, ["frameRate"])
+    check("a probe that doesn't say r_frame_rate doesn't tell that the rate is one: frameRate", {
+        n: ("25/1", r, "25/1") for n, r in {"none": None, "0/0": "0/0", "a number alone": "25", "a word": "fast", "empty": "",
+                                             "not a text": 25, "below one a second": "1/2"}.items()}, ["frameRate"])
+    check("MPEG-1 of one rate has an r_frame_rate of twice it, the rate of its fields, and goes at its rate", {
+        x: (x, r, x, "mpeg1video") for x, r in (("24000/1001", "48000/1001"), ("25/1", "50/1"), ("30000/1001", "60000/1001"))}, [])
+    check("twice within the rounding", {"MPEG-1": ("25/1", "50004/1000", "25/1", "mpeg1video")}, [])
+    check("no other r_frame_rate of MPEG-1 is that, and neither is a package at twice the rate", {
+        "a little under twice": ("25/1", "49/1", "25/1", "mpeg1video"), "a little over twice": ("25/1", "50015/1000", "25/1", "mpeg1video"),
+        "four times": ("25/1", "100/1", "25/1", "mpeg1video"), "50 then 25": ("5000/133", "50/1", "5000/133", "mpeg1video"),
+        "half again": ("25/1", "75/2", "25/1", "mpeg1video"), "packaged at its fields' rate": ("25/1", "50/1", "50/1", "mpeg1video")},
+        ["frameRate"])
+    check("nor is twice the average of another codec", {c: ("25/1", "50/1", "25/1", c) for c in ("h264", "hevc", "mpeg2video", "av1")},
+          ["frameRate"])
+    source, probe, package = whole_title(rec, film(r_frame_rate="50/1"))
+    why = rec.version_gate(version_of((source, probe)), [source], package, None, [package], [probe], [[]]).get("frameRate") or ""
+    t.ok("why names both rates", "25/1" in why and "50/1" in why, why)
 
 
 def test_contents_end(t):
@@ -11018,6 +11086,7 @@ def main():
                         ("the essence is computed, not taken", test_essence_computed),
                         ("what a package has less of, one by one", test_compared_one_by_one),
                         ("what a probe tells of an original, and what it can't", test_told_of_the_original),
+                        ("a variable rate and colour detail", test_variable_rate_and_colour),
                         ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
                         ("ordinary files", test_ordinary_files),
