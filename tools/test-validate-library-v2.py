@@ -1296,6 +1296,13 @@ CASES = [
     ("one that accepts its loss", True,
      lambda r: (after_scan_rule(r), edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(hdr10plus=True))),
                 accept(r, "hdr10Plus")), "OK", []),
+    # record logic 19: colour of more detail than 4:2:0 is a loss a person may accept
+    ("a deletion of an original in 4:4:4 that doesn't accept what that loses", False,
+     lambda r: (after_scan_rule(r), reprobe(gone_sources(r)[0], lambda d: probe_film(d).update(pix_fmt="yuv444p"))),
+     "deletes an original whose loss nobody accepted (chroma: ", []),
+    ("one that accepts it", True,
+     lambda r: (after_scan_rule(r), reprobe(gone_sources(r)[0], lambda d: probe_film(d).update(pix_fmt="yuv444p")),
+                accept(r, "chroma")), "OK", []),
     ("a deletion for a package made of another source", False,
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d.update(sourceIds=[NOWHERE]))),
      "deletes an original the gate keeps (sources: the version is made of 1 originals", []),

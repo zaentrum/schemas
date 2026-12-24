@@ -504,12 +504,17 @@ more colour detail than 4:2:0 holds (4:2:2, 4:4:4, 4:1:1, 4:4:0, RGB), by the or
 doesn't say (`CHROMA_HELD`). No record of a package states the sampling of its rendition, and every encode is 4:2:0, so such
 an original is named whatever its package says. Grey has no colour to lose.
 
-The picture's rate is held to the original's (`frameRate`, `top_step_of`). The top rendition has the probe's `avg_frame_rate`,
-within one part in 10,000. Where `r_frame_rate` is above that average by more, the original's rate varies, and a package at
-the average may have fewer pictures than its fastest part: the top rendition has `r_frame_rate` then. A rendition faster than
-the rate it is held to is named too. A probe that says no `r_frame_rate` doesn't tell that the rate is one, and `frameRate`
-is named. MPEG-1 alone has an `r_frame_rate` of twice its rate in a transport and a program stream, the rate of its fields:
-exactly twice the average is one rate there, and for no other codec.
+The picture's rate is held to the original's (`frameRate`, `top_step_of`). Where the probe's `avg_frame_rate` and
+`r_frame_rate` agree within one part in 10,000, the top rendition has the average, within as much. Where `r_frame_rate` is
+above the average by more, the original's rate varies, and a package at the average may have fewer pictures than its fastest
+part: the top rendition has `r_frame_rate` then, and a faster one is named too. Where `r_frame_rate` is below the average by
+more, the pictures come faster somewhere than `ffprobe` saw at the start, and no rate is known that keeps them: `frameRate` is
+named whatever the package has. Such a file is of one rate all the same where the average holds no more than one picture more
+than `r_frame_rate` does in the length of the stream (its `duration`): a last picture that lasts shorter than the others, and
+times rounded to milliseconds, leave that much in a short file. A probe that says no `r_frame_rate` doesn't tell that the rate
+is one, and `frameRate` is named. MPEG-1 alone has an `r_frame_rate` of twice its rate in a transport and a program stream,
+the rate of its fields: exactly twice the average is one rate there, and for no other codec. So a contrived MPEG-1 stream
+whose times run at twice its header's rate and later below it, at that rate on average, passes for one of one rate.
 
 Two things a scan of the packets tells beside the probe. A probe may give the colours a container writes, and the stream may say
 others, so the scan keeps what the first decoded frame says of its colours and its side data (`firstFrame`): the wider range of
@@ -570,7 +575,7 @@ its own, or keeps the original:
 | how good the picture and the sound are, their codec and bitrate | A package is an encode, and smaller than its original by design. That it is one, of a known encoder, is asked (`copiedPicture`) |
 | colours, but for range, depth and sampling | The primaries and the matrix are the encoder's to keep, and no record of a rendition states them |
 | the colour sampling of a rendition | No record states it. An original of more than 4:2:0 is named whatever the package holds (`chroma`) |
-| a variable rate that the probe doesn't show | A Matroska file's header gives one rate as `r_frame_rate` and `avg_frame_rate` alike, and a transport stream's average is taken from its start. What holds such a file is the count of its pictures against its length, within a frame and 0.5 s (`interlaced`: no read-through proves it). A faster stretch that adds no more pictures than a frame and 0.5 s hold at that rate is not seen |
+| a variable rate that the probe doesn't show | `frameRate` asks how the probe's `avg_frame_rate` and `r_frame_rate` stand to each other. An MP4 that gets slower or faster later is named where the two differ by more than one part in 10,000. It passes where faster pictures leave the average within that of `r_frame_rate` (about 1.08 s of 50 a second in 3 hours of 25), where they are no more than one picture more (which is more than that only in a file of under 10,000 pictures), and where faster and slower stretches cancel out in the average. A Matroska file's header gives one rate as both, and a transport stream may give both alike (one of 50 a second and then 25 does). What holds such a file is the count of its pictures against its length, within a frame and 0.5 s (`interlaced`: no read-through proves it); a faster stretch that adds no more pictures than a frame and 0.5 s hold at that rate is not seen |
 | metadata of a scene's light behind the first frame, but for HDR10+ | No probe lists it, and one frame is decoded. What the probe or that frame has is asked (`pictureMetadata`) |
 | what a picture's HDR10 metadata says | Only that the package has it is asked (`hdr10Metadata`). No record of a rendition states its values, so other ones than the original's are not seen |
 | a range that changes behind the first frame | One frame is decoded, and it stands for the picture |
@@ -1038,15 +1043,21 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   the probe that is kept, so no original is read again.
   - *A variable rate*: the package was held to the average, so an original with 50 pictures a second in one half and 25 in the
     other went with a package at 37.6, or at 25. Where `r_frame_rate` is above the average, the top rendition has
-    `r_frame_rate`, or `frameRate` is named; a package at that rate is no longer named as faster than the original. A probe
-    that says no `r_frame_rate` is named too.
+    `r_frame_rate`, or `frameRate` is named; a package at that rate is no longer named as faster than the original. `ffprobe`
+    takes `r_frame_rate` from the pictures at the start, so one that gets faster later has it below the average (25 a second
+    for 60 s, then 50): `frameRate` is named there, unless the average holds no more than one picture more than
+    `r_frame_rate` in the length of the stream. A probe that says no `r_frame_rate` is named too.
   - *Colour detail*: an original in 4:4:4 or 4:2:2 went with a package in 4:2:0. It is a loss by a name of its own, `chroma`,
     which a person may accept; so is a `pix_fmt` that is unknown or missing.
 
   An original of one rate in 4:2:0 or grey goes as it did. One whose average lies under its `r_frame_rate` by more than one part
-  in 10,000 is held now: an MP4 of a short film with one picture dropped is one. **Nothing else changes**: not what the
-  module writes, not the plan, not the shape of a scan. A record written before stays valid, and a scan made before counts as
-  it did.
+  in 10,000 is held now: an MP4 of a short film with one picture dropped is one, and so is one whose last picture lasts longer
+  than the others. **Nothing else changes**: not what the module writes, not the plan, not the shape of a scan. A record written
+  before stays valid, and a scan made before counts as it did.
+
+  A deletion event written before this can be refused now, while its version's records are there: one dated 2026-12-23 or
+  later that doesn't accept `chroma` or `frameRate` where the gate names it, and one of any date that accepted `frameRate` for
+  a package at the `r_frame_rate` of an original whose rate varies, which is more than the gate names now.
 
 - **2026-12-24** — right before a deletion, each playlist is held to the length its record says (`playlist_short`). A package of
   half a film whose record gave the full length let its original go: the check of the records took the length as stated, and

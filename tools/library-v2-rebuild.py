@@ -2034,9 +2034,16 @@ def frame_lost(frame):
 
 def top_step_of(film, container):
     """One over the frame rate the top rendition of a package is held to (frameRate), None where the probe of the original
-    (film, its picture) doesn't tell it. It is the plan's frame step (frame_step_of), the average, but r_frame_rate's where that
-    is above it by more than RATE_SLACK: the original's rate varies then, and a package at the average may have fewer
-    pictures than its fastest part. An original whose probe says no r_frame_rate is not known to have one rate.
+    (film, its picture) doesn't tell it. It is the plan's frame step (frame_step_of), the average, where the probe's two rates
+    agree within RATE_SLACK. An r_frame_rate above the average is the one: the original's rate varies, and a package at the
+    average may have fewer pictures than its fastest part. An original whose probe says no r_frame_rate is not known to have one
+    rate.
+
+    An r_frame_rate below the average by more than RATE_SLACK doesn't tell the rate either: ffprobe takes it from the pictures
+    at the start, so a file that gets faster later has the slower rate there, and no rate is known that keeps its pictures.
+    Only where the average has no more than one picture more than r_frame_rate holds in the length of the stream (its duration,
+    which the probe then has to say) is it one rate: a last picture that lasts shorter than the others, and times rounded to
+    milliseconds, leave that much in a short file.
 
     MPEG-1 alone has, at one rate, an r_frame_rate of twice it in a transport and a program stream (container, the probe's
     format_name): ffprobe takes it there from the rate the stream states, and counts fields. MPEG-1 has neither field pictures
@@ -2045,8 +2052,15 @@ def top_step_of(film, container):
     if step is None or fastest is None:
         return None
     streamed = film.get("codec_name") == "mpeg1video" and container in CONTAINERS[2:4]
-    fields = streamed and abs(step / fastest - 2) <= 2 * RATE_SLACK
-    return step if fields or step <= fastest * (1 + RATE_SLACK) else fastest
+    if streamed and abs(step / fastest - 2) <= 2 * RATE_SLACK:
+        return step
+    if step > fastest * (1 + RATE_SLACK):
+        return fastest
+    if fastest > step * (1 + RATE_SLACK):
+        seconds = gate_seconds(film.get("duration"))
+        if seconds is None or seconds <= 0 or seconds * (1 / step - 1 / fastest) > 1 + RATE_SLACK:
+            return None
+    return step
 
 
 def picture_lost(probe, package, frames=()):

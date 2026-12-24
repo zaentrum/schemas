@@ -3981,8 +3981,39 @@ def test_variable_rate_and_colour(t):
         "just above": ("25/1", "50/1", "50.01"), "twice as fast": ("25/1", "50/1", "100/1")}, ["frameRate"])
     check("an r_frame_rate within the rounding of the average is not above it: the package is held to the average", {
         "r a rounding above": ("25/1", "25002/1000", "24.998"), "the same number": ("24000/1001", "24000/1001", "23.976"),
-        "r below the average": ("25/1", "24/1", "25/1"), "no average, so r_frame_rate alone": ("0/0", "25/1", "25/1")}, [])
+        "r a rounding below": ("25/1", "24998/1000", "25/1"), "no average, so r_frame_rate alone": ("0/0", "25/1", "25/1")}, [])
     check("one more than the rounding above it is", {"r above": ("25/1", "25003/1000", "25/1")}, ["frameRate"])
+    # an r_frame_rate below the average: ffprobe takes it from the start of a file, so one that gets faster later has it
+    check("an r_frame_rate below the average keeps the original too: its pictures come faster somewhere", {
+        "25, then 50": ("125/4", "25/1", "125/4"), "packaged at r_frame_rate": ("125/4", "25/1", "25/1"),
+        "24, then 30": ("27/1", "24/1", "27/1"), "r below the average": ("25/1", "24/1", "25/1")}, ["frameRate"])
+
+    def paced(avg, r, seconds, packaged=None):
+        """Whether each copy names frameRate for a picture of avg_frame_rate avg and r_frame_rate r that lasts seconds (None:
+        its probe says no duration), its package at packaged, the average where that is None."""
+        picture = {"codec_type": "video", "codec_name": "h264", "avg_frame_rate": avg, "r_frame_rate": r}
+        if seconds is not None:
+            picture["duration"] = seconds
+        probe = {"format": {"format_name": rec.CHAPTER_CONTAINER}, "streams": [picture]}
+        package = {"renditions": {"video": [{"frameRate": packaged or avg}]}}
+        said = ["frameRate" in m.picture_lost(probe, package) for m in readers]
+        return said[0] if said == [said[0]] * len(readers) else said
+
+    one = {"a last picture of 0.04 of one's time, 25 for 2 s": ("160000/6277", "25/1", "1.961563"),
+           "times rounded to milliseconds, 23.976 for 1 s": ("24/1", "24000/1001", "1.000000"),
+           "a last picture of no time at all": ("1250/49", "25/1", "1.960000"),
+           "one picture over, exactly": ("51/2", "25/1", "2.000000")}
+    t.eq("a file that has no more than one picture more than r_frame_rate holds in its length goes",
+         {n: paced(*c) for n, c in one.items()}, dict.fromkeys(one, False))
+    more = {"a little over one picture": ("2552/100", "25/1", "2.000000"), "25 for 60 s, then 50 for 20 s": ("125/4", "25/1", "80.000000"),
+            "24 for 60 s, then 30 for 60 s": ("27/1", "24/1", "120.000000"), "25 for 60 s, then 50 for 1 s": ("1550/61", "25/1", "61.000000"),
+            "packaged at r_frame_rate": ("125/4", "25/1", "80.000000", "25/1")}
+    t.eq("one that has more is named, whatever its package's rate", {n: paced(*c) for n, c in more.items()},
+         dict.fromkeys(more, True))
+    untold = {n: ("24/1", "24000/1001", d) for n, d in {"none": None, "N/A": "N/A", "nothing": "0.000000", "below nothing": "-1.000000",
+                                                        "not a number": "nan", "true": True}.items()}
+    t.eq("nor does one go whose probe doesn't say how long its picture is", {n: paced(*c) for n, c in untold.items()},
+         dict.fromkeys(untold, True))
     check("a probe that doesn't say r_frame_rate doesn't tell that the rate is one: frameRate", {
         n: ("25/1", r, "25/1") for n, r in {"none": None, "0/0": "0/0", "a number alone": "25", "a word": "fast", "empty": "",
                                              "not a text": 25, "below one a second": "1/2"}.items()}, ["frameRate"])
@@ -3997,7 +4028,8 @@ def test_variable_rate_and_colour(t):
         n: (*c, "mpeg1video", "mpegts") for n, c in {
             "a little under twice": ("25/1", "49/1", "25/1"), "a little over twice": ("25/1", "50015/1000", "25/1"),
             "four times": ("25/1", "100/1", "25/1"), "50 then 25": ("5000/133", "50/1", "5000/133"),
-            "half again": ("25/1", "75/2", "25/1"), "packaged at its fields' rate": ("25/1", "50/1", "50/1")}.items()},
+            "half again": ("25/1", "75/2", "25/1"), "packaged at its fields' rate": ("25/1", "50/1", "50/1"),
+            "three roundings under twice": ("25/1", "49992/1000", "25/1"), "three roundings over twice": ("25/1", "50008/1000", "25/1")}.items()},
         ["frameRate"])
     t.eq("twice the average of MPEG-1 is one rate in no other container",
          {c: "frameRate" in rated("25/1", "50/1", "25/1", "mpeg1video", c) for c in (rec.CONTAINERS[0], rec.CONTAINERS[1], "avi")},
@@ -4028,7 +4060,8 @@ def test_variable_rate_and_colour(t):
     t.eq("and so may none at all", "chroma" in lost(lambda p: p["streams"][0].pop("pix_fmt")), True)
     t.eq("no word of the package's codec says otherwise, nor one of a profile that may hold 4:4:4",
          lost(film(pix_fmt="yuv444p"), top(codec="hev1.4.10.L120.B0")), ["chroma"])
-    t.eq("a person may accept it", "chroma" in rec.NEVER_ACCEPTED, False)
+    t.eq("a person may accept it, and frameRate, by every copy of the gate",
+         [[x for x in ("chroma", "frameRate") if x in m.NEVER_ACCEPTED] for m in readers], [[]] * len(readers))
 
     # a scan of form 4 as record logic 17 and 18 wrote one, in a source record: the plan and its form are the same
     stored = {"form": 4, "codec": "h264", "complete": True, "packets": 25000, "span": {"start": 0.0, "end": 1000.0},
