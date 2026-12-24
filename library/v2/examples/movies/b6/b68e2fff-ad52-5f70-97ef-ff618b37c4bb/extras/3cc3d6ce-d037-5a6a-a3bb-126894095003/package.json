@@ -28,7 +28,9 @@
         "sourceStreamIndex": 0,
         "videoRange": "SDR",
         "encoder": "hevc_nvenc",
-        "durationMs": 90000
+        "pictures": 2160,
+        "durationMs": 90000,
+        "startMs": 0
       }
     ],
     "audio": [
@@ -49,7 +51,8 @@
         "purposeFrom": "assumed",
         "variant": null,
         "original": true,
-        "durationMs": 90000
+        "durationMs": 90000,
+        "startMs": 0
       }
     ]
   },

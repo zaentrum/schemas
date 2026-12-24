@@ -197,6 +197,32 @@ def after_scan_rule(r):
     rename_event(deletion(r), "20261224T081500Z-f2c3e669-original-deleted")
 
 
+def after_counts_rule(r):
+    """The movie's deletion as one made since a deletion is held to where the sounds start and to how many pictures and
+    lines the package has (record logic 20), on 2 January 2027."""
+    edit(deletion(r), lambda d: d.update(at="2027-01-02T08:15:00Z"))
+    rename_event(deletion(r), "20270102T081500Z-f2c3e669-original-deleted")
+
+
+def keeps_subtitle(r, **counts):
+    """The package of the movie's deleted original with its subtitle, stream 2, as WebVTT, which it dropped: counts, what
+    its record says of the lines; and the deletion accepts the loss of that subtitle no more."""
+    vp = gone(r)
+    os.makedirs(os.path.join(vp, "subs"), exist_ok=True)
+    with open(os.path.join(vp, "subs", "0.vtt"), "w") as f:
+        f.write("WEBVTT\n")
+
+    def change(d):
+        d["subtitles"] = [{"id": "sub0", "path": "subs/0.vtt", "language": "eng", "title": "", "default": False,
+                           "forced": False, "format": "webvtt", "visible": True, "sourceStreamIndex": 2,
+                           "purpose": "dialogue", "purposeFrom": "assumed", "variant": None, **counts}]
+        d["fidelity"].update(losses=[x for x in d["fidelity"]["losses"] if x["sourceStreamIndex"] != 2], droppedSourceStreams=[])
+        d["essence"].update(subtitleLanguages=["en"], subtitleTracks=1)
+    edit_raw(pkg(vp), change)
+    rechecksum(vp)
+    edit(deletion(r), lambda d: d.update(accepted=[x for x in d["accepted"] if not x.startswith("subtitle")]))
+
+
 def read_file(record):
     """What a scan of the file a source record describes says of the file it read: its size and its qh1."""
     return {"sizeBytes": record["file"]["sizeBytes"], "qh1": record["file"]["fixity"]["qh1"]}
@@ -1233,6 +1259,50 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].pop("durationMs"))),
      "deletes an original the gate keeps (duration: its top video rendition does not say that it lasts to the end (None ms))", []),
     ("a deletion that accepts another length", False, lambda r: accept(r, "duration"), "accepted names duration, which no deletion accepts", []),
+    # record logic 20: where the sounds start, how many pictures and how many lines, held from 2027-01-01 on
+    ("a deletion from 2027-01-01 on for a package that has its sounds in step and all its pictures", True, after_counts_rule, "OK", [],
+     "doesn't show that it has"),
+    ("one for a package whose sound starts half a second late", False,
+     lambda r: (after_counts_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
+     "deletes an original the gate keeps (soundStart: sound 1 starts 500 ms later against the picture than in the original", []),
+    ("the same, made before 2027-01-01: a note", True,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=500))),
+     "deleted, before 2027-01-01, an original whose package doesn't show that it has its sounds in step, all its pictures "
+     "and all its lines (soundStart: ", []),
+    ("one for a package that says neither where it starts nor its pictures", False,
+     lambda r: (after_counts_rule(r), edit(pkg(gone(r)), lambda d: [x.pop(k, None) for x in d["renditions"]["video"] + d["renditions"]["audio"]
+                                                                    for k in ("startMs", "pictures")])),
+     "deletes an original the gate keeps (pictures: its package does not say how many pictures", []),
+    ("the same, made before 2027-01-01: a note, as every package on disk is", True,
+     lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: [x.pop(k, None) for x in d["renditions"]["video"] + d["renditions"]["audio"]
+                                                                  for k in ("startMs", "pictures")])),
+     "deleted, before 2027-01-01, an original whose package doesn't show that it has", [], "before 2026-12-23"),
+    ("one for a package with a thousand pictures less", False,
+     lambda r: (after_counts_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].update(pictures=16616))),
+     "deletes an original the gate keeps (pictures: its top video rendition has 16616 pictures, the original 17616", []),
+    ("one that accepts lost pictures", False, lambda r: accept(r, "pictures"), "accepted names pictures, which no deletion accepts", []),
+    ("one that accepts a sound out of step", False, lambda r: accept(r, "soundStart"), "accepted names soundStart, which no deletion accepts", []),
+    ("one for a package with every line of its subtitle", True,
+     lambda r: (after_counts_rule(r), keeps_subtitle(r, cues=900, emptyCues=0)), "OK", ["--check-checksums"], "doesn't show that it has"),
+    ("one for a package with half the lines of its subtitle", False,
+     lambda r: (after_counts_rule(r), keeps_subtitle(r, cues=450, emptyCues=0)),
+     "deletes an original whose loss nobody accepted (subtitleCues:2: ", []),
+    ("the same, accepted by a person", True,
+     lambda r: (after_counts_rule(r), keeps_subtitle(r, cues=450, emptyCues=0), accept(r, "subtitleCues:2")), "OK", []),
+    ("the same, made before 2027-01-01: a note", True,
+     lambda r: (after_scan_rule(r), keeps_subtitle(r, cues=450, emptyCues=0)),
+     "deleted, before 2027-01-01, an original whose package doesn't show that it has", []),
+    ("one that accepts lost lines of a subtitle that has them all", False,
+     lambda r: (after_counts_rule(r), keeps_subtitle(r, cues=900, emptyCues=0), accept(r, "subtitleCues:2")),
+     "accepted names subtitleCues:2, which the records do not say the package failed to carry", []),
+    ("a package that says how many pictures it has as a text", False,
+     lambda r: edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].update(pictures="17616")), "'17616' is not of type 'integer'", []),
+    ("a package that says less than no cues", False,
+     lambda r: edit(pkg(version_of(episode(r, 1), True)), lambda d: d["subtitles"][0].update(cues=-1)), "-1 is less than the minimum of 0", []),
+    ("a package whose sound starts before 0", True,
+     lambda r: edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].update(startMs=-21)), "OK", []),
+    ("the scan of a deletion that lists a subtitle without its events", False,
+     lambda r: edit(deletion(r), lambda d: d["captionsRead"].update(scan=clean_scan(subtitles=[{"index": 2}]))), "'events' is a required property", []),
     ("a deletion for a package whose sound names no stream, nobody told", False,
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["audio"][0].pop("sourceStreamIndex")),
                 edit(deletion(r), lambda d: d["accepted"].remove("audioChannels:1"))),

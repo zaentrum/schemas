@@ -96,6 +96,12 @@
       "sha256": "sha256:abd48ef6fa4b296b2a05ce91a672139446a2bf937351dd7d0646f39b10e8c989",
       "endsAt": 6300000000,
       "chapters": 2,
+      "subtitles": [
+        {
+          "index": 2,
+          "events": 900
+        }
+      ],
       "firstFrame": {
         "primaries": null,
         "transfer": null,

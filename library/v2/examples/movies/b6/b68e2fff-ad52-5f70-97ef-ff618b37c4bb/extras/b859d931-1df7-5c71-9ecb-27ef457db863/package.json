@@ -28,7 +28,9 @@
         "sourceStreamIndex": 0,
         "videoRange": "SDR",
         "encoder": "hevc_nvenc",
-        "durationMs": 300000
+        "pictures": 7200,
+        "durationMs": 300000,
+        "startMs": 0
       }
     ],
     "audio": [
@@ -49,7 +51,8 @@
         "purposeFrom": "assumed",
         "variant": null,
         "original": true,
-        "durationMs": 300000
+        "durationMs": 300000,
+        "startMs": 0
       }
     ]
   },
@@ -66,7 +69,9 @@
       "sourceStreamIndex": 2,
       "purpose": "dialogue",
       "purposeFrom": "assumed",
-      "variant": null
+      "variant": null,
+      "cues": 120,
+      "emptyCues": 0
     }
   ],
   "trickplay": {

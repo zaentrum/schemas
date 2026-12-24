@@ -191,14 +191,15 @@ def whole_sha256(file):
     return sha(("every byte of " + file["fixity"]["qh1"]).encode())
 
 
-def packet_scan(duration_s, codec, file, chapters=0):
+def packet_scan(duration_s, codec, file, chapters=0, streams=()):
     """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature and no
     HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block), which
-    holds so many chapters."""
+    holds so many chapters and, of the subtitles among streams, the events their records say."""
+    subtitles = [{"index": st["index"], "events": st["events"]} for st in streams if st["type"] == "subtitle"]
     return {"form": 4, "codec": codec, "complete": True, "packets": int(duration_s * 24),
             "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
             "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file),
-            "endsAt": file["sizeBytes"], "chapters": chapters,
+            "endsAt": file["sizeBytes"], "chapters": chapters, **({"subtitles": subtitles} if subtitles else {}),
             "firstFrame": {"primaries": None, "transfer": None, "matrix": None, "sideData": []}}
 
 
@@ -276,7 +277,7 @@ def probe_stream(st):
         tags["NUMBER_OF_FRAMES"] = str(st["events"])
     out = {"index": st["index"], "codec_type": st["type"], "codec_name": st.get("codec"), "disposition": raw, "tags": tags}
     if st["type"] == "audio":
-        out["channels"] = st["channels"]
+        out.update(channels=st["channels"], start_time="0.000000")
     if st["type"] == "video":
         out.update(width=st.get("width"), height=st.get("height"), start_time="0.000000",
                    avg_frame_rate=st.get("frameRate") or "24/1", r_frame_rate=st.get("frameRate") or "24/1",
@@ -413,12 +414,14 @@ def package_record(vdir, pid, role, duration_ms, ren, pkg_essence, losses, size_
                    folders=PACKAGE_DIRS, hls=None, scan=None, source_ids=()):
     """The record and the package files must already be written: the checksums cover them. Closes
     the chain: checksums, then package.json with their hash, then .complete with package.json's. Every rendition says
-    that it lasts to the end, and every video one its range and what encoded it, which the deletion gate asks for."""
+    where it starts and that it lasts to the end, and every video one its range, what encoded it and how many pictures it
+    has, 24 a second, which the deletion gate asks for; how many cues a subtitle has is said where it is made."""
     for v in ren["video"]:
         v.setdefault("videoRange", "PQ" if v["hdr"] else "SDR")
         v.setdefault("encoder", "hevc_nvenc")
+        v["pictures"] = duration_ms * 24 // 1000
     for r in ren["video"] + ren["audio"] + ren.get("audioSurround", []):
-        r["durationMs"] = duration_ms
+        r.update(durationMs=duration_ms, startMs=0)
     doc = {
         "schema": "zaentrum.library.package/2", "packageId": pid, "createdAt": created,
         "packagedBy": "packager example", "state": "complete", "role": role, "durationMs": duration_ms,
@@ -545,7 +548,8 @@ def movie():
                     "subtitleTrack:2"],
           captionsRead={**caption_read(734.0, captions=False, counted=True),
                         "sizeBytes": src1["file"]["sizeBytes"], "qh1": src1["file"]["fixity"]["qh1"],
-                        "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"], len(chapters)), "at": "2026-09-20T08:00:00Z"})
+                        "scan": packet_scan(734.0, src1["streams"][0]["codec"], src1["file"], len(chapters),
+                                            src1["streams"]), "at": "2026-09-20T08:00:00Z"})
 
     # --- version two: the director's cut, in two files, both kept next to the package, each under the
     # name the library gives a part. What the names they arrived under and their folder claimed is in labels.
@@ -593,7 +597,7 @@ def movie():
                        subtitles=[{"id": "sub0", "path": "subs/0.vtt", "language": "eng", "title": "",
                                    "default": False, "forced": False, "format": "webvtt", "visible": True,
                                    "sourceStreamIndex": 2, "purpose": "dialogue", "purposeFrom": "assumed",
-                                   "variant": None}],
+                                   "variant": None, "cues": 120, "emptyCues": 0}],
                        recipe={"video": "hevc re-encode", "audio": "aac-lc 2ch 192k", "subtitles": "text -> webvtt"},
                        created=EXTRA_PACKAGED, record="extra.json", originals=record["originalFiles"],
                        folders=EXTRA_DIRS)
@@ -715,6 +719,8 @@ def episode_version(edir, vid, pid, sid, original, tracks, ladder, created_at, p
                 {"id": "sub2", "path": "subs/2.vtt", "language": "eng", "title": "SDH", "default": False,
                  "forced": False, "format": "webvtt", "visible": True, "sourceStreamIndex": 5, "purpose": "sdh",
                  "purposeFrom": "disposition", "variant": None}]
+        for s in subs:  # as many as its stream has events; the file itself is a placeholder, as the segments are
+            s.update(cues=subtitle(s["sourceStreamIndex"], None, forced=s["forced"])["events"], emptyCues=0)
         for i in range(3):
             write(os.path.join(vdir, "subs", f"{i}.vtt"), b"WEBVTT\n")
     losses = [{"kind": "audio-downmix", "detail": "6ch -> 2ch (a0)", "sourceStreamIndex": 1},
@@ -739,7 +745,8 @@ def episode_version(edir, vid, pid, sid, original, tracks, ladder, created_at, p
                                  "group": "audio-surround", "name": "English 5.1"}]
         subs = [{"id": "sub0", "path": "subs/0.vtt", "language": "ger", "title": "Deutsch", "default": False,
                  "forced": False, "format": "webvtt", "visible": True, "purpose": "dialogue", "purposeFrom": "assumed",
-                 "variant": None, "name": "Deutsch", "hls": "hls/s0", "fromSidecar": f"sources/{sid}/{platform}"}]
+                 "variant": None, "cues": 640, "emptyCues": 0, "name": "Deutsch", "hls": "hls/s0",
+                 "fromSidecar": f"sources/{sid}/{platform}"}]
         write(os.path.join(vdir, "subs", "0.vtt"), b"WEBVTT\n")
         keep(os.path.join(vdir, "hls", "s0"))
         write(os.path.join(vdir, "hls", "master.m3u8"),

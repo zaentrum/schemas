@@ -28,7 +28,9 @@
         "sourceStreamIndex": 0,
         "videoRange": "SDR",
         "encoder": "hevc_nvenc",
-        "durationMs": 734000
+        "pictures": 17616,
+        "durationMs": 734000,
+        "startMs": 0
       },
       {
         "id": "v1",
@@ -45,7 +47,9 @@
         "sourceStreamIndex": 0,
         "videoRange": "SDR",
         "encoder": "hevc_nvenc",
-        "durationMs": 734000
+        "pictures": 17616,
+        "durationMs": 734000,
+        "startMs": 0
       }
     ],
     "audio": [
@@ -66,7 +70,8 @@
         "purposeFrom": "assumed",
         "variant": null,
         "original": true,
-        "durationMs": 734000
+        "durationMs": 734000,
+        "startMs": 0
       }
     ]
   },
