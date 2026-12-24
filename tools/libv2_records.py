@@ -4578,7 +4578,7 @@ def starts_told(scans):
 
 def cues_short(x, text, read, had):
     """Why a subtitle of a package, or its script (x), is not known to have the lines of the original's stream, or None. It says how many it
-    has (cues) and, of text (text), how many of them have none left (emptyCues). read is whether the original's packets were read, and had how many
+    has (cues) and, of text (text), a script too, how many of them have none left (emptyCues). read is whether the original's packets were read, and had how many
     lines they hold, None where they weren't counted: x has no fewer - more are none lost, as where a line was split -, and at most
     EMPTY_CUES or EMPTY_SHARE of them without text, and not all."""
     cues, empty = gate_count(x.get("cues")), gate_count(x.get("emptyCues"))
@@ -4616,7 +4616,7 @@ def cues_lost(ids, probes, package, lines):
                 counted = [told for m, told in enumerate(lines) if m == n or m in also]
                 read = bool(counted) and None not in counted
                 events = [c.get(i) for c in counted] if read else []
-                whys.append(cues_short(x, not pictures and not scripts, read, None if None in events else sum(events)))
+                whys.append(cues_short(x, not pictures, read, None if None in events else sum(events)))
             if whys and None not in whys:
                 out[f"subtitleCues:{source}:{i}" if several else f"subtitleCues:{i}"] = f"its {'script' if scripts else 'subtitle'} of stream {i} {whys[0]}"
     return out
@@ -5149,14 +5149,14 @@ def subtitle_rendition(s, i, from_sidecar=None):
 
 
 def styled_original(v):
-    """A subtitle's styled original as its record keeps it, {path, format, cues}: the ASS/SSA script the
+    """A subtitle's styled original as its record keeps it, {path, format, cues, emptyCues}: the ASS/SSA script the
     package keeps beside the subtitle's own file (path), its text and styles as the stream or the file
-    beside the original had them, in one of STYLED_FORMATS, and how many lines it has, where the manifest counted them (cues). None for
-    an entry that names none, no path,
+    beside the original had them, in one of STYLED_FORMATS, and how many lines it has and how many of them show nothing, where the
+    manifest counted them (cues, emptyCues). None for an entry that names none, no path,
     or a format a record does not know. Of a package of several originals, those whose stream it holds (of_sources)."""
     if not isinstance(v, dict) or not text(v.get("path")) or v.get("format") not in STYLED_FORMATS:
         return None
-    return {"path": text(v["path"]), "format": v["format"], **counts_of(v, ("cues",)), **of_sources(v)}
+    return {"path": text(v["path"]), "format": v["format"], **counts_of(v, ("cues", "emptyCues")), **of_sources(v)}
 
 
 def of_sources(entry):

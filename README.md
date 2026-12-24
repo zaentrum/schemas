@@ -539,7 +539,7 @@ what is known of the original. A package that doesn't say one keeps its original
 |---|---|---|
 | `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original, by the scan of its packets (`starts`), never by its probe | 50 ms, either way. A codec's priming is told by one ffprobe and not by another, in part or whole (AAC 21 ms at 48 kHz, 43 ms at 24 kHz, AC-3 and E-AC-3 6 ms at most), and each side is rounded; 50 ms is just above the largest of these. It is about one picture of a film (42 ms). A start that counts the delay of B pictures on one side alone is two pictures off as a rule, so whether it is seen goes by the rate: 83 ms at 24 a second, 80 at 25 and 67 at 29.97 are named, 40 at 50 and 33 at 60 are not. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
 | `pictures` of the top picture: `pictures` | Not fewer than the packets a read-through of the original counted (`scan.verified`), less its `leading` ones, which no decoder gives, times the package's rate over the original's where that is lower (an accepted `frameRate`). Not more than those, or than the original's length and the plan's end tolerance hold at the package's rate | 2 for each original, either way: a picture at its first or last end that one decoder gives and another doesn't. More are allowed up to the length, as a gap is filled with held pictures, a last picture is held, and a varying rate is made even |
-| `cues` and `emptyCues` of a subtitle: `subtitleCues:<index>` | `cues` is not under the events the scan counted in the stream (`subtitles`); pictures as pictures, clear events counted on both sides; of a styled stream its script (`styled.cues`), not the WebVTT copy. Of several renditions of a stream one is enough | None fewer. More are none lost: a conversion may split a line. Of text, 2 cues or 2 % may have nothing left (a tag or a space alone is a line of the original too), and never all of them. A stream without an event asks for nothing |
+| `cues` and `emptyCues` of a subtitle: `subtitleCues:<index>` | `cues` is not under the events the scan counted in the stream (`subtitles`); pictures as pictures, clear events counted on both sides; of a styled stream its script (`styled.cues`, `styled.emptyCues`), not the WebVTT copy. Of several renditions of a stream one is enough | None fewer. More are none lost: a conversion may split a line. Of text, a script too, 2 cues or 2 % may have nothing left (a tag or a space alone is a line of the original too), and never all of them. A stream without an event asks for nothing |
 
 `soundStart` and `pictures` are nobody's to accept, as `duration` isn't: a film out of step or with a hole is no whole one. The lines of
 a subtitle are a loss a person may accept, as the subtitle itself is. Where the scan can't count the lines (a transport
@@ -615,7 +615,7 @@ its own, or keeps the original:
 | a rung below the top one | Nothing is lost with it that the top one has |
 | a track's title and flags | The source record keeps them, and the probe beside it |
 | the times and titles of the chapters | They are in the version's record; that it has as many as the originals is asked (`chapters`) |
-| whether the numbers a package says of itself are right | `startMs`, `pictures` and `cues` are its writer's word, as `durationMs` is; no segment is counted again before a deletion |
+| whether the numbers a package says of itself are right | `startMs`, `pictures`, `cues` and `emptyCues` are its writer's word, as `durationMs` is; no segment is counted again before a deletion |
 | a sound behind its start | One that drifts out of step later, and one that has a hole which its segments' durations cover, start and end where they should. No scan counts the sound's packets |
 | a sound that is out of step by 50 ms or less | It can't be told from a codec's priming. At 50 pictures a second and more, that is a sound off by the delay of two B pictures too |
 | which pictures are there | Their number is asked. A picture held in place of one that is lost, up to 2 lost ones, and the leading ones (16 at most) are not seen |
@@ -692,6 +692,7 @@ original, from its probe or from what the encoder was asked to do, as the gate w
 | `subtitles[].cues` | How many lines or pictures its file has | WebVTT: its timing lines. PGS: its display sets, the ones that clear the screen too. VobSub: the entries of its `.idx` |
 | `subtitles[].emptyCues` | How many of a text's cues show nothing | Those with nothing left once the tags and all white space, a no-break space (`&nbsp;`) too, are taken away. Left out of pictures |
 | `subtitles[].styled.cues` | How many events the script has | Its `Dialogue:` lines. `Comment:` lines don't count |
+| `subtitles[].styled.emptyCues` | How many of those events show nothing | Those whose text, the last field of the line, has nothing left once every override block (`{...}`), `\N`, `\n` and `\h`, and all white space are taken away. A drawing's commands are something |
 
 - **A sample the edit begins inside** is shown from there on, so it **starts with the edit**, not at its own time and not where the
   next whole one does. The edit list hides a sample only where the sample ends at the edit's `media_time` or before it. Example, a
@@ -1157,7 +1158,7 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   subtitles have (record logic 20). Until now an original went with a package whose sound starts half a second early, whose
   picture lacks a thousand frames in the middle, or whose subtitle has not one line.
   - *The fields*, all optional: `startMs` of a video and an audio rendition, `pictures` of a video one, `cues` and `emptyCues` of
-    a subtitle, `cues` of its script. How each is measured, and how a finished package gets them without an encode, is told in
+    a subtitle and of its script. How each is measured, and how a finished package gets them without an encode, is told in
     "What a package says of itself".
   - *The gate*: `soundStart` and `pictures`, which no deletion accepts, and `subtitleCues:<index>` (`subtitleCues:<sourceId>:<index>` of
     several originals), which a person may accept. "The deletion gate" above says how much is left to each, and why, and what is still not compared.

@@ -1262,6 +1262,7 @@ def numbered(probe, manifest):
         s.setdefault("emptyCues", 0)
         if s.get("styled"):
             s["styled"].setdefault("cues", LINES)
+            s["styled"].setdefault("emptyCues", 0)
 
 
 def whole_title(rec, of_probe=None, of_manifest=None, scanned=()):
@@ -3820,7 +3821,7 @@ def test_compared_one_by_one(t):
              "none": (None, ["font:3", "font:4", "fonts"]), "two of no stream": (kept({}, {}), ["font:3", "font:4", "fonts"]),
              "two of another original": (kept({"sourceStreamIndex": 3, "sourceIds": ["x"]}, {"sourceStreamIndex": 4, "sourceIds": ["x"]}), ["font:3", "font:4"])}
     t.eq("each font is lost by itself, by its index", {n: lost(add(font(3), font(4)), of_record=c) for n, (c, _) in fonts.items()}, {n: want for n, (_, want) in fonts.items()})
-    script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass", "cues": LINES}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
+    script = lambda **kw: (lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass", "cues": LINES, "emptyCues": 0}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
     styled = lambda p: p["streams"][2].update(codec_name="ass")  # noqa: E731
     t.eq("and each styled subtitle whose script isn't kept", [lost(styled, of_record=c) for c in (script(), None)], [[], ["styledSubtitle:2", "styledSubtitles"]])
     named = lambda more, c: [k for k in lost(more, of_record=c) if ":" in k]  # noqa: E731
@@ -4239,10 +4240,15 @@ def test_starts_pictures_and_lines(t):
     pgs = lambda **kw: both(lambda m: m["subtitles"][0].update(format="pgs", path="subs/0.sup"), line(**kw))  # noqa: E731
     t.eq("a subtitle of pictures counts its pictures and what clears them, as its stream does, and has none without text",
          [lost(codec("hdmv_pgs_subtitle"), pgs(cues=n, emptyCues=None)) for n in (900, 899, None)], [[], ["subtitleCues:2"], ["subtitleCues:2"]])
-    script = lambda **kw: both(line(cues=0, emptyCues=0), lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass"}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
+    script = lambda **kw: both(line(cues=0, emptyCues=0), lambda k: (k["subtitles"][0].update(styled=dict({"path": "subs/0.ass", "format": "ass", "emptyCues": 0}, **kw)), k["essence"].update(styledSubtitles=True)))  # noqa: E731
     t.eq("of a styled one the script is asked, and the text made from it is not; where no script is kept, that is",
          [lost(codec("ass"), of_record=script(cues=n)) for n in (900, 899, None)] + [lost(codec("ass"), line(cues=n)) for n in (900, 899)],
          [[], ["subtitleCues:2"], ["subtitleCues:2"], ["styledSubtitle:2", "styledSubtitles"], ["styledSubtitle:2", "styledSubtitles", "subtitleCues:2"]])
+    empties = {900: ["subtitleCues:2"], 19: ["subtitleCues:2"], 18: [], None: ["subtitleCues:2"], "0": ["subtitleCues:2"]}
+    t.eq("and it is held to what its lines show as any text is, whatever its text copy says: a script whose lines are all empty, one with more than 2 % of them and one that doesn't say it are named",
+         {n: lost(codec("ass"), of_record=both(script(cues=900, emptyCues=n), line(cues=900, emptyCues=0))) for n in empties}, empties)
+    t.eq("a script of one line that is empty is one without any, and of three two may be", [
+        lost(codec("ass"), of_record=script(cues=n, emptyCues=x), scanned=counted((2, n))) for n, x in ((1, 1), (3, 3), (3, 2))], [["subtitleCues:2"], ["subtitleCues:2"], []])
     twice = lambda *cues: (lambda m: (m["subtitles"][0].update(cues=cues[0]), m["subtitles"].append(dict(m["subtitles"][0], id="s1", path="subs/1.vtt", cues=cues[1]))))  # noqa: E731
     t.eq("one whole rendition of a stream is enough, whichever it is", [lost(of_manifest=twice(*c)) for c in ((899, 900), (900, 0), (899, 0))], [[], [], ["subtitleCues:2"]])
     picture = lambda s: next(x for x in s["streams"] if x["type"] == "video")  # noqa: E731
@@ -4280,7 +4286,7 @@ def test_starts_pictures_and_lines(t):
         "subtitleCues:2": "its subtitle of stream 2 has 0 lines, the original 900"})
 
     # ---- what the records keep of a manifest's numbers
-    entry = {"startMs": -21, "pictures": 9, "cues": 7, "emptyCues": 0, "styled": {"path": "a.ass", "format": "ass", "cues": 6}}
+    entry = {"startMs": -21, "pictures": 9, "cues": 7, "emptyCues": 0, "styled": {"path": "a.ass", "format": "ass", "cues": 6, "emptyCues": 1}}
     kept = lambda e: [{k: v for k, v in r.items() if k in ("startMs", "pictures", "cues", "emptyCues", "styled")} for r in (  # noqa: E731
         rec.video_rendition(e), rec.audio_rendition(e, 0), rec.subtitle_rendition(e, 0))]
     none = [dict.fromkeys(("startMs", "pictures", "cues", "emptyCues"), x) for x in (None, "9", 9.5, True)] + [{}]
@@ -4889,7 +4895,7 @@ def test_whole_and_parts(t):
         for x in k["subtitles"]:  # every one with the lines of both, and every script: these cases are of the tracks
             x.update(cues=2 * LINES, emptyCues=0)
             if isinstance(x.get("styled"), dict):
-                x["styled"]["cues"] = 2 * LINES
+                x["styled"].update(cues=2 * LINES, emptyCues=0)
         k["essence"] = rec.package_essence(k, None, None)
         return alike(lambda m: sorted(set(m.version_gate(version_of(a, b), [a[0], b[0]], k, None, [k], [a[1], b[1]], [[], []])) - {"soundStart"}))
     font = lambda i: {"index": i, "codec_type": "attachment", "codec_name": "ttf", "disposition": {}, "tags": {"mimetype": "font/ttf", "filename": f"{i}.ttf"}}  # noqa: E731

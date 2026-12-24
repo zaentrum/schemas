@@ -2358,7 +2358,7 @@ def starts_told(scans):
 
 def cues_short(x, text, read, had):
     """Why a subtitle of a package, or its script (x), is not known to have the lines of the original's stream, or None. It says how many it
-    has (cues) and, of text (text), how many of them have none left (emptyCues). read is whether the original's packets were read, and had how many
+    has (cues) and, of text (text), a script too, how many of them have none left (emptyCues). read is whether the original's packets were read, and had how many
     lines they hold, None where they weren't counted: x has no fewer - more are none lost, as where a line was split -, and at most
     EMPTY_CUES or EMPTY_SHARE of them without text, and not all."""
     cues, empty = gate_count(x.get("cues")), gate_count(x.get("emptyCues"))
@@ -2396,7 +2396,7 @@ def cues_lost(ids, probes, package, lines):
                 counted = [told for m, told in enumerate(lines) if m == n or m in also]
                 read = bool(counted) and None not in counted
                 events = [c.get(i) for c in counted] if read else []
-                whys.append(cues_short(x, not pictures and not scripts, read, None if None in events else sum(events)))
+                whys.append(cues_short(x, not pictures, read, None if None in events else sum(events)))
             if whys and None not in whys:
                 out[f"subtitleCues:{source}:{i}" if several else f"subtitleCues:{i}"] = f"its {'script' if scripts else 'subtitle'} of stream {i} {whys[0]}"
     return out

@@ -286,6 +286,7 @@
             "path": { "$ref": "defs.schema.json#/$defs/relPath" },
             "format": { "const": "ass", "description": "An ASS (v4+) or SSA (v4) script, as libass reads either; its [Script Info] says which. UTF-8." },
             "cues": { "type": "integer", "minimum": 0, "description": "How many events the script has: its Dialogue lines, Comment lines not counted. The deletion gate asks it, not the WebVTT copy beside it, for as many as the original's stream has." },
+            "emptyCues": { "type": "integer", "minimum": 0, "description": "How many of those events show nothing: those whose text has nothing left once its override blocks ({...}), its breaks and hard spaces (\\N, \\n, \\h) and white space are taken away. The commands of a drawing are something. The deletion gate takes 2, or 2 % of the events if that is more, and never all of them; left out, the lines are not known." },
             "sourceIds": { "$ref": "#/$defs/ofSources" }
           }
         },
