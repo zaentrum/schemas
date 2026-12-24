@@ -1053,7 +1053,8 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   An original of one rate in 4:2:0 or grey goes as it did. One whose average lies under its `r_frame_rate` by more than one part
   in 10,000 is held now: an MP4 of a short film with one picture dropped is one, and so is one whose last picture lasts longer
   than the others. **Nothing else changes**: not what the module writes, not the plan, not the shape of a scan. A record written
-  before stays valid, and a scan made before counts as it did.
+  before stays valid, and a scan made before counts as it did. `LIBV2_RECORDS` is 19 all the same: a reader that keeps a
+  verdict under this number asks it again.
 
   A deletion event written before this can be refused now, while its version's records are there: one dated 2026-12-23 or
   later that doesn't accept `chroma` or `frameRate` where the gate names it, and one of any date that accepted `frameRate` for

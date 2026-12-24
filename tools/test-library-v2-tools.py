@@ -4075,6 +4075,16 @@ def test_variable_rate_and_colour(t):
          [[], ["frameRate"], ["chroma"]])
 
 
+def test_record_logic_number(t):
+    """Readers keep verdicts under LIBV2_RECORDS: a logic the README tells of and the module does not carry is never
+    asked again."""
+    with open(os.path.join(TOOLS, "..", "README.md"), encoding="utf-8") as f:
+        told = [int(n) for n in re.findall(r"record\s+logic\s+([0-9]+)", f.read())]
+    number = load_tool(RECORDS).LIBV2_RECORDS
+    t.ok("the module carries the newest record logic the README tells of", bool(told) and max(told) <= number,
+         f"README {max(told, default=None)}, LIBV2_RECORDS {number}")
+
+
 def test_contents_end(t):
     """Where what a scan reads of a file ends (contents_end): a film put behind another, or into a part no reader looks at, is
     in no packet, so a scan says none only of a file that holds nothing beside what it read."""
@@ -11169,6 +11179,7 @@ def main():
                         ("what a package has less of, one by one", test_compared_one_by_one),
                         ("what a probe tells of an original, and what it can't", test_told_of_the_original),
                         ("a variable rate and colour detail", test_variable_rate_and_colour),
+                        ("the number of the record logic", test_record_logic_number),
                         ("where what a scan reads of a file ends", test_contents_end),
                         ("a copy, HDR10+, two files, chapters and the whole file", test_whole_and_parts),
                         ("ordinary files", test_ordinary_files),
