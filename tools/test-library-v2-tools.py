@@ -4234,7 +4234,8 @@ def test_contents_end(t):
         data = {n: open(at(n), "rb").read() for n in os.listdir(tmp)}
         i = data["smptebars.mp4"].index(b"mdat") - 4
         n = int.from_bytes(data["smptebars.mp4"][i:i + 4], "big")
-        joined = {"alone.mkv": data["testsrc2.mkv"], "alone.mp4": data["testsrc2.mp4"], "alone.ts": data["testsrc2.ts"],
+        length = data["testsrc2.mkv"].index(bytes.fromhex("18538067")) + 4  # of its segment, in 8 bytes
+        joined = {"alone.mkv": data["testsrc2.mkv"], "of unknown length.mkv": data["testsrc2.mkv"][:length] + b"\x01" + b"\xff" * 7 + data["testsrc2.mkv"][length + 8:], "alone.mp4": data["testsrc2.mp4"], "alone.ts": data["testsrc2.ts"],
                   "mkv+mp4.mkv": data["testsrc2.mkv"] + data["smptebars.mp4"], "mkv+ts.mkv": data["testsrc2.mkv"] + data["smptebars.ts"],
                   "ts+mkv.ts": data["testsrc2.ts"] + data["smptebars.mkv"], "ts+mp4.ts": data["testsrc2.ts"] + data["smptebars.mp4"],
                   "mp4+free.mp4": data["testsrc2.mp4"] + box(b"free", data["smptebars.mkv"]), "mp4+mdat.mp4": data["testsrc2.mp4"] + data["smptebars.mp4"][i:i + n]}
@@ -4247,7 +4248,7 @@ def test_contents_end(t):
             plan = rec.plan_of(probe, rec.record_duration_ms(probe), {"sizeBytes": len(raw), "fixity": {"qh1": rec.qh1(at(name))}})
             told[name] = (scan["complete"], rec.scan_tells_none(scan, plan), rec.scan_tells_none(dict(scan, endsAt=len(raw)), plan))
         t.eq("a film of another container joined to one, or put into a box of it, is in no packet of a scan that ends without an "
-             "error: such a scan tells none only of a file that is one film alone; behind a transport stream it is no packet of one, and the scan not complete",
+             "error: such a scan tells none only of a file that is one film alone, and gives its length; behind a transport stream it is no packet of one, and the scan not complete",
              ({n: x[1] for n, x in told.items()}, [n for n, x in told.items() if x[0] and x[2] and not x[1]]),
              ({n: n.startswith("alone") for n in joined}, [n for n in joined if not n.startswith(("alone", "ts"))]))
         # PQ in the stream and in the container, and the same with another word in the container (its transfer, matrix and primaries), which

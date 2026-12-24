@@ -1073,6 +1073,9 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - an end both ffmpeg and ffprobe are told at the same place of an MP4 or an AVI: the scan may be complete with fewer packets than
     the file has. It tells no "none" then, since the container says how many pictures it holds (`scan_tells_none`); an AVI whose head
     says too few is not held by that. Of a Matroska file ffmpeg says an error, and an MPEG programme stream has no `endsAt` and tells no "none";
+    nor does a Matroska file of unknown length, as one written to a pipe or of a live recording is: its segment, or a cluster, gives
+    no length, so where it ends is not told (`elements`). Its scan is complete, without an `endsAt`, and its original is
+    kept. Where it is the segment that gives none, the scan's `chapters` is 0, whatever the file holds;
   - an end that ffmpeg alone is told while it reads an AVI's index: it hands on every packet, and the times of some are others. `span`
     is wrong then, `captions` is not.
 
