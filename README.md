@@ -539,6 +539,15 @@ The gate reads no file, and what it went by may be hours old. Whoever deletes an
   line that is none of these, no comment and none of `PLAYLIST_LINE` keeps the original: a range of bytes, a segment
   missing or skipped, a key, a list of key frames or of renditions. The packager's muxer writes none of them.
   Whatever else lies in the folder stands for none of them;
+- the durations of that playlist's segments come together to the length the record gives the rendition (`durationMs`), of
+  every picture and every sound, the lower qualities too (`playlist_short`). A package that stopped half way
+  through its film and says it is whole passes everything else. A sum may be shorter by 0.5 s (the plan's `endTolerance`) and
+  half a millisecond for each segment, as each duration is written to the millisecond. A shorter one, and a rendition whose record gives no length above 0, keep the original, and
+  both lengths are named. A sum that is longer keeps nothing, and a subtitle is not asked, as its record gives no length: its
+  cues may end long before or behind the film. A list of key frames (`iframes.m3u8`) is no rendition's playlist and is not
+  read. The durations are the playlist's word: how long the pictures in a segment really are is not read. A writer takes
+  `durationMs` from the playlist too: the first segment of a sound may hold some of before the film, which its init's edit list hides
+  and the playlist doesn't count;
 - nothing in the folder is a symbolic link, and neither is the folder (`links_in`): what one leads to is read
   and hashed as any file, and may be the original that goes. Links above the folder are the library's own
   business, and a hard link keeps its bytes.
@@ -567,7 +576,7 @@ its own, or keeps the original:
 | what lies beside the samples of an IMA ADPCM sound in QuickTime | Its table of sizes may give another size than its description, and so name more of the data than the sound has. Those bytes count as the sound's |
 | an alpha layer of HEVC, to an ffprobe of 7.1 | It has no word for one, and the picture's `pix_fmt` is that of the layer below. A later one may list it |
 | side data of a sound | Its loudness and the samples to skip at its ends: the encode has its own |
-| whether `segments` and `targetDuration` make `durationMs` | The packager measures the length from the segments, whose number its playlist is held to (`playlist_lacks`) |
+| whether `segments` and `targetDuration` make `durationMs` | The gate reads no file. Right before a deletion the playlist is held to both the number and the length (`playlist_lacks`) |
 | whether another package has taken the version's place | Whoever deletes asks with the package that stands for the version now |
 
 Validate a tree (the schemas plus the rules that span files: ids match their folders, no media
@@ -1012,6 +1021,14 @@ package that never finished, a version's or an extra's, and an extra its writer 
 v2 is a draft until a platform service adopts it. v1 stays published and unchanged; nothing
 migrates automatically. Every change is listed here; regenerate the examples after one.
 
+- **2026-12-24** — right before a deletion, each playlist is held to the length its record says (`playlist_short`). A package of
+  half a film whose record gave the full length let its original go: the check of the records took the length as stated, and
+  the check of the files asked only for as many segments as the record says. Now the durations of the segments of every picture and
+  every sound are added up; where they come to less, or the record gives no length, the original is kept. A duration of so many digits that it is
+  infinite is none.
+
+  The record logic stays 18: that number is the version of what the module writes, and no record, scan or plan is another than
+  before. The gate answers as it did. Only `deletion_problems` keeps more, and no original goes that was kept before.
 - **2026-12-23** — a scan of every packet is complete only where its reads of the file bear each other out (record logic 18).
   Two faults of a storage let a scan say "no captions" of a file whose last pictures have some.
 
