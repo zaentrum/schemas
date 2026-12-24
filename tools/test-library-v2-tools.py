@@ -4352,7 +4352,8 @@ def test_starts_pictures_and_lines(t):
             [sample("0.080"), sample("0.000", "___")], [sample("-0.040", "___"), sample("0.080")])], [[{"index": 2, "at": 0.08}, {"index": 1, "at": 0.5}]] * 2)
         t.eq("null where no packet is there, or none is shown or has a time", [listed("5,0\n", mp4, [], [aac], {"1%+#1": s, "2%+#48": x, "2%+#480": x})[0][3] for s, x in (([], []), ([sample(None) | {"dts_time": None}], gone))],
              [[{"index": 2, "at": None}, {"index": 1, "at": None}]] * 2)
-        t.eq("a read of them that fails is an error of the reader, and the scan is not complete", listed("5,0\n", mp4, [], [aac], {"1%+#1": [], "2%+#48": []}, 1)[0], None)
+        t.eq("a read of them that fails is an error of the reader, whatever it gave till then, and the scan is not complete",
+             [listed("5,0\n", mp4, [], [aac], {"1%+#1": [sample("0.500")], "2%+#48": [sample("0.080")]}, x)[0] is None for x in (0, 1)], [False, True])
 
         def ff(*args):
             return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
