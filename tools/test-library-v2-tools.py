@@ -4169,6 +4169,9 @@ def test_starts_pictures_and_lines(t):
             "a lower rung that says nothing": (None, lambda k: k["renditions"]["video"].append({x: v for x, v in k["renditions"]["video"][0].items() if x not in ("startMs", "pictures")}))}
     t.eq("a whole one goes: where the sound starts against the picture is asked, not what either clock says, and 50 ms are what a codec and a rounding leave",
          {n: lost(p, of_record=k) for n, (p, k) in goes.items()}, dict.fromkeys(goes, []))
+    two = {rate: round(2000 / rate) for rate in (24, 25, 30000 / 1001, 50, 60)}  # what two reordered pictures delay the first by, in ms
+    t.eq("whether the delay of two B pictures, counted on one side alone, is seen goes by the rate: up to 29.97 pictures a second it is more than 50 ms, from 50 on it is less",
+         {ms: lost(of_record=ren("video", startMs=ms)) for ms in two.values()}, {83: ["soundStart"], 80: ["soundStart"], 67: ["soundStart"], 40: [], 33: []})
     # a clock of 1.4 s moves the plan's span, which the made-up windows are not of: soundStart alone is looked at
     t.eq("so does one of a transport stream, whose clock starts at 1.4 s", [
         "soundStart" in lost(late("1.394667", "1.400000"), of_record=ren("audio", startMs=x), scanned={"span": {"start": 1.4, "end": 1001.4}}) for x in (-5, 1395)], [False, True])
