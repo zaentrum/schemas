@@ -3890,10 +3890,15 @@ def test_told_of_the_original(t):
             "the light of a room": (side("Ambient viewing environment"), "pictureMetadata"), "one no one knows": (side("A new thing"), "pictureMetadata"), "one without a name": (film(side_data_list=[{}]), "pictureMetadata"),
             **{f"alpha_mode {v!r}": (film(tags={k: v}), "alpha") for k, v in (("alpha_mode", "1"), ("ALPHA_MODE", 1))}, **{f"pixels {x}": (film(pix_fmt=x, bits_per_raw_sample="8"), "alpha") for x in ("yuva420p", "yuva444p10le", "rgba", "ya8", "pal8", "", None)},
             **{f"{n!r} programmes": (lambda p, n=n: p["format"].update(nb_programs=n), "programs") for n in (2, "x", None)}, "two programmes listed": (lambda p: p.update(programs=[{}, {}]), "programs")}
-    plain = {**{x: side(x) for x in ("CPB properties", "Display Matrix")}, **{f"pixels {x}": film(pix_fmt=x) for x in ("yuv420p", "yuvj420p", "yuv411p", "yuv422p", "yuv444p", "nv12", "gray", "gbrp")}, "alpha_mode 0": film(tags={"alpha_mode": "0"}), "one programme": lambda p: p["format"].update(nb_programs=1)}
-    t.eq("side data of a picture that is on no list, a transparent picture and a file of more than one programme are lost by a name each", {n: lost(p) for n, (p, _) in seen.items()}, {n: [k] for n, (_, k) in seen.items()})
+    plain = {**{x: side(x) for x in ("CPB properties", "Display Matrix")}, **{f"pixels {x}": film(pix_fmt=x) for x in ("yuv420p", "yuvj420p", "nv12", "gray")}, "alpha_mode 0": film(tags={"alpha_mode": "0"}), "one programme": lambda p: p["format"].update(nb_programs=1)}
+    coloured = {f"pixels {x}" for x in ("yuva444p10le", "rgba", "pal8", "", None)}  # more colour detail than 4:2:0, or unknown: chroma too
+    t.eq("side data of a picture that is on no list, a transparent picture and a file of more than one programme are lost by a name each", {n: lost(p) for n, (p, _) in seen.items()},
+         {n: [k] + ["chroma"] * (n in coloured) for n, (_, k) in seen.items()})
     t.eq("nor is side data that is no list read as none", lost(of_source=lambda s, p: p["streams"][0].update(side_data_list={"side_data_type": "CPB properties"})), ["pictureMetadata"])
     t.eq("what every encoder writes is none of them", {n: lost(p) for n, p in plain.items()}, dict.fromkeys(plain, []))
+    detailed = ("yuv411p", "yuv422p", "yuv444p", "gbrp")
+    t.eq("colour detail that 4:2:0 doesn't hold is lost by its own name", {x: lost(film(pix_fmt=x)) for x in detailed},
+         dict.fromkeys(detailed, ["chroma"]))
     deep = {f"pixels {x}": film(pix_fmt=x) for x in ("yuv420p10le", "yuv422p10be", "p010le", "gray10le", "yuv444p12le")}
     t.eq("nor is a deeper one", {n: "alpha" in lost(p, main10) for n, p in deep.items()}, dict.fromkeys(deep, False))
 
@@ -3991,6 +3996,39 @@ def test_variable_rate_and_colour(t):
     source, probe, package = whole_title(rec, film(r_frame_rate="50/1"))
     why = rec.version_gate(version_of((source, probe)), [source], package, None, [package], [probe], [[]]).get("frameRate") or ""
     t.ok("why names both rates", "25/1" in why and "50/1" in why, why)
+
+    # colour detail, by the original's pix_fmt: no record of a package says its own, and every encode is 4:2:0
+    held = ("yuv420p", "yuvj420p", "yuv420p9le", "yuv420p10le", "yuv420p10be", "yuv420p12le", "yuv420p16le", "nv12", "nv21", "p010le",
+            "p012le", "p016le", "gray", "gray9le", "gray10le", "gray12be", "gray16le")
+    t.eq("a picture of 4:2:0, or of grey, loses no colour detail in 4:2:0",
+         {x: "chroma" in lost(film(pix_fmt=x)) for x in held}, dict.fromkeys(held, False))
+    t.eq("nor do those with transparency, which is named by itself", [lost(film(pix_fmt=x, bits_per_raw_sample="8")) for x in ("yuva420p", "ya8")],
+         [["alpha"]] * 2)
+    more = ("yuv422p", "yuvj422p", "yuv444p", "yuvj444p", "yuv440p", "yuvj440p", "yuv411p", "yuvj411p", "yuv410p", "yuyv422", "uyvy422",
+            "nv16", "nv24", "gbrp", "rgb24", "bgr24")
+    t.eq("one of more colour detail than 4:2:0 keeps the original by a name of its own: chroma",
+         {x: lost(film(pix_fmt=x)) for x in more}, dict.fromkeys(more, ["chroma"]))
+    deep = ("yuv422p10le", "yuv422p12be", "yuv444p10le", "yuv444p12le", "p210le", "p410le", "nv20le", "gbrp10le", "rgb48le", "x2rgb10le")
+    t.eq("of any depth", {x: "chroma" in lost(film(pix_fmt=x)) for x in deep}, dict.fromkeys(deep, True))
+    unknown = {"empty": "", "null": None, "unknown": "unknown", "a new one": "yuv420q", "one that only begins as 4:2:0": "yuv420p_new",
+               "one that only ends as it": "xyuv420p", "a number": 420, "a list": ["yuv420p"]}
+    t.eq("a pix_fmt that is not known may be of more", {n: "chroma" in lost(film(pix_fmt=x)) for n, x in unknown.items()},
+         dict.fromkeys(unknown, True))
+    t.eq("and so may none at all", "chroma" in lost(lambda p: p["streams"][0].pop("pix_fmt")), True)
+    t.eq("no word of the package's codec says otherwise, nor one of a profile that may hold 4:4:4",
+         lost(film(pix_fmt="yuv444p"), top(codec="hev1.4.10.L120.B0")), ["chroma"])
+    t.eq("a person may accept it", "chroma" in rec.NEVER_ACCEPTED, False)
+
+    # a scan of form 4 as record logic 17 and 18 wrote one, in a source record: the plan and its form are the same
+    stored = {"form": 4, "codec": "h264", "complete": True, "packets": 25000, "span": {"start": 0.0, "end": 1000.0},
+              "captions": False, "hdr10plus": False, "sizeBytes": ORIGINAL["sizeBytes"], "qh1": ORIGINAL["fixity"]["qh1"],
+              "sha256": WHOLE, "endsAt": ORIGINAL["sizeBytes"], "chapters": 0,
+              "firstFrame": {"primaries": None, "transfer": "bt709", "matrix": None, "sideData": []}}
+    kept = lambda s: next(x for x in s["streams"] if x["type"] == "video").update(captionScan=copy.deepcopy(stored))  # noqa: E731
+    t.eq("a scan stored before record logic 19 still tells what it told: its title goes, and the two new names alone "
+         "keep one of a variable rate or of 4:4:4",
+         [lost(of_source=kept), lost(film(r_frame_rate="50/1"), of_source=kept), lost(film(pix_fmt="yuv444p"), of_source=kept)],
+         [[], ["frameRate"], ["chroma"]])
 
 
 def test_contents_end(t):

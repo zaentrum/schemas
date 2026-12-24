@@ -1518,18 +1518,26 @@ FRAME_SIDE_DATA = ("Mastering display metadata", "Content light level metadata",
                    "Film grain parameters", "H.26[45] User Data Unregistered SEI message")
 # The pix_fmt of a picture that has no transparency. One that is not of these has it (yuva420p, rgba), or isn't known.
 OPAQUE = re.compile(r"(yuvj?4(00|10|11|20|22|40|44)p|yuyv422|uyvy422|gray|gbrp|nv(12|16|20|21|24)|p[024]1[026]|x2(rgb|bgr)10|(rgb|bgr)(24|48))(9|1[0246])?(le|be)?")
+# The pix_fmt of a picture whose colour detail 4:2:0 holds whole: 4:2:0 itself, and grey, which has no colour. Any other has more
+# (4:2:2, 4:4:4, 4:1:1, 4:4:0, RGB, a palette) or isn't known to have no more; 4:1:0, which no codec on the closed lists has, is
+# named with them.
+CHROMA_HELD = re.compile(r"(yuv[aj]?420p|nv(12|21)|p01[026]|gray|ya)(8|9|1[0246])?(le|be)?")
 
 
 def picture_unseen(film):
     """What the probe of an original says of its picture (film) that no package keeps and no other key names, {key: why}:
     pictureMetadata, side data that is not on the list (PICTURE_SIDE_DATA), as a crop, a sphere or another maker's metadata of its
-    light; and alpha, a transparent picture, by its pix_fmt (OPAQUE) or a tag alpha_mode."""
+    light; alpha, a transparent picture, by its pix_fmt (OPAQUE) or a tag alpha_mode; and chroma, more colour detail than 4:2:0
+    holds, or a pix_fmt that doesn't say (CHROMA_HELD): no record of a package says the sampling of its rendition, and every
+    encode is 4:2:0."""
     out, side = {}, film.get("side_data_list", [])
     other = ["what can't be read"] if not isinstance(side, list) else [kind or "without a name" for kind, _ in side_data(film) if kind not in PICTURE_SIDE_DATA]
     if other:
         out["pictureMetadata"] = f"its probe lists beside its picture what no package keeps: {', '.join(other)}"
     if not OPAQUE.fullmatch(str(film.get("pix_fmt"))) or any(x != "0" for x in tags_of(film, "alpha_mode")):
         out["alpha"] = f"its picture is transparent, or may be ({film.get('pix_fmt')}), and no package's is"
+    if not CHROMA_HELD.fullmatch(str(film.get("pix_fmt"))):
+        out["chroma"] = f"its picture has more colour detail than 4:2:0, or may have ({film.get('pix_fmt')}), and every encode is 4:2:0"
     return out
 
 
