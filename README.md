@@ -1043,7 +1043,10 @@ migrates automatically. Every change is listed here; regenerate the examples aft
     place on a disk may end both readers at the same byte, and their counts agree. The read for the hash comes by there: from the place
     of the last packet ffprobe lists on, the stream has to carry exactly the bytes of the packets listed from there on. Bytes, and not the place where the last unit
     starts: MPEG-2 field pictures come in a unit each, and both readers make one packet of the two. Where that can't be counted, the
-    scan is not complete: in a file that doesn't begin at a packet of the stream, and in one whose last unit begins in the middle of a picture, as some muxers cut them;
+    scan is not complete: in a file that doesn't begin at a packet of the stream, and in one whose last unit begins in the middle of a picture, as some muxers cut them.
+    Nor is it where the last unit has one zero byte more before its start code: a demuxer gives that byte to the picture before,
+    and the stream carries one more than the last packet has. Such a file tells no "none" and its original is kept; the same zero
+    in any other unit changes nothing;
   - *each read of the walk through the file gave what it asked for* (`WholeReads`). Where the packets end in a Matroska file, an MP4 or an
     AVI and how many chapters a Matroska file holds is read from its boxes and elements (`contents_end`, `chapters_in`), and a read that
     ended early was taken for the end of one: 200 KiB in a tag, or chapters behind the clusters, were not told of;
