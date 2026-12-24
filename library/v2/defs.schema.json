@@ -163,6 +163,19 @@
             "sideData": { "type": "array", "items": { "type": "string" }, "description": "The types of the frame's side data, each once, as ffprobe names them." }
           }
         },
+        "subtitles": {
+          "type": "array",
+          "description": "Of a complete scan, from record logic 20 on: how many events each subtitle stream of the file has, counted in the same listing of its packets. The deletion gate asks of a package as many lines of a subtitle (cues, and styled.cues of a script); of a stream not listed here, or listed with null, the lines are not known, a loss a person has to accept (subtitleCues:<index>). Left out of a file without a subtitle stream.",
+          "items": {
+            "type": "object",
+            "required": ["index", "events"],
+            "additionalProperties": false,
+            "properties": {
+              "index": { "type": "integer", "minimum": 0, "description": "The stream's index in the file." },
+              "events": { "type": ["integer", "null"], "minimum": 0, "description": "Its packets that hold something, one each line, script event or display set of pictures, those that clear the screen among them; an empty sample of an MP4's timed text, the pause between two lines, is none. Null where packets are not lines: a transport stream, whose sets lie in several packets, teletext, captions as a stream, and any container but Matroska and MP4." }
+            }
+          }
+        },
         "sizeBytes": { "type": "integer", "minimum": 0, "description": "Of a complete scan: the size of the file it read, taken from the open file it read, not from its path before or after. The gate takes the scan only where this is the source record's file.sizeBytes." },
         "qh1": { "$ref": "#/$defs/sha256", "description": "Of a complete scan: the qh1 of the file it read, sha256(first 64 KiB || last 64 KiB || uint64be(size)), taken from the open file it read. The gate takes the scan only where this is the source record's file.fixity.qh1." }
       }
