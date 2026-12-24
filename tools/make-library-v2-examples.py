@@ -194,9 +194,10 @@ def whole_sha256(file):
 def packet_scan(duration_s, codec, file, chapters=0, streams=()):
     """A scan of every packet of a picture of duration_s seconds at 24 a second that found no caption signature and no
     HDR10+, as a deletion asks for it (the plan's scan), of the file a source record describes (file, its file block), which
-    holds so many chapters and, of the subtitles among streams, the events their records say; its picture and its sounds start with it."""
+    holds so many chapters and, of the subtitles among streams, the events their records say; its picture and its sounds start with it, and no codec put
+    samples in front of one."""
     subtitles = [{"index": st["index"], "events": st["events"]} for st in streams if st["type"] == "subtitle"]
-    starts = [{"index": st["index"], "at": 0.0} for st in streams if st["type"] in ("video", "audio")]
+    starts = [{"index": st["index"], "at": 0.0, "priming": 0.0} for st in streams if st["type"] in ("video", "audio")]
     return {"form": 5, "codec": codec, "complete": True, "packets": int(duration_s * 24),
             "span": {"start": 0.0, "end": duration_s}, "captions": False, "hdr10plus": False,
             "sizeBytes": file["sizeBytes"], "qh1": file["fixity"]["qh1"], "sha256": whole_sha256(file),

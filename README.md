@@ -537,7 +537,7 @@ what is known of the original. A package that doesn't say one keeps its original
 
 | Number | Held to | Left to it, and why |
 |---|---|---|
-| `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original, by the scan of its packets (`starts`), never by its probe | 50 ms, either way. A codec's priming is told by one ffprobe and not by another, in part or whole (AAC 21 ms at 48 kHz, 43 ms at 24 kHz, AC-3 and E-AC-3 6 ms at most), and each side is rounded; 50 ms is just above the largest of these. It is about one picture of a film (42 ms). A start that counts the delay of B pictures on one side alone is two pictures off as a rule, so whether it is seen goes by the rate: 83 ms at 24 a second, 80 at 25 and 67 at 29.97 are named, 40 at 50 and 33 at 60 are not. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
+| `startMs` of the top picture and of every rendition of a sound: `soundStart` | The sound starts as long after the picture as in the original, by the scan of its packets (`starts`), never by its probe. It is held to that twice, with the samples the original's codec put in front of the sound (`priming`) and without them, and has to be in step both times | 50 ms, either way, each time. Whether a package was made with those samples or without goes by the release of ffmpeg that read the original, so a right one is off by all of them in one of the two (AAC 21 ms at 48 kHz, 43 at 24 kHz, HE-AAC 44 at 48 kHz), and each side is rounded; 50 ms is just above that. How far off a sound may be is told below the table. 50 ms is about one picture of a film (42 ms). A start that counts the delay of B pictures on one side alone is two pictures off as a rule, so whether it is seen goes by the rate: 83 ms at 24 a second, 80 at 25 and 67 at 29.97 are named, 40 at 50 and 33 at 60 are not. A film that starts late as a whole is one in step: only the distance counts, and where the package's clock starts doesn't |
 | `pictures` of the top picture: `pictures` | Not fewer than the packets a read-through of the original counted (`scan.verified`), less its `leading` ones, which no decoder gives, times the package's rate over the original's where that is lower (an accepted `frameRate`). Not more than those, or than the original's length and the plan's end tolerance hold at the package's rate | 2 for each original, either way: a picture at its first or last end that one decoder gives and another doesn't. More are allowed up to the length, as a gap is filled with held pictures, a last picture is held, and a varying rate is made even |
 | `cues` and `emptyCues` of a subtitle: `subtitleCues:<index>` | `cues` is not under the events the scan counted in the stream (`subtitles`); pictures as pictures, clear events counted on both sides; of a styled stream its script (`styled.cues`, `styled.emptyCues`), not the WebVTT copy. Of several renditions of a stream one is enough | None fewer. More are none lost: a conversion may split a line. Of text, a script too, 2 cues or 2 % may have nothing left (a tag or a space alone is a line of the original too), and never all of them. A stream without an event asks for nothing |
 
@@ -548,7 +548,25 @@ not known to have one line in a packet), they are not known and named. A
 subtitle made from a file beside the original is of no stream, and isn't asked. Of several originals in one package, a later
 one's sound starts at a place no record says, so `soundStart` keeps such originals.
 
-A probe's `start_time` says nothing of where a sound starts. `ffprobe` reads the first few MB of a file (or its first seconds), and
+**How far out of step a sound may be** goes by how long the samples are that its codec put in front of it in the original. Both
+readings are held to 50 ms, so what they are apart is taken from what is left, on the late side:
+
+| The original's sound | The samples in front of it | What goes, against its place behind them |
+|---|---|---|
+| none | 0 ms | -50 to 50 ms |
+| AC-3 and E-AC-3 48 kHz | 5 ms | -50 to 45 ms |
+| AAC 48 kHz | 21 ms | -50 to 29 ms |
+| AAC 24 kHz | 43 ms | -50 to 7 ms |
+| HE-AAC 48 kHz | 44 ms | -50 to 6 ms |
+| HE-AAC 24 kHz | 88 ms | -50 to -38 ms |
+
+A right package starts the sound at 0 of that column, or as many ms before it as the samples last. HE-AAC at 24 kHz has more of them than
+the 50 ms, so **a right package of it always keeps its original**. So does one of an MP4 that was cut without an encode, whose edit list
+hides more than 50 ms of the sound: what it hides counts as such samples. A transport stream, an AVI and an MP4 without an edit list have no
+word for them, and every release of ffprobe reads those alike, so they count as none.
+
+A probe's `start_time` says nothing of where a sound starts. One release of `ffprobe` takes the samples in front of a Matroska file's
+sound off it and another doesn't (9.0 does, 7.1 and 8.0 don't), and it reads the first few MB of a file (or its first seconds), and
 gives a stream it met no packet of there the start of the file: a sound 0.5 s behind a picture of 80 Mbit/s, or 7 s behind any, has the
 picture's own in a Matroska file and a transport stream, in 7.1 as in 9.0. So the scan of the packets takes the starts (`starts`) from the listing that
 goes through the whole file. A start it can't tell, and a stream it leaves out, is not known: `soundStart`, and the original stays. A scan of an older
@@ -617,7 +635,7 @@ its own, or keeps the original:
 | the times and titles of the chapters | They are in the version's record; that it has as many as the originals is asked (`chapters`) |
 | whether the numbers a package says of itself are right | `startMs`, `pictures`, `cues` and `emptyCues` are its writer's word, as `durationMs` is; no segment is counted again before a deletion |
 | a sound behind its start | One that drifts out of step later, and one that has a hole which its segments' durations cover, start and end where they should. No scan counts the sound's packets |
-| a sound that is out of step by 50 ms or less | It can't be told from a codec's priming. At 50 pictures a second and more, that is a sound off by the delay of two B pictures too |
+| a sound that is out of step by 50 ms or less | It can't be told from the samples a codec puts in front of it. Never more than 50 ms against the sound's place behind those samples, and late by less where the original has some ("The deletion gate"). At 50 pictures a second and more, that is a sound off by the delay of two B pictures too |
 | which pictures are there | Their number is asked. A picture held in place of one that is lost, up to 2 lost ones, and the leading ones (16 at most) are not seen |
 | where a rung below the top one starts, and how many pictures it has | The top one stands for the picture. Each rung has its length held to the playlist |
 | what a subtitle's lines say, and when | Their number is asked, and that they aren't empty. A text cut short, in a wrong alphabet or at a wrong time is not seen |
@@ -738,20 +756,25 @@ A complete scan of form 5 has two lists beside what it said before, **always bot
 
 | Key | One entry for | What it says |
 |---|---|---|
-| `starts`: `[{index, at}]` | the film's picture and every sound of the probe | When it starts, in seconds on the file's own timeline, rounded to a thousandth, `null` where no packet tells it |
+| `starts`: `[{index, at, priming}]` | the film's picture and every sound of the probe | `at`: when it starts, in seconds on the file's own timeline, rounded to a thousandth, `null` where no packet tells it. `priming`: how long the samples are that a sound's codec put in front of it, in seconds, rounded to a thousandth, not counted in `at`; 0 of the picture; `null` where it can't be told |
 | `subtitles`: `[{index, events}]` | every subtitle stream of the probe | How many of its packets hold a line or a picture, `null` where packets are no lines: any container but Matroska and MP4, and teletext |
 
 - **The picture** starts at the presentation time of its first keyframe, as no decoder gives what lies before it. **A sound** starts at the
-  presentation time of its first packet, and behind it the samples its codec put in front (`skip_samples` of the packet's side data over the
-  `sample_rate` of the probe). First is first in the file, not the lowest time. Where the container keeps no presentation time (an AVI's picture) the
-  decoding time counts; neither, or no packet at all, is `null`.
+  presentation time of its first packet, which every release of ffprobe says alike. First is first in the file, not the lowest time. Where the
+  container keeps no presentation time (an AVI's picture) the decoding time counts; neither, or no packet at all, is `null`.
+- **The samples in front of a sound** are read where every release says the same, one place for each container, over the `sample_rate` of the probe:
+  a Matroska file's from the stream's `initial_padding` in the probe (its packet's `skip_samples` are there in 9.0 and not in 7.1 and 8.0), an MP4's
+  from the `skip_samples` of its first packet, none being 0 (its `initial_padding` is 0 in 7.1 and 8.0 and not in 9.0). Any other container has no word
+  for them: 0. Measured on files of AAC, HE-AAC, AC-3, E-AC-3, Opus, MP3 and FLAC, made by 8.0.1 and 9.0.2 and read by 7.1.5, 8.0.1 and 9.0.2. A
+  Matroska sound whose probe has no `initial_padding`, or samples without a rate, is `null`. So two scans of one file by two releases say the same.
 - **One listing gives all of it**, that of the second reader (`packets_again`): `ffprobe -show_entries
-  packet=stream_index,pts_time,dts_time,size,pos,flags:packet_side_data=skip_samples` over every stream, where it listed the picture alone of a file without
+  packet=stream_index,pts_time,dts_time,size,pos,flags` over every stream, where it listed the picture alone of a file without
   a subtitle. The file isn't read once more: a Matroska file's and a transport stream's demuxer goes through every block anyway. What it costs is lines: a
   sound of AC-3 has 112,500 packets an hour, one of TrueHD 4.3 million, about 30 s of a processor for `ffprobe` to write.
 - **Of an MP4** that listing passes over the edit lists, as the scan reads what they hide too, and so gives the times before them. Its starts are read apart
   (`first_shown`), a few packets of each stream by the sample tables: a sound's first one, and of the picture as many as `firstFrame` names (48, then 480) until one is there
-  that the edit list doesn't hide (no `D` in its flags) and 16 more behind it; the lowest time of those is meant. Such a read that fails leaves the scan not complete.
+  that the edit list doesn't hide (no `D` in its flags) and 16 more behind it, or the file has no more; the lowest time of those is meant. A keyframe that is
+  shown is enough by itself. Where 480 packets don't have 16 behind it, `at` is `null`: a picture shown before that one may follow. Such a read that fails leaves the scan not complete.
 - A line of the listing that is no packet, of whichever stream, leaves the scan not complete, as before.
 
 ### Writing and reading a tree
@@ -1163,7 +1186,7 @@ migrates automatically. Every change is listed here; regenerate the examples aft
   - *The gate*: `soundStart` and `pictures`, which no deletion accepts, and `subtitleCues:<index>` (`subtitleCues:<sourceId>:<index>` of
     several originals), which a person may accept. "The deletion gate" above says how much is left to each, and why, and what is still not compared.
   - *The scan* of an original's packets counts the events of its subtitle streams (`subtitles`) and says when its picture and its sounds
-    start (`starts`), in the listing it made anyway: "What a scan says of the streams" above. **The plan's form is 5**, and a complete scan of it has both.
+    start, and how long the samples are that a codec put in front of a sound (`starts`), in the listing it made anyway: "What a scan says of the streams" above. **The plan's form is 5**, and a complete scan of it has both.
     One of form 4 has neither, so it counts as no scan and the original stays until a new one is made; a captions finding stays one. A reader whose
     plan is of form 4 takes a scan of form 5 for one of a form to come: not known, and the original stays.
 

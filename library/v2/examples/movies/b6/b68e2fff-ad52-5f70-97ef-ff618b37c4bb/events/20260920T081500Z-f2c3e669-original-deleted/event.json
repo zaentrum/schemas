@@ -111,11 +111,13 @@
       "starts": [
         {
           "index": 0,
-          "at": 0.0
+          "at": 0.0,
+          "priming": 0.0
         },
         {
           "index": 1,
-          "at": 0.0
+          "at": 0.0,
+          "priming": 0.0
         }
       ]
     },
