@@ -1259,6 +1259,9 @@ CASES = [
      lambda r: (after_scan_rule(r), edit(pkg(gone(r)), lambda d: d["renditions"]["video"][0].pop("durationMs"))),
      "deletes an original the gate keeps (duration: its top video rendition does not say that it lasts to the end (None ms))", []),
     ("a deletion that accepts another length", False, lambda r: accept(r, "duration"), "accepted names duration, which no deletion accepts", []),
+    # its package gone with its version, what that package said of itself can't be asked for any more
+    ("a deletion from 2027-01-01 on whose version was removed since, its package with it", True,
+     lambda r: (replaced_later(r), after_counts_rule(r)), "OK", [], "soundStart"),
     # record logic 20: where the sounds start, how many pictures and how many lines, held from 2027-01-01 on
     ("a deletion from 2027-01-01 on for a package that has its sounds in step and all its pictures", True, after_counts_rule, "OK", [],
      "doesn't show that it has"),
