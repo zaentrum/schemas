@@ -26,7 +26,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, sys
           bad = 0
-          for p in sorted(q for d in ("facts", "library") for q in pathlib.Path(d).rglob("*.schema.json")):
+          for p in sorted(q for d in ("automations", "facts", "library") for q in pathlib.Path(d).rglob("*.schema.json")):
               want = "https://zaentrum.github.io/schemas/" + p.as_posix()
               got = json.loads(p.read_text()).get("$id")
               ok = got == want
@@ -86,6 +86,37 @@ jobs:
           fi
           echo "check: $check"
           python "$check" "$BASE" --root "$GITHUB_WORKSPACE"
+
+  automations:
+    # The form of an automation's definition: the schema and the table of fields name the same,
+    # the texts and examples hold to them, and a change only adds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet "jsonschema[format-nongpl]>=4.23" referencing pyyaml
+      - run: python tools/validate-automations.py
+      - name: what the schema accepts and rejects, and what the checks catch
+        run: python tools/test-automations.py
+      # As for the facts: the base's copy of a check runs where the base has the folder it holds.
+      # A base without the folder has nothing to hold, and its copy of the check knows no folder.
+      - name: the form only gained
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          for name in check-facts-additive.py check-automations-additive.py; do
+            if git cat-file -e "$BASE:automations" 2>/dev/null; then
+              git show "$BASE:tools/$name" > "$RUNNER_TEMP/$name"
+            else
+              cp "tools/$name" "$RUNNER_TEMP/$name"
+            fi
+          done
+          python "$RUNNER_TEMP/check-facts-additive.py" "$BASE" --root "$GITHUB_WORKSPACE" --folder automations
+          python "$RUNNER_TEMP/check-automations-additive.py" "$BASE" --root "$GITHUB_WORKSPACE"
 
   library:
     # Storage schemas for the library (manifest / metadata).

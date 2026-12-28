@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Fail a change to the schemas of the facts that does more than add.
 
-usage: check-facts-additive.py <base-ref> [--root <repository>]
+usage: check-facts-additive.py <base-ref> [--root <repository>] [--folder <folder>]
 
-Compares every facts/**/*.schema.json of the working tree with the one at
-<base-ref>. Allowed: a new schema, a new property, a new $defs entry, a new
+Compares every <folder>/**/*.schema.json of the working tree with the one at
+<base-ref>; the folder is facts where none is named, and automations for the
+form of an automation's definition. Allowed: a new schema, a new property, a new $defs entry, a new
 value of an enum, and any change to the annotations: title, description,
 $comment, examples, deprecated, readOnly and writeOnly. A new property of the
 envelope may not take a name that another schema of its folder uses.
@@ -113,11 +114,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("base", help="the git ref the change is measured against")
     parser.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent))
+    parser.add_argument("--folder", default="facts", help="the folder of schemas that only add")
     args = parser.parse_args(argv)
     root = pathlib.Path(args.root)
     try:
         commit = git(root, "rev-parse", "--verify", "--end-of-options", args.base + "^{commit}").strip()
-        listed = git(root, "ls-tree", "-r", "-z", "--name-only", commit, "--", "facts").split("\0")
+        listed = git(root, "ls-tree", "-r", "-z", "--name-only", commit, "--", args.folder).split("\0")
     except subprocess.CalledProcessError as e:
         print(f"FAIL cannot read {args.base}: {e.stderr.strip()}")
         return 2
