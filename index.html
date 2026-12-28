@@ -65,6 +65,15 @@
     <tr><td><a href="facts/v1/catalog.point.asked.schema.json">catalog.point.asked</a></td><td>A decision point asks its automation.</td></tr>
   </table>
 
+  <h2>Automations</h2>
+  <p>The form of an automation's definition: a flow drawn in the portal and read as code, a strict part of YAML. <code>flow: 1</code> is the number of the form, and a change only adds.</p>
+  <table>
+    <tr><td><a href="automations/v1/definition.schema.json">definition.schema.json</a></td><td>The definition as data: its fields and their forms. JSON Schema (draft 2020-12).</td></tr>
+    <tr><td><a href="automations/v1/shape.json">shape.json</a></td><td>The fields of the code in the order they are written, with the kinds that take and need each.</td></tr>
+    <tr><td><a href="automations/v1/texts.json">texts.json</a></td><td>Texts a reader of the code reads and writes the same, refuses with their line and code, or reads with their problems.</td></tr>
+    <tr><td><a href="automations/v1/examples/nightly.yaml">nightly.yaml</a>, <a href="automations/v1/examples/campaign.yaml">campaign.yaml</a>, <a href="automations/v1/examples/floor.yaml">floor.yaml</a></td><td>Three flows as code.</td></tr>
+  </table>
+
   <h2>Event payloads</h2>
   <p>Avro schemas for the platform's Kafka events live in the <a href="https://github.com/zaentrum/schemas">repository</a> and are published to a schema registry.</p>
 </main>

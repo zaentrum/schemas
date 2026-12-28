@@ -3,12 +3,13 @@ name: Publish schemas (Pages)
 # Serves the published contracts at https://zaentrum.github.io/schemas/.
 # Every schema's $id is its own URL here, e.g.
 #   https://zaentrum.github.io/schemas/library/v1/manifest.schema.json
-# Only the landing page, facts/ and library/ are published; tooling is not.
+# Only the landing page, automations/, facts/ and library/ are published; tooling is not.
 
 on:
   push:
     branches: [main]
     paths:
+      - "automations/**"
       - "facts/**"
       - "library/**"
       - "index.html"
@@ -38,7 +39,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, sys
           bad = 0
-          for p in sorted(q for d in ("facts", "library") for q in pathlib.Path(d).rglob("*.schema.json")):
+          for p in sorted(q for d in ("automations", "facts", "library") for q in pathlib.Path(d).rglob("*.schema.json")):
               want = "https://zaentrum.github.io/schemas/" + p.as_posix()
               got = json.loads(p.read_text()).get("$id")
               ok = got == want
@@ -50,6 +51,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html .nojekyll _site/
+          cp -R automations _site/automations
           cp -R facts _site/facts
           cp -R library _site/library
       - uses: actions/configure-pages@v5

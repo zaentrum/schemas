@@ -1,7 +1,9 @@
 # schemas
 
-Published contracts for the zaentrum platform, in three families:
+Published contracts for the zaentrum platform, in four families:
 
+- **Automations** — the [form of an automation's definition](#automations), a flow as data and
+  as code, served at <https://zaentrum.github.io/schemas/automations/v1/>.
 - **Facts and item events** — [JSON Schemas](#facts-and-item-events) for what the catalog
   service and the pipeline publish as JSON, served at
   <https://zaentrum.github.io/schemas/facts/v1/>.
@@ -28,6 +30,11 @@ stube/
   playback/   session lifecycle from chino-stream / tv-stream / musig-stream
   download/   completion events of the legacy adapters, kept for the published contract
   notify/     fan-out push notification requests
+automations/v1/
+  definition.schema.json   the form of a definition
+  shape.json               the fields of its code
+  texts.json               what a reader of the code reads, writes, refuses and finds
+  examples/                three flows as code
 facts/v1/
   envelope.schema.json, catalog.*.schema.json
   examples/                one message for each schema, and variants
@@ -45,6 +52,10 @@ tools/
   validate-facts.py                hold the examples of the facts to their schemas
   check-facts-additive.py          fail a change to the facts' schemas that does more than add
   test-facts.py                    what the facts' schemas accept and reject, and what the check catches
+  validate-automations.py          hold the schema, the table, the texts and the examples of an
+                                   automation's definition together
+  check-automations-additive.py    fail a change to the table or the texts that does more than add
+  test-automations.py              what the definition's schema accepts and rejects, and what the checks catch
   validate-library.py              validate a v1 library tree
   test-validate-library.py         broken v1 trees the validator must reject
   library-migrate.py               reference migrator from a legacy catalog
@@ -67,6 +78,35 @@ tools/
 
 The top-level `stube/` directory mirrors the Avro namespace and Kafka topic
 prefix (`stube.<domain>`); it is an operational name and is kept as-is.
+
+## Automations
+
+`automations/v1/` has the form of an automation's definition: a flow that an admin draws in the
+portal and reads as code, a strict part of YAML
+([the specification](https://github.com/zaentrum/zaentrum/blob/main/spec/portal/operations.md#automations)).
+The reader, the writer and the check for problems are in portal-api and in the portal's code;
+both hold to these files.
+
+| File | Holds |
+|---|---|
+| [`definition.schema.json`](https://zaentrum.github.io/schemas/automations/v1/definition.schema.json) | the definition as data, JSON Schema (draft 2020-12): every field with its form. `notes` holds the remarks, which in the code are comments |
+| [`shape.json`](https://zaentrum.github.io/schemas/automations/v1/shape.json) | the fields of the code, in the order they are written: for each type a list of `[name, how, form, taken by, needed by]`, where an empty *taken by* is every kind, an empty *needed by* none and `*` every one |
+| [`texts.json`](https://zaentrum.github.io/schemas/automations/v1/texts.json) | `read`: a text, what is written for it and what it is read as. `refused`: a text, its fault's line and code. `problems`: a text and its problems as `[line, path, code]`, in the order they are found, checked against `installation`, the commands, automations and decision points there are. `codes`: every code, each with a text |
+
+What the schema can't say is a reader's to report as a problem: which fields a kind takes and
+needs, the exits, where a value comes from, and what the installation offers. The schema holds a
+flow that can be published; a draft with a problem need not match it.
+
+The form is `flow: 1` and changes only by additions: new fields that are not needed, new kinds
+and new words, new texts. A text that was read stays read and written the same.
+
+```sh
+pip install "jsonschema[format-nongpl]>=4.23" referencing pyyaml
+python tools/validate-automations.py
+python tools/test-automations.py
+python tools/check-facts-additive.py origin/main --folder automations
+python tools/check-automations-additive.py origin/main
+```
 
 ## Facts and item events
 
