@@ -4,17 +4,21 @@
 usage: check-automations-additive.py <base-ref> [--root <repository>]
 
 The schema is held by check-facts-additive.py --folder automations. This holds
-the rest of the form, automations/*/shape.json and texts.json, against
-<base-ref>.
+the rest of the form, automations/*/shape.json, texts.json and signs.json,
+against <base-ref>.
 
 shape.json: no type and no field goes, fields keep their order, how a field is
 written and what form its value has stay as they are, a list of words may only
 grow. A field may be taken by more kinds and needed by fewer, never the other
-way round. A new field is not needed by a kind that was there already.
+way round; a new kind may need what it needs. A new field is not needed by a
+kind that was there already.
 
-texts.json: every text that was read is still read, written the same and read
-as the same data, and no code goes. A text that was refused may come to be
-read, as a new field is added by.
+texts.json: no text goes and no code goes. Every text that was read is still
+read, written the same and read as the same data. A text that was refused is
+still refused, or comes to be read, as a new field is added by. A text with
+problems stays one of those, and one that had none has none.
+
+signs.json: a sign that is not seen stays one.
 """
 
 import argparse
@@ -40,6 +44,8 @@ def compare_shape(old, new, path, out):
             out.append(f"{path}: type {typ} removed")
             continue
         there = {f[0]: f for f in new[typ]}
+        had = kinds(fields)
+        added = kinds(new[typ]) - had  # a new kind may need what it needs
         order = [f[0] for f in new[typ] if f[0] in {g[0] for g in fields}]
         kept = [f[0] for f in fields if f[0] in there]
         if order != kept:
@@ -63,10 +69,9 @@ def compare_shape(old, new, path, out):
             if now[TAKES] and (not field[TAKES] or set(field[TAKES].split()) - set(now[TAKES].split())):
                 out.append(f"{at}: taken by fewer kinds")
             needed, needs = set(field[NEEDS].split()), set(now[NEEDS].split())
-            if field[NEEDS] != "*" and needs - needed:
+            if field[NEEDS] != "*" and needs - needed - added:
                 out.append(f"{at}: needed where it was not")
         old_names = {f[0] for f in fields}
-        had = kinds(fields)
         for field in new[typ]:
             if field[0] in old_names or not field[NEEDS]:
                 continue
@@ -87,6 +92,32 @@ def compare_texts(old, new, path, out):
         for field in ("written", "as"):
             if json.dumps(now.get(field), sort_keys=True) != json.dumps(text.get(field), sort_keys=True):
                 out.append(f"{path}: {field} changed: {text['name']}")
+    refused = {t["typed"] for t in new.get("refused", [])}
+    for text in old.get("refused", []):
+        if text["typed"] not in refused and text["typed"] not in read:
+            out.append(f"{path}: no longer refused: {text['name']}")
+    problems = {t["typed"]: t for t in new.get("problems", [])}
+    for text in old.get("problems", []):
+        now = problems.get(text["typed"])
+        if now is None:
+            out.append(f"{path}: no longer checked: {text['name']}")
+        elif not text["problems"] and now["problems"]:
+            out.append(f"{path}: a text without problems has some: {text['name']}")
+        elif text["problems"] and not now["problems"]:
+            out.append(f"{path}: a text with problems has none: {text['name']}")
+
+
+def signs(listed):
+    out = set()
+    for entry in listed["hidden"]:
+        first, _, last = entry.partition("-")
+        out.update(range(int(first, 16), int(last or first, 16) + 1))
+    return out
+
+
+def compare_signs(old, new, path, out):
+    for sign in sorted(signs(old) - signs(new)):
+        out.append(f"{path}: U+{sign:04X} is no longer a sign that is not seen")
 
 
 def git(root, *args):
@@ -105,7 +136,7 @@ def main(argv=None):
     except subprocess.CalledProcessError as e:
         print(f"FAIL cannot read {args.base}: {e.stderr.strip()}")
         return 2
-    held = {"shape.json": compare_shape, "texts.json": compare_texts}
+    held = {"shape.json": compare_shape, "texts.json": compare_texts, "signs.json": compare_signs}
     before = sorted(p for p in listed if p.rsplit("/", 1)[-1] in held)
     out = []
     for path in before:

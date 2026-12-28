@@ -126,6 +126,33 @@ class Folder(unittest.TestCase):
         self.edit("definition.schema.json", lambda s: s["required"].remove("title"))
         self.fails("flow: shape.json needs")
 
+    def test_a_range_the_schema_has_otherwise(self):
+        self.edit("definition.schema.json",
+                  lambda s: s["$defs"]["retry"]["properties"]["times"].update(maximum=11))
+        self.fails("retry.times: shape.json has scalar int:1:10")
+
+    def test_a_length_the_schema_has_otherwise(self):
+        self.edit("definition.schema.json", lambda s: s["$defs"]["text60"].update(maxLength=61))
+        self.fails("start.title: shape.json has scalar text:60")
+
+    def test_a_form_the_schema_has_otherwise(self):
+        self.edit("definition.schema.json",
+                  lambda s: s["$defs"]["step"]["properties"]["limit"].update({"$ref": "#/$defs/time-or-value"}))
+        self.fails("step.limit: shape.json has scalar duration:30d:model:60s+")
+
+    def test_a_pattern_the_schema_has_otherwise(self):
+        self.edit("definition.schema.json", lambda s: s["$defs"]["command"].update(pattern="."))
+        self.fails("step.command: shape.json has scalar command")
+
+    def test_the_items_of_a_list_otherwise(self):
+        self.edit("definition.schema.json",
+                  lambda s: s["$defs"]["step"]["properties"]["steps"]["items"].update({"$ref": "#/$defs/case"}))
+        self.fails("step.steps: shape.json has list:step:id:id")
+
+    def test_a_sign_range_the_wrong_way_round(self):
+        self.edit("signs.json", lambda s: s["hidden"].append("2069-2066"))
+        self.fails("2069-2066 is no range")
+
     def test_a_code_without_a_text(self):
         self.edit("texts.json", lambda t: t["codes"]["fault"].append("bom"))
         self.fails("fault bom: no text has it")
@@ -179,7 +206,7 @@ class Additive(unittest.TestCase):
         code, said = self.check()
         self.assertEqual(code, 0, said)
         self.assertIn("1 schemas at HEAD", said)
-        self.assertIn("2 files at HEAD", said)
+        self.assertIn("3 files at HEAD", said)
 
     def test_a_field_removed_from_the_schema(self):
         self.fails("definition.schema.json", lambda s: s["$defs"]["step"]["properties"].pop("title"),
@@ -234,7 +261,40 @@ class Additive(unittest.TestCase):
         self.fails("texts.json", lambda t: t["codes"]["problem"].remove("secret"), "code secret removed")
 
     def test_a_refused_text_comes_to_be_read(self):
-        self.passes("texts.json", lambda t: t["refused"].pop(0))
+        def read(t):
+            text = t["refused"].pop(0)
+            t["read"].append({"name": text["name"], "typed": text["typed"], "written": "", "as": {}})
+        self.passes("texts.json", read)
+
+    def test_a_refused_text_removed(self):
+        self.fails("texts.json", lambda t: t["refused"].pop(0), "no longer refused")
+
+    def test_a_text_with_problems_removed(self):
+        self.fails("texts.json", lambda t: t["problems"].pop(0), "no longer checked")
+
+    def test_a_clean_text_that_gains_a_problem(self):
+        def gain(t):
+            clean = next(c for c in t["problems"] if not c["problems"])
+            clean["problems"].append([1, "title", "form"])
+        self.fails("texts.json", gain, "a text without problems has some")
+
+    def test_problems_emptied(self):
+        self.fails("texts.json", lambda t: t["problems"][0].update(problems=[]), "a text with problems has none")
+
+    def test_a_new_kind_that_needs_a_field_that_is_there(self):
+        def add(shape):
+            shape["step"][1][2] += "|notify"
+            shape["step"][3][3] += " notify"
+            shape["step"][3][4] += " notify"
+        self.change("definition.schema.json",
+                    lambda s: s["$defs"]["step"]["properties"]["kind"]["enum"].append("notify"))
+        self.passes("shape.json", add)
+
+    def test_a_sign_that_is_seen_again(self):
+        self.fails("signs.json", lambda s: s["hidden"].remove("061C"), "U+061C is no longer")
+
+    def test_a_sign_more(self):
+        self.passes("signs.json", lambda s: s["hidden"].append("FE00"))
 
 
 if __name__ == "__main__":
