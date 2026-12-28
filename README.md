@@ -39,6 +39,7 @@ library/v2/
   version.schema.json, package.schema.json, event.schema.json, extra.schema.json,
   defs.schema.json
   examples/                a movie, a series, a deletion, their extras and the people they credit
+files/v1/                  how a file is named between services: examples, and the rule in Go and Python (its README)
 tools/
   publish-to-apicurio.sh           publish Avro schemas to a registry
   validate-facts.py                hold the examples of the facts to their schemas

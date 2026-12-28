@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/files/v1/names.schema.json",
+  "title": "The examples of how a file is named",
+  "description": "The form of names.json; README.md beside it says what each field means.",
+  "type": "object",
+  "required": ["cases"],
+  "additionalProperties": false,
+  "properties": {
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["case", "op", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "case": {"type": "string", "minLength": 1},
+        "op": {"enum": ["table", "kind", "path", "name", "check"]},
+        "table": {"$ref": "#/$defs/table"},
+        "value": {"type": "string"},
+        "valueHex": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
+        "roots": {"type": "array", "items": {"type": "string"}},
+        "storages": {"type": "object", "additionalProperties": {"type": "string"}},
+        "disk": {"type": "array", "items": {"$ref": "#/$defs/entry"}},
+        "expect": {"type": "object"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"op": {"const": "table"}}},
+          "then": {
+            "required": ["table"],
+            "properties": {"value": false, "valueHex": false, "roots": false, "storages": false, "disk": false,
+              "expect": {"oneOf": [{"$ref": "#/$defs/places"}, {"$ref": "#/$defs/refused"}]}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"const": "kind"}}},
+          "then": {
+            "required": ["value"],
+            "properties": {"table": false, "valueHex": false, "roots": false, "storages": false, "disk": false,
+              "expect": {"oneOf": [{"$ref": "#/$defs/is"}, {"$ref": "#/$defs/answer"}]}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"const": "path"}}},
+          "then": {
+            "required": ["table"],
+            "oneOf": [{"required": ["value"]}, {"required": ["valueHex"]}],
+            "properties": {"roots": false, "storages": false, "disk": false,
+              "expect": {"oneOf": [{"$ref": "#/$defs/path"}, {"$ref": "#/$defs/answer"}]}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"const": "name"}}},
+          "then": {
+            "required": ["table"],
+            "oneOf": [{"required": ["value"]}, {"required": ["valueHex"]}],
+            "properties": {"roots": false, "storages": false, "disk": false,
+              "expect": {"oneOf": [{"$ref": "#/$defs/name"}, {"$ref": "#/$defs/answer"}]}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"const": "check"}}},
+          "then": {
+            "required": ["table", "value", "disk"],
+            "properties": {"valueHex": false,
+              "expect": {"oneOf": [{"$ref": "#/$defs/path"}, {"$ref": "#/$defs/answer"}]}}
+          }
+        }
+      ]
+    },
+    "table": {
+      "description": "A value of MEDIA_VOLUMES, the places of a table, or null for the default table.",
+      "oneOf": [
+        {"type": "string"},
+        {"type": "object", "additionalProperties": {"type": "string"}},
+        {"type": "null"}
+      ]
+    },
+    "entry": {
+      "oneOf": [
+        {"type": "object", "required": ["dir"], "additionalProperties": false,
+          "properties": {"dir": {"type": "string", "pattern": "^\\{disk\\}/"}}},
+        {"type": "object", "required": ["file"], "additionalProperties": false,
+          "properties": {"file": {"type": "string", "pattern": "^\\{disk\\}/"}, "text": {"type": "string"}}},
+        {"type": "object", "required": ["link", "to"], "additionalProperties": false,
+          "properties": {"link": {"type": "string", "pattern": "^\\{disk\\}/"}, "to": {"type": "string"}}}
+      ]
+    },
+    "places": {"type": "object", "required": ["places"], "additionalProperties": false,
+      "properties": {"places": {"type": "object", "additionalProperties": {"type": "string"}}}},
+    "refused": {"type": "object", "required": ["refused"], "additionalProperties": false,
+      "properties": {"refused": {"const": true}}},
+    "is": {"type": "object", "required": ["is"], "additionalProperties": false,
+      "properties": {"is": {"enum": ["name", "path"]}}},
+    "path": {"type": "object", "required": ["path"], "additionalProperties": false,
+      "properties": {"path": {"type": "string"}}},
+    "name": {"type": "object", "required": ["name"], "additionalProperties": false,
+      "properties": {"name": {"type": "string"}}},
+    "answer": {
+      "oneOf": [
+        {"type": "object", "required": ["answer"], "additionalProperties": false,
+          "properties": {"answer": {"enum": ["malformed", "outside", "not-there"]}}},
+        {"type": "object", "required": ["answer", "volume"], "additionalProperties": false,
+          "properties": {"answer": {"enum": ["not-mounted", "storage-away"]}, "volume": {"type": "string"}}}
+      ]
+    }
+  }
+}
