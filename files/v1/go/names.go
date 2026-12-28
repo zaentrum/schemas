@@ -151,7 +151,9 @@ func (t Table) Path(name string) (string, error) {
 	if rest == "" {
 		return place, nil
 	}
-	return place + "/" + rest, nil
+	// split lets no "." and no ".." through, so Clean changes nothing: it shows a scanner of
+	// the code that a name can't lead above its volume.
+	return place + filepath.Clean("/"+rest), nil
 }
 
 // Name is the name of what lies at the full path, by the text alone.
