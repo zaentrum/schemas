@@ -1,0 +1,13 @@
+{
+  "eventId": "f82a5c7e90b7274860fa391537e682a4",
+  "itemId": "3c9d1f6e-2a7b-4c58-9e04-5b8a1d7c6f21",
+  "type": "movie",
+  "occurredAt": "2027-01-06T05:00:00Z",
+  "source": "katalog-manager",
+  "questionId": "a70d4f39-8e6c-4b52-a3ba-1c2f5e907d64",
+  "point": "before-encode",
+  "automation": "free-space-floor",
+  "outcomes": ["now", "later", "with-priority"],
+  "answerBy": "2027-01-06T05:10:00Z",
+  "input": {}
+}

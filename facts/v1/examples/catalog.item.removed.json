@@ -1,0 +1,9 @@
+{
+  "eventId": "81b3e5072940b0d1f38fc24e60791b3d",
+  "itemId": "3c9d1f6e-2a7b-4c58-9e04-5b8a1d7c6f21",
+  "type": "movie",
+  "status": "removed",
+  "occurredAt": "2027-01-06T08:00:00Z",
+  "source": "katalog-manager",
+  "externalIds": { "tmdb": "100004" }
+}

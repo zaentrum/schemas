@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.item.enriched.schema.json",
+  "title": "catalog.item.enriched",
+  "description": "An item event as sent today, keyed by itemId: the lookup of a title with a playable file ended, or its analysis is to run again. step is the step that comes next.",
+  "type": "object",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["itemId", "step", "status"],
+  "properties": {
+    "step": { "enum": ["analyze"] },
+    "status": {
+      "description": "How the lookup ended, or why the step is sent again.",
+      "enum": ["done", "not_found", "retry", "reencode"]
+    },
+    "source": {
+      "description": "Absent after a lookup.",
+      "enum": ["retry", "reencode"]
+    }
+  }
+}

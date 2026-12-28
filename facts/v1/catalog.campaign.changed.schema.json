@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.campaign.changed.schema.json",
+  "title": "catalog.campaign.changed",
+  "description": "A campaign changed its state. It is of no title and names no itemId. It starts nothing.",
+  "type": "object",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "not": { "required": ["itemId"] },
+  "required": ["campaign", "outcome", "left"],
+  "properties": {
+    "campaign": { "type": "string", "minLength": 1 },
+    "outcome": { "enum": ["started", "paused", "resumed", "done", "stopped"] },
+    "reason": { "description": "Why, as a code.", "type": "string", "minLength": 1 },
+    "left": { "description": "The titles still to do.", "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "eventId": "5e80b2d4f6178daec05c9f1b3d46e80a",
+  "itemId": "3c9d1f6e-2a7b-4c58-9e04-5b8a1d7c6f21",
+  "type": "movie",
+  "step": "package",
+  "status": "done",
+  "occurredAt": "2027-01-05T11:05:00Z",
+  "source": "transcoder"
+}

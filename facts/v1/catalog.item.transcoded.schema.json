@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.item.transcoded.schema.json",
+  "title": "catalog.item.transcoded",
+  "description": "An item event as sent today, keyed by itemId, by the transcoder or by the catalog service: a title's package, or its take-in, is due. step is the step that comes next.",
+  "type": "object",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "required": ["itemId", "step", "status", "source"],
+  "properties": {
+    "step": { "enum": ["package", "takein"] },
+    "status": { "enum": ["done", "retry", "reencode", "takein"] },
+    "source": { "enum": ["transcoder", "retry", "reencode", "takein"] }
+  }
+}

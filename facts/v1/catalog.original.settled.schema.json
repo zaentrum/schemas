@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.original.settled.schema.json",
+  "title": "catalog.original.settled",
+  "description": "An original was deleted; an admin or an automation holds it, or lets go of its hold; or the gate keeps it, once for each change of why. It starts nothing.",
+  "type": "object",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    { "$ref": "envelope.schema.json#/$defs/identity" }
+  ],
+  "required": ["itemId", "outcome", "sourceId"],
+  "properties": {
+    "outcome": { "enum": ["retired", "held", "released", "kept"] },
+    "sourceId": { "type": "string", "minLength": 1 },
+    "versionId": { "type": "string", "minLength": 1 },
+    "reasons": {
+      "description": "The gate's own codes.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "by": { "enum": ["policy", "admin", "automation"] }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.item.discovered.schema.json",
+  "title": "catalog.item.discovered",
+  "description": "An item event as sent today, keyed by itemId: a title was made, or is to be looked up again. step is the step that comes next.",
+  "type": "object",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    { "$ref": "envelope.schema.json#/$defs/identity" }
+  ],
+  "required": ["itemId", "step", "source"],
+  "properties": {
+    "step": { "enum": ["tmdb"] },
+    "status": {
+      "description": "Absent, but on a step that is sent again.",
+      "enum": ["retry", "reencode"]
+    },
+    "source": { "enum": ["scan", "ingest", "handover", "retry", "reencode"] }
+  }
+}

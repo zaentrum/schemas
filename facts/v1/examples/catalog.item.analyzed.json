@@ -1,0 +1,9 @@
+{
+  "eventId": "4d7fa1c3e5067c9dbf4b8e0a2c35d7f9",
+  "itemId": "3c9d1f6e-2a7b-4c58-9e04-5b8a1d7c6f21",
+  "type": "movie",
+  "step": "transcode",
+  "status": "done",
+  "occurredAt": "2027-01-05T09:40:00Z",
+  "source": "analyzer"
+}

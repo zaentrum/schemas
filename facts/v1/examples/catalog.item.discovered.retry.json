@@ -1,0 +1,10 @@
+{
+  "eventId": "2b5d8fa1c3e45a7b9d2f6c8e0a13b5d7",
+  "itemId": "3c9d1f6e-2a7b-4c58-9e04-5b8a1d7c6f21",
+  "type": "movie",
+  "step": "tmdb",
+  "status": "retry",
+  "occurredAt": "2027-01-05T09:45:00Z",
+  "source": "retry",
+  "externalIds": { "imdb": "tt0000001", "tmdb": "100004" }
+}

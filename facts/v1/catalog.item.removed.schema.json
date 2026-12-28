@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaentrum.github.io/schemas/facts/v1/catalog.item.removed.schema.json",
+  "title": "catalog.item.removed",
+  "description": "An item event as sent today, keyed by itemId: a title was removed from the catalog. It names no step.",
+  "type": "object",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    { "$ref": "envelope.schema.json#/$defs/identity" }
+  ],
+  "required": ["itemId", "status", "source"],
+  "properties": {
+    "status": { "enum": ["removed"] },
+    "source": { "enum": ["katalog-manager"] }
+  }
+}
