@@ -78,6 +78,9 @@ class Definitions(unittest.TestCase):
             "a retry without times": lambda d: step(d).update(retry={"wait": "1m"}),
             "a place of three numbers": lambda d: d["layout"].update(nightly=[1, 2, 3]),
             "a remark of two lines": lambda d: d.update(notes={"flow": {"above": ["a\nb"]}}),
+            "a name of an input of 201 characters": lambda d: step(d).update({"with": {"k" * 201: 1}}),
+            "an adapter a step names": lambda d: step(d).update(adapter="{a.name}"),
+            "an adapter with a value in its text": lambda d: step(d).update(adapter="x-{setting.name}"),
         }
         for case, edit in cases.items():
             with self.subTest(case):
@@ -294,7 +297,24 @@ class Additive(unittest.TestCase):
         self.fails("signs.json", lambda s: s["hidden"].remove("061C"), "U+061C is no longer")
 
     def test_a_sign_more(self):
-        self.passes("signs.json", lambda s: s["hidden"].append("FE00"))
+        self.fails("signs.json", lambda s: s["hidden"].append("FE00"), "U+FE00 is newly")
+
+    def test_a_problem_with_another_code(self):
+        def another(t):
+            case = next(c for c in t["problems"] if len(c["problems"]) > 1)
+            case["problems"][0][2] = "too-large"
+        self.fails("texts.json", another, "a problem is gone")
+
+    def test_a_problem_that_becomes_a_hint(self):
+        self.fails("texts.json", lambda t: t["codes"]["hint"].append("secret"), "the problem secret is now a hint")
+
+    def test_a_text_shortened(self):
+        def shorten(t):
+            t["problems"][0]["typed"] = t["problems"][0]["typed"].rsplit("\n", 3)[0] + "\n"
+        self.fails("texts.json", shorten, "typed changed")
+
+    def test_a_refused_text_with_another_code(self):
+        self.fails("texts.json", lambda t: t["refused"][0].update(code="text"), "code changed")
 
 
 if __name__ == "__main__":

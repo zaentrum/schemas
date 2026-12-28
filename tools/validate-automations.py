@@ -28,6 +28,8 @@ BESIDE = {"notes"}
 # What the forms of shape.json are as JSON Schema.
 BREAKS = "[\n\r\u000b\u000c\u0085\u2028\u2029]"  # what ends a line for some reader
 ALONE = {"type": "string", "pattern": r"^\{[^{}]*\}$"}
+SETTING = {"type": "string", "pattern": r"^\{setting\.[A-Za-z0-9_-]+\}$"}
+LONGEST_NAME = 200  # of an entry of a map
 SCALAR = {"type": ["string", "number", "boolean", "null"]}
 VALUES = {"anyOf": [SCALAR, {"type": "array", "items": SCALAR}]}
 LANGUAGE = {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"}
@@ -60,6 +62,9 @@ def line(most):
 
 def of_form(name, form):
     """The schema of one value of a form; None where the form is unknown."""
+    if form.endswith("+setting"):  # written out without a brace, or a parameter
+        inner = of_form(name, form[: -len("+setting")])
+        return inner and {"anyOf": [{**inner, "pattern": "^[^{]*$"}, SETTING]}
     if form.endswith("+"):
         inner = of_form(name, form[:-1])
         return inner and {"anyOf": [inner, ALONE]}
@@ -98,7 +103,7 @@ def of_field(name, how, form):
         return {"type": "array", "items": value}
     if kind == "map":
         most = {"maxProperties": int(rest[0])} if rest else {}
-        return {"type": "object", "additionalProperties": value, **most}
+        return {"type": "object", "propertyNames": {"maxLength": LONGEST_NAME}, "additionalProperties": value, **most}
     return value
 
 
@@ -206,8 +211,10 @@ def texts(cases):
         "fault": {c["code"] for c in cases["refused"]},
         "problem": {p[2] for c in cases["problems"] for p in c["problems"]},
     }
+    # The fault too-large is a source of more than 256 KiB: no text here holds one.
+    unshown = {"fault": {"too-large"}}
     for group, seen in used.items():
-        for code in sorted(set(codes[group]) - seen):
+        for code in sorted(set(codes[group]) - seen - unshown.get(group, set())):
             out.append(f"{group} {code}: no text has it")
         for code in sorted(seen - set(codes[group])):
             out.append(f"{group} {code}: not among the codes")

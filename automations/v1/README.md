@@ -33,6 +33,8 @@ is read all the same. The code of each problem stands in brackets.
 |---|---|
 | empty | nothing is checked: the reader has held a name |
 | `text:<n>` | a text, not empty, without a line break, which is U+000A, U+000B, U+000C, U+000D, U+0085, U+2028 or U+2029 (`form`); `<n>` code points at most (`range`) |
+| `text:<n>:<kind>` | as `text:<n>`; in a step of `<kind>` the text is also checked as a `value`. An `answer`'s `reason` |
+| `<form>+setting` | the form, for a text without `{`. Else one parameter alone, `{setting.<name>}`, which is checked as a value; a text that names another value: `fixed`; any other with a brace: `form`. An `adapter`: where data leaves the platform is written out or set by an admin |
 | `long:<n>` | a text, not empty (`form`); `<n>` bytes of UTF-8 at most (`range`); no sign of `signs.json` (`hidden-sign`) |
 | `word:a\|b` | one of these texts (`form`) |
 | `bool`, `number` | `true` or `false`; a number (`form`) |
@@ -52,9 +54,13 @@ is read all the same. The code of each problem stands in brackets.
 
 ## Reading
 
-A leading U+FEFF is dropped. CR LF and CR become LF. The text is cut at LF into lines. The
-reader reads line by line, **one line ahead** of what it works on, and the first fault it meets
-is the text's: a line and a code.
+A source of more than 262,144 bytes of UTF-8 is not read: the fault `too-large` at line 1,
+before anything else. A leading U+FEFF is dropped. CR LF and CR become LF. The text is cut at LF
+into lines; a text that ends without a line end is read as one that ends with one. The reader
+reads line by line, **one line ahead** of what it works on, and the first fault it meets is the
+text's: a line and a code.
+
+A name of a map's entry or of a list's entry is 200 code points at most (`name`).
 
 ### A line
 
@@ -118,7 +124,8 @@ What follows the name is read by the field's *how*:
 In this order:
 
 1. Beginning with `"`: a JSON string, with YAML's `\U` and eight hex digits besides. Another, a
-   half of a surrogate pair or a number past U+10FFFF: `text`.
+   half of a surrogate pair or a number past U+10FFFF: `text`. A whole pair of `\u` escapes is
+   read as its one sign; the writer never writes one.
 2. Beginning with `'`: it ends with `'`, and `'` inside is written `''` (`text`).
 3. `true`, `false`, `null`.
 4. A number, `^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$`. Its size is at most 2^53−1, zero is written
@@ -166,6 +173,14 @@ and one of a map by its name; in a name `~` is written `~0` and `/` `~1`. So
 last entry is under `end`, as `above`. A place of the layout whose start or step is gone is
 dropped, and its remarks, `beside` as the last of them, go above `layout`.
 
+### The definition as JSON
+
+A definition given as JSON is taken where it has a code: what is written of it reads back as the
+very same data. Refused are so: `-0`; a number with an exponent; a whole number over 2^53−1 and
+one under 0.000001 that is not zero; half of a surrogate pair; bytes that are not UTF-8; more
+than 64 maps and lists in one another; more than 262,144 values, or a code of more than 262,144
+bytes; and whatever the table has no place for.
+
 ## Writing
 
 Fields in the order of the table, those that are there. Two spaces for each level. A blank line
@@ -203,7 +218,8 @@ and `short-limit` are hints. The line of a problem is that of its path, or of th
 front of it that has one, else 0.
 
 **The size first.** More than 200 steps, frames deeper than four, or more than 262,144 bytes of
-written code: the one problem `too-large` at `steps`, and nothing else is checked.
+written code: the one problem `too-large` at `steps`, and nothing else is checked. A source over
+that size is not read at all (above); one under it can be written longer.
 
 ### The walk
 
@@ -228,7 +244,8 @@ For each field of the table, in order:
      points: in a step's `with`, `null`, and for an `action` an empty text or list, `missing`,
      and nothing more for that name. A name of `texts:<n>` is a language,
      `^[a-z]{2,3}(-[A-Z]{2})?$`, with a `text:<n>`, else `form`. The form of the value, or of each
-     item of a list, at the name's path. Then, in a step's `with`, the data rules.
+     item of a list, at the name's path. Then, in a step's `with`, the data rules, and in its
+     `show`, what a model wrote.
    - **list**: none: `no-steps`, `no-start` or `missing`. `branches` outside 2 to 10: `range`.
      Then each entry.
 4. Behind the fields, what they say to one another:
@@ -237,10 +254,11 @@ For each field of the table, in order:
      for the others `not-here`. `least` over `most`: `range` at `least`. `values` without
      `choice`: `not-here`; `choice` without: `missing`. `default` of the type, a `percent` from 0
      to 100 (`form`); within `least` and `most`, one of `values`, no longer than `most` (`range`).
-   - **field** (of a known type): a `text`'s `most` under 1: `range`; `least` and `most` of a
-     `choice` and `least` of a `text`: `not-here`; a `text`'s `most` that is not whole: `form`. A
-     `number`'s `least` over `most`: `range` at `least`. `values` without `choice`: `not-here`;
-     `choice` without: `missing`.
+   - **field**: called `reason`: `name`, since a step's `reason` is the runner's word. Then, of a
+     known type: a `text`'s `most` under 1: `range`; `least` and `most` of a `choice` and `least`
+     of a `text`: `not-here`; a `text`'s `most` that is not whole: `form`. A `number`'s `least`
+     over `most`: `range` at `least`. `values` without `choice`: `not-here`; `choice` without:
+     `missing`.
    - **case**: called `otherwise`: `name`. Of `is`, `not`, `set` and `least`/`most`, more than one:
      `several`, none: `missing`. `is` or `not` with no value: `missing`. `least` over `most`, both
      numbers: `range` at `least`.
@@ -292,32 +310,51 @@ A text of the form `value`: `{{` and `}}` are braces; `{head.part.part}` is a va
   `p` is that frame itself, the two stand in branches beside each other: `later`. Else exits
   have to lead from `y` to `p`: `later`. `gives` is read behind all steps of its frame, so every
   step of it is before.
+- Behind a step, `reason` is the runner's own word, one of the run log's codes, also in an
+  `each`'s `results`, and nothing stands under it (`missing`). A part of a model's answer isn't
+  called `reason`, and an `answer`'s own field of that name is kept by the run log: no later step
+  reads it.
+- A `flow` step answers `run`, the inner run's id, and `state`, besides its `reason`: nothing from
+  inside the inner run, and anything else behind it is `missing`.
 - A value that names a secret of an action's command, or something in it, `secret`; through an
-  `each`'s item too, where its `in` is one value alone.
+  `each`'s item too, where its `in` is one value alone, and through as many such lists as stand
+  in one another.
+
+An `each` can name itself in its own `in`: that is `inside`, and two that name each other are the
+same or `later`. A check follows the list of each `each` once, so such a circle ends it: an item
+of it is of no command's answer.
 
 ### Where data comes from
 
 A value's data is followed: an `action`'s answer is its command's; a `wait`'s is a fact's; an
 `each`'s `item` is what its `in` holds, its `results` what `gives` holds; a `model`'s answer holds
-what its `question` holds; a `flow`'s what its `with` holds; a `script`'s what it is handed and
-what it `calls`. What a script is handed is what started the run and the answers of the steps
-before it. `reason`, `done`, `failed` and `left` hold nothing. Each step is followed once; values
-may name each other in a circle.
+what its `question` holds; a `script`'s what it is handed and what it `calls`. What a script is
+handed is what started the run and the answers of the steps before it. A `flow`'s answer,
+`reason`, `done`, `failed` and `left` hold nothing. Each step is followed once; values may name
+each other in a circle.
 
 Data **stays with its service**, the first word of its command, where the command says nothing of
 its data or `person` is among it. A command the installation doesn't offer holds nothing here.
 
 - in an `action`'s `with`, into a command of another service: `other-service`;
 - in a `flow`'s `with`, into another automation: `other-service`;
-- handed to a `script` that `calls` a command of another service: `other-service` at `calls`.
+- held by a `script`, handed to it or answered by one of its `calls`, where it `calls` a command
+  of another service: `other-service` at `calls`;
+- in an `answer`'s `reason`, to a decision point of another service: `other-service`. A point's
+  service is its first word, of `*.<name>` those of every point of that name; where none is known,
+  no data that stays goes there. An answer no `point` start leads to is held to no service.
 
 **What a model wrote** is a `text` part of a model's answer, or the whole answer of a model with
-such a part, and what an `each`, a `flow` or a `script` made of it (a `model` it went into is not
-followed). In an `action`'s `with` (behind `other-service`) and in an `answer`'s `outcome` or
-`reason`: `model-text`.
+such a part, and what an `each` or a `script` made of it (a `model` it went into is not
+followed). It is `model-text` in the `with` of an `action` and of a `flow` (behind
+`other-service`), in the `calls` of a `script` it is handed to, in the `show` of `tell` and
+`ask`, and in an `answer`'s `outcome` or `reason`.
 
 ### An answer
 
 An `outcome` that a decision point lacks: for each start of the kind `point` whose exits lead to
 the step, the point's outcomes, for `*.<name>` those of every point of that name. Where they are
 known and the outcome is not one, `no-outcome`, once.
+
+The `reason` is a value. Written longer than 80 code points it is `range`; one that gets longer
+through a value is cut at 80 by the runner. The `reason` of an `end` is a code, never a value.

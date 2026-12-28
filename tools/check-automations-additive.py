@@ -13,12 +13,15 @@ grow. A field may be taken by more kinds and needed by fewer, never the other
 way round; a new kind may need what it needs. A new field is not needed by a
 kind that was there already.
 
-texts.json: no text goes and no code goes. Every text that was read is still
-read, written the same and read as the same data. A text that was refused is
-still refused, or comes to be read, as a new field is added by. A text with
-problems stays one of those, and one that had none has none.
+texts.json: no text goes, none is changed or shortened, no code goes and no
+problem becomes a hint. Every text that was read is still read, written the same
+and read as the same data. A text that was refused is still refused, at the same
+line with the same code, or comes to be read, as a new field is added by. A text
+with problems keeps every one of them, at the same place with the same code, and
+one that had none has none.
 
-signs.json: a sign that is not seen stays one.
+signs.json: the signs that are not seen are the same ones: none is seen again,
+and a new one is reported, for what was read may be refused with it.
 """
 
 import argparse
@@ -79,32 +82,42 @@ def compare_shape(old, new, path, out):
                 out.append(f"{path}: {typ}.{field[0]}: a new field that is needed")
 
 
+def changed(old, new, fields):
+    """The fields that are not what they were."""
+    return [f for f in fields if json.dumps(new.get(f), sort_keys=True) != json.dumps(old.get(f), sort_keys=True)]
+
+
 def compare_texts(old, new, path, out):
-    for group, codes in old.get("codes", {}).items():
-        for code in sorted(set(codes) - set(new.get("codes", {}).get(group, []))):
+    codes, now_codes = old.get("codes", {}), new.get("codes", {})
+    for group, listed in codes.items():
+        for code in sorted(set(listed) - set(now_codes.get(group, []))):
             out.append(f"{path}: code {code} removed")
-    read = {t["typed"]: t for t in new.get("read", [])}
-    for text in old.get("read", []):
-        now = read.get(text["typed"])
-        if now is None:
-            out.append(f"{path}: no longer read: {text['name']}")
-            continue
-        for field in ("written", "as"):
-            if json.dumps(now.get(field), sort_keys=True) != json.dumps(text.get(field), sort_keys=True):
+    for code in sorted(set(now_codes.get("hint", [])) - set(codes.get("hint", []))):
+        if code in codes.get("problem", []):
+            out.append(f"{path}: the problem {code} is now a hint")
+    named = {group: {t["name"]: t for t in new.get(group, [])} for group in ("read", "refused", "problems")}
+    read = {t["typed"] for t in new.get("read", [])}
+    for group, gone, fields in (("read", "read", ("typed", "written", "as")),
+                                ("refused", "refused", ("typed", "line", "code")),
+                                ("problems", "checked", ("typed",))):
+        for text in old.get(group, []):
+            now = named[group].get(text["name"])
+            if now is None:
+                if group != "refused" or text["typed"] not in read:  # a refused text may come to be read
+                    out.append(f"{path}: no longer {gone}: {text['name']}")
+                continue
+            for field in changed(text, now, fields):
                 out.append(f"{path}: {field} changed: {text['name']}")
-    refused = {t["typed"] for t in new.get("refused", [])}
-    for text in old.get("refused", []):
-        if text["typed"] not in refused and text["typed"] not in read:
-            out.append(f"{path}: no longer refused: {text['name']}")
-    problems = {t["typed"]: t for t in new.get("problems", [])}
-    for text in old.get("problems", []):
-        now = problems.get(text["typed"])
-        if now is None:
-            out.append(f"{path}: no longer checked: {text['name']}")
-        elif not text["problems"] and now["problems"]:
-            out.append(f"{path}: a text without problems has some: {text['name']}")
-        elif text["problems"] and not now["problems"]:
-            out.append(f"{path}: a text with problems has none: {text['name']}")
+            if group != "problems":
+                continue
+            if not text["problems"] and now["problems"]:
+                out.append(f"{path}: a text without problems has some: {text['name']}")
+            elif text["problems"] and not now["problems"]:
+                out.append(f"{path}: a text with problems has none: {text['name']}")
+            else:
+                for problem in text["problems"]:
+                    if problem not in now["problems"]:
+                        out.append(f"{path}: a problem is gone: {text['name']}: {problem}")
 
 
 def signs(listed):
@@ -118,6 +131,8 @@ def signs(listed):
 def compare_signs(old, new, path, out):
     for sign in sorted(signs(old) - signs(new)):
         out.append(f"{path}: U+{sign:04X} is no longer a sign that is not seen")
+    for sign in sorted(signs(new) - signs(old)):
+        out.append(f"{path}: U+{sign:04X} is newly a sign that is not seen")
 
 
 def git(root, *args):

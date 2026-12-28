@@ -102,8 +102,9 @@ needs, the exits, where a value comes from, and what the installation offers. Th
 flow that can be published; a draft with a problem need not match it.
 
 The form is `flow: 1` and changes only by additions: new fields that are not needed, new kinds
-and new words, new texts. A text that was read stays read and written the same, one without
-problems stays so, and no text goes.
+and new words, new texts. No text goes, changes or gets shorter. A text that was read stays read
+and written the same, one with problems keeps every one of them, one without stays so, no problem
+becomes a hint, and the signs that are not seen stay the same ones.
 
 ```sh
 pip install "jsonschema[format-nongpl]>=4.23" referencing pyyaml
