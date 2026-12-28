@@ -5,7 +5,9 @@ usage: check-facts-additive.py <base-ref> [--root <repository>]
 
 Compares every facts/**/*.schema.json of the working tree with the one at
 <base-ref>. Allowed: a new schema, a new property, a new $defs entry, a new
-value of an enum, and any change to title, description, $comment and examples.
+value of an enum, and any change to the annotations: title, description,
+$comment, examples, deprecated, readOnly and writeOnly. A new property of the
+envelope may not take a name that another schema of its folder uses.
 Everything else fails: among it a removed schema, property or $defs entry, a
 changed type, a changed list of required fields, a removed enum value, and a
 keyword added, removed or changed.
@@ -19,7 +21,7 @@ import pathlib
 import subprocess
 import sys
 
-NOTES = {"title", "description", "$comment", "examples"}
+NOTES = {"title", "description", "$comment", "examples", "deprecated", "readOnly", "writeOnly"}
 NAMED = {"properties", "$defs"}  # name -> schema, where a name may be new
 
 
@@ -52,7 +54,9 @@ def compare(old, new, path, out, branch=False, shared=frozenset()):
             was, now = old.get(word, {}), new.get(word, {})
             for name in sorted(was):
                 if name in now:
-                    compare(was[name], now[name], f"{at}/{name}", out)
+                    # A $defs entry is a part of its schema: the shared names hold there too.
+                    compare(was[name], now[name], f"{at}/{name}", out,
+                            shared=shared if word == "$defs" else frozenset())
                 else:
                     out.append(f"{at}/{name}: removed")
             if word == "properties":
@@ -86,6 +90,21 @@ def compare(old, new, path, out, branch=False, shared=frozenset()):
             out.append(f"{at}: changed")
 
 
+def names(node):
+    """The property names a schema declares, its branches and $defs included."""
+    found = set()
+    if isinstance(node, dict):
+        for word, value in node.items():
+            if word == "properties":
+                found |= set(value)
+            elif word not in NOTES:
+                found |= names(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= names(value)
+    return found
+
+
 def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
 
@@ -108,10 +127,13 @@ def main(argv=None):
     envelopes = {}
     for path, schema in was.items():
         if path.endswith("/envelope.schema.json"):
-            names = set(schema.get("properties", {}))
-            for part in schema.get("$defs", {}).values():
-                names |= set(part.get("properties", {}))
-            envelopes[path.rsplit("/", 1)[0]] = names
+            envelopes[path.rsplit("/", 1)[0]] = names(schema)
+    # The names the other schemas of a folder use: the envelope may not take one.
+    used = {}
+    for path, schema in was.items():
+        folder, name = path.rsplit("/", 1)
+        if name != "envelope.schema.json":
+            used.setdefault(folder, set()).update(names(schema))
     out = []
     for path in before:
         now = root / path
@@ -119,7 +141,7 @@ def main(argv=None):
             out.append(f"{path}: schema removed")
             continue
         folder, name = path.rsplit("/", 1)
-        shared = set() if name == "envelope.schema.json" else envelopes.get(folder, set())
+        shared = (used if name == "envelope.schema.json" else envelopes).get(folder, set())
         compare(was[path], json.loads(now.read_text()), path + "#", out, shared=shared)
     for line in out:
         print("FAIL " + line)

@@ -84,8 +84,8 @@ A schema changes only by additions: new optional fields, new values of a list an
 
 **What a consumer does with a value it does not know.** It takes an unknown `reason` as `other`;
 an unknown `outcome` it reads neither as done nor as failed, and leaves what it knows of the thing
-as it was. It refuses no message for a field or a value its copy of a schema does not name: the
-lists in a schema say what a sender of that version sends.
+as it was. It refuses no message for a field or a value its copy of a schema does not name, and
+does not validate what it receives with these files: they say what a sender of their version sends.
 
 ```sh
 pip install "jsonschema[format-nongpl]>=4.23" referencing
@@ -95,7 +95,8 @@ python tools/check-facts-additive.py origin/main     # nothing but additions sin
 ```
 
 The check reads schemas. It does not see what a service sends, so a sender that stops sending an
-optional field, or a field that comes to mean something else, passes it.
+optional field, or a field that comes to mean something else, passes it. CI runs `main`'s copy of
+the check where `main` has one.
 
 ## Naming convention
 

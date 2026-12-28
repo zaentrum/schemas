@@ -73,10 +73,19 @@ jobs:
       - name: what the schemas accept and reject, and what the check catches
         run: python tools/test-facts.py
       # A pull request against its base branch; a push to main against what main was before it.
+      # The base's copy of the check runs where the base has one, so that a change cannot loosen
+      # the check it is held to.
       - name: the schemas only gained
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
-        run: python tools/check-facts-additive.py "$BASE"
+        run: |
+          check=tools/check-facts-additive.py
+          if git cat-file -e "$BASE:$check"; then
+            git show "$BASE:$check" > "$RUNNER_TEMP/check-facts-additive.py"
+            check="$RUNNER_TEMP/check-facts-additive.py"
+          fi
+          echo "check: $check"
+          python "$check" "$BASE" --root "$GITHUB_WORKSPACE"
 
   library:
     # Storage schemas for the library (manifest / metadata).
