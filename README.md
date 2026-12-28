@@ -34,6 +34,8 @@ automations/v1/
   definition.schema.json   the form of a definition
   shape.json               the fields of its code
   texts.json               what a reader of the code reads, writes, refuses and finds
+  signs.json               the signs that are not seen
+  README.md                how the code is read, written and checked
   examples/                three flows as code
 facts/v1/
   envelope.schema.json, catalog.*.schema.json
@@ -85,20 +87,23 @@ prefix (`stube.<domain>`); it is an operational name and is kept as-is.
 portal and reads as code, a strict part of YAML
 ([the specification](https://github.com/zaentrum/zaentrum/blob/main/spec/portal/operations.md#automations)).
 The reader, the writer and the check for problems are in portal-api and in the portal's code;
-both hold to these files.
+both hold to these files. [`automations/v1/README.md`](automations/v1/README.md) says how the
+code is read, written and checked.
 
 | File | Holds |
 |---|---|
 | [`definition.schema.json`](https://zaentrum.github.io/schemas/automations/v1/definition.schema.json) | the definition as data, JSON Schema (draft 2020-12): every field with its form. `notes` holds the remarks, which in the code are comments |
 | [`shape.json`](https://zaentrum.github.io/schemas/automations/v1/shape.json) | the fields of the code, in the order they are written: for each type a list of `[name, how, form, taken by, needed by]`, where an empty *taken by* is every kind, an empty *needed by* none and `*` every one |
 | [`texts.json`](https://zaentrum.github.io/schemas/automations/v1/texts.json) | `read`: a text, what is written for it and what it is read as. `refused`: a text, its fault's line and code. `problems`: a text and its problems as `[line, path, code]`, in the order they are found, checked against `installation`, the commands, the automations and the decision points with their outcomes there are. `codes`: every code, each with a text |
+| [`signs.json`](https://zaentrum.github.io/schemas/automations/v1/signs.json) | `hidden`: ranges of code points that are not seen or turn what stands around them. The code holds one as an escape in quotes alone; a script that has one has a problem |
 
 What the schema can't say is a reader's to report as a problem: which fields a kind takes and
 needs, the exits, where a value comes from, and what the installation offers. The schema holds a
 flow that can be published; a draft with a problem need not match it.
 
 The form is `flow: 1` and changes only by additions: new fields that are not needed, new kinds
-and new words, new texts. A text that was read stays read and written the same.
+and new words, new texts. A text that was read stays read and written the same, one without
+problems stays so, and no text goes.
 
 ```sh
 pip install "jsonschema[format-nongpl]>=4.23" referencing pyyaml
