@@ -1,6 +1,7 @@
 """A file's name turned into a path of this container, and back. Between the platform's
 services a file is named by its volume and the path from the volume's top,
-"media:/movies/a.mkv", and each service has a mount table of its own, MEDIA_VOLUMES.
+"media:/movies/3f/3f0c…/versions/91ab…/original.mkv", and each service has a mount table
+of its own, MEDIA_VOLUMES.
 
 The rule: zaentrum/zaentrum, spec/catalog/library.md, "How a file is named".
 How this file applies it, and its examples: zaentrum/schemas, files/v1.

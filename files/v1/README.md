@@ -1,10 +1,19 @@
 # How a file is named between services
 
-A file is named by its volume and the path from the volume's top: `media:/movies/a.mkv`,
-`fast:/`. Each service has a mount table of its own and makes a full path only when it opens the
-file. The rule is the specification's
+A file is named by its volume and the path from the volume's top:
+
+| Name | Is |
+|---|---|
+| `media:/movies/3f/3f0c…/versions/91ab…/original.mkv` | a title's original |
+| `media:/movies/3f/3f0c…/versions/91ab…` | its package: a folder, which has no file name |
+| `fast:/` | the top of the volume `fast` |
+
+Each service has a mount table of its own and makes a full path only when it opens the file. The
+rule is the specification's
 ([The library, How a file is named](https://github.com/zaentrum/zaentrum/blob/main/spec/catalog/library.md#how-a-file-is-named)).
-This folder says how it is applied, to the letter.
+This folder says how it is applied, to the letter. Nothing on the disk changes with it: what a
+file and a folder are called there is the library format's
+([The folder](https://github.com/zaentrum/zaentrum/blob/main/docs/library/record.md#the-folder)).
 
 | File | Holds |
 |---|---|
