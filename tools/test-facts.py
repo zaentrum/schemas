@@ -84,6 +84,31 @@ class Messages(unittest.TestCase):
         sent = {**example("catalog.item.analyzed"), "occurredAt": "2027-01-05T09:40:00.123456+00:00"}
         self.assertTrue(accepts("catalog.item.analyzed", sent))
 
+    def test_a_step_that_ended_without_a_run(self):
+        sent = example("catalog.step.ended.disc")
+        self.assertEqual(sent["attempt"], 0)
+        self.assertTrue(accepts("catalog.step.ended", sent))
+
+    def test_originals(self):
+        name = "catalog.original.settled"
+        extra, held, kept = (example(f"{name}.{v}") for v in ("extra", "held", "kept"))
+        for case, message in (("an extra's, kept", extra), ("a series, held", held), ("a title's, kept", kept)):
+            with self.subTest(case):
+                self.assertTrue(accepts(name, message))
+        rejected = {
+            "kept with no reasons": without(kept, "reasons"),
+            "kept with an empty list": {**kept, "reasons": []},
+            "an extra's kept with no reasons": without(extra, "reasons"),
+            "a title's kept with no sourceId": without(kept, "sourceId"),
+            "a title's retired with no sourceId": without(example(name), "sourceId"),
+            "title and extra": {**extra, "itemId": "i", "sourceId": "s"},
+            "neither title nor extra": without(held, "itemId"),
+            "an extra with no parent": without(extra, "parentId"),
+        }
+        for case, message in rejected.items():
+            with self.subTest(case):
+                self.assertFalse(accepts(name, message))
+
     def test_rejected(self):
         ended = example("catalog.step.ended")
         extra = example("catalog.step.ended.extra")
@@ -94,7 +119,7 @@ class Messages(unittest.TestCase):
             "no reason": ("catalog.step.ended", without(ended, "reason")),
             "a reason of another outcome": ("catalog.step.ended", {**ended, "reason": "no-match"}),
             "an outcome of none": ("catalog.step.ended", {**ended, "outcome": "retried"}),
-            "attempt 0": ("catalog.step.ended", {**ended, "attempt": 0}),
+            "attempt -1": ("catalog.step.ended", {**ended, "attempt": -1}),
             "neither title nor extra": ("catalog.step.ended", without(ended, "itemId")),
             "title and extra": ("catalog.step.ended", {**extra, "itemId": "i"}),
             "an extra with no parent": ("catalog.step.ended", without(extra, "parentId")),
@@ -217,6 +242,22 @@ class Additive(unittest.TestCase):
 
     def test_added_optional_field(self):
         self.passes(self.ENDED, lambda s: s["properties"].update(milestone={"type": "boolean"}))
+
+    def test_envelope_takes_a_name_a_fact_uses(self):
+        self.fails("envelope", lambda s: s["properties"].update(reasons={"type": "string"}),
+                   "properties/reasons: added to a field that is there already")
+
+    def test_shared_definition_takes_a_name_a_fact_uses(self):
+        self.fails("envelope", lambda s: s["$defs"]["identity"]["properties"].update(left={"type": "string"}),
+                   "properties/left: added to a field that is there already")
+
+    def test_envelope_takes_a_new_name(self):
+        self.passes("envelope", lambda s: s["properties"].update(traceId={"type": "string"}))
+
+    def test_added_annotations(self):
+        def annotate(schema):
+            schema["properties"]["runId"].update(deprecated=True, readOnly=True, description="other words")
+        self.passes(self.ENDED, annotate)
 
     def test_added_enum_value(self):
         def add(schema):

@@ -48,7 +48,7 @@
     "reason": {
       "enum": ["complete", "copied", "no-match", "no-key", "nothing-found", "no-siblings", "not-video", "switched-off", "file-missing", "file-unreadable", "disc-image", "refused", "encode-failed", "not-whole", "timed-out", "lookup-failed", "other"]
     },
-    "attempt": { "description": "How many runs the step had.", "type": "integer", "minimum": 1 },
+    "attempt": { "description": "How many runs the step had; 0 where it ended without one.", "type": "integer", "minimum": 0 },
     "runId": { "description": "The automation's run that asked for the step.", "type": "string", "minLength": 1 },
     "profile": { "description": "The profile's version, of a transcode and a package.", "type": "integer", "minimum": 1 },
     "versionId": { "description": "The version a package made.", "type": "string", "minLength": 1 }

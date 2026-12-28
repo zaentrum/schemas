@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://zaentrum.github.io/schemas/facts/v1/envelope.schema.json",
   "title": "Envelope of a fact",
-  "description": "The fields every message about the catalog shares, the item events sent today and the facts. A message may hold fields a schema does not name: a consumer passes over them.",
+  "description": "The fields every message about the catalog shares, the item events sent today and the facts. A consumer refuses no message for a value or a field these files do not name, and does not validate what it receives with them: they say what a sender of their version sends.",
   "type": "object",
   "required": ["eventId", "occurredAt"],
   "properties": {
