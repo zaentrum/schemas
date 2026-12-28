@@ -1,7 +1,10 @@
 # schemas
 
-Published contracts for the zaentrum platform, in two families:
+Published contracts for the zaentrum platform, in three families:
 
+- **Facts and item events** — [JSON Schemas](#facts-and-item-events) for what the catalog
+  service and the pipeline publish as JSON, served at
+  <https://zaentrum.github.io/schemas/facts/v1/>.
 - **Event payloads** — Avro schemas for Kafka events, the single source of
   truth for event shapes, published to a shared Apicurio schema registry.
 - **Library storage** — JSON Schemas for the on-storage library, served at
@@ -25,6 +28,9 @@ stube/
   playback/   session lifecycle from chino-stream / tv-stream / musig-stream
   download/   completion events of the legacy adapters, kept for the published contract
   notify/     fan-out push notification requests
+facts/v1/
+  envelope.schema.json, catalog.*.schema.json
+  examples/                one message for each schema, and variants
 library/v1/
   manifest.schema.json, metadata.schema.json, defs.schema.json
   examples/                a movie and a series in the storage layout
@@ -35,6 +41,9 @@ library/v2/
   examples/                a movie, a series, a deletion, their extras and the people they credit
 tools/
   publish-to-apicurio.sh           publish Avro schemas to a registry
+  validate-facts.py                hold the examples of the facts to their schemas
+  check-facts-additive.py          fail a change to the facts' schemas that does more than add
+  test-facts.py                    what the facts' schemas accept and reject, and what the check catches
   validate-library.py              validate a v1 library tree
   test-validate-library.py         broken v1 trees the validator must reject
   library-migrate.py               reference migrator from a legacy catalog
@@ -57,6 +66,36 @@ tools/
 
 The top-level `stube/` directory mirrors the Avro namespace and Kafka topic
 prefix (`stube.<domain>`); it is an operational name and is kept as-is.
+
+## Facts and item events
+
+`facts/v1/` holds a JSON Schema (draft 2020-12) for each message about the catalog, named by its
+topic after the platform's prefix. A fact says what happened and starts nothing in the platform
+([the specification](https://github.com/zaentrum/zaentrum/blob/main/spec/catalog/pipeline.md#facts)).
+
+| Schema | Sent |
+|---|---|
+| [`envelope`](https://zaentrum.github.io/schemas/facts/v1/envelope.schema.json) | the fields they share |
+| `catalog.item.discovered`, `.enriched`, `.analyzed`, `.transcoded`, `.packaged`, `.removed` | today, the six item events, as they are sent |
+| `catalog.step.ended` | to come: a step of a title or an extra ended |
+| `catalog.original.settled`, `catalog.version.verified`, `catalog.scan.finished`, `catalog.campaign.changed`, `catalog.point.asked` | to come: the other facts |
+
+A schema changes only by additions: new optional fields, new values of a list and new schemas.
+
+**What a consumer does with a value it does not know.** It takes an unknown `reason` as `other`;
+an unknown `outcome` it reads neither as done nor as failed, and leaves what it knows of the thing
+as it was. It refuses no message for a field or a value its copy of a schema does not name: the
+lists in a schema say what a sender of that version sends.
+
+```sh
+pip install "jsonschema[format-nongpl]>=4.23" referencing
+python tools/validate-facts.py                       # the examples against the schemas
+python tools/test-facts.py                           # what is accepted and rejected, and what the check catches
+python tools/check-facts-additive.py origin/main     # nothing but additions since main
+```
+
+The check reads schemas. It does not see what a service sends, so a sender that stops sending an
+optional field, or a field that comes to mean something else, passes it.
 
 ## Naming convention
 

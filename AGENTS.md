@@ -5,6 +5,8 @@ schemas of Kafka event payloads, a folder a domain (`stube.<domain>` is their na
 topic prefix); the services' item events are JSON today, and the records under
 `stube/library/` describe an earlier design that no service emits
 ([events](https://github.com/zaentrum/zaentrum/blob/main/docs/extending/events.md)).
+`facts/v1/` has the JSON Schemas of the item events as they are sent and of the facts, served the
+same way as the library's; a schema there changes only by additions.
 `library/v1/` and `library/v2/` have the JSON Schemas (draft 2020-12) of the library on
 storage, each with an example tree, served by GitHub Pages at the URL each `$id` names.
 `tools/` has the Python tools that validate, write, migrate and rebuild library trees, and
@@ -31,7 +33,17 @@ The tools are Python 3.11 or later, standard library alone, but for the two vali
 
 ## Test
 
-`build.yml` runs five jobs on a pull request and on `main`: `ids`, which checks that every
+`build.yml` runs six jobs on a pull request and on `main`: `facts`, which holds the examples of
+the facts to their schemas, proves the schemas and the check, and fails a change to a schema that
+does more than add, measured against `main`:
+
+```sh
+python tools/validate-facts.py
+python tools/test-facts.py
+python tools/check-facts-additive.py origin/main
+```
+
+`ids`, which checks that every
 schema's `$id` is the URL it is served at; `validate`, the parse above; `library`, which
 holds the v1 example tree to its schemas, the rules across files and its checksums, proves
 the validator rejects broken trees, and that the examples are what their generator writes:
@@ -54,8 +66,8 @@ python tools/make-library-v2-examples.py && git diff --exit-code -- library/v2/e
 
 and `library-v2-pod`, `python tools/test-library-v2-tools.py` on Python 3.11 with nothing
 installed, as a pod runs the tools: the cases that need jsonschema say `skip`. `pages.yml`,
-on `main` or started by hand, makes the same `$id` check before it publishes `index.html`
-and `library/` to GitHub Pages.
+on `main` or started by hand, makes the same `$id` check before it publishes `index.html`,
+`facts/` and `library/` to GitHub Pages.
 
 ## Run it
 

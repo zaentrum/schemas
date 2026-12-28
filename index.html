@@ -47,6 +47,24 @@
   </table>
   <p style="margin-top:14px">Validate a tree with <code>python tools/validate-library.py &lt;dir&gt;</code> from the <a href="https://github.com/zaentrum/schemas">repository</a>. The format is described in the <a href="https://github.com/zaentrum/zaentrum/wiki/library">wiki</a>.</p>
 
+  <h2>Facts and item events</h2>
+  <p>JSON Schema (draft 2020-12) for what the catalog service and the pipeline publish as JSON: the six item events as they are sent today, and the facts to come. A schema changes only by additions.</p>
+  <table>
+    <tr><td><a href="facts/v1/envelope.schema.json">envelope.schema.json</a></td><td>The fields the messages share.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.discovered.schema.json">catalog.item.discovered</a></td><td>A title was made, or is to be looked up again.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.enriched.schema.json">catalog.item.enriched</a></td><td>The lookup ended, or the analysis is to run again.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.analyzed.schema.json">catalog.item.analyzed</a></td><td>The transcode is due.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.transcoded.schema.json">catalog.item.transcoded</a></td><td>The package, or the take-in, is due.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.packaged.schema.json">catalog.item.packaged</a></td><td>The title plays from its package.</td></tr>
+    <tr><td><a href="facts/v1/catalog.item.removed.schema.json">catalog.item.removed</a></td><td>The title was removed.</td></tr>
+    <tr><td><a href="facts/v1/catalog.step.ended.schema.json">catalog.step.ended</a></td><td>A step of a title or an extra ended.</td></tr>
+    <tr><td><a href="facts/v1/catalog.original.settled.schema.json">catalog.original.settled</a></td><td>An original was deleted, held, released or kept.</td></tr>
+    <tr><td><a href="facts/v1/catalog.version.verified.schema.json">catalog.version.verified</a></td><td>The full check of a version ended.</td></tr>
+    <tr><td><a href="facts/v1/catalog.scan.finished.schema.json">catalog.scan.finished</a></td><td>A scan ended.</td></tr>
+    <tr><td><a href="facts/v1/catalog.campaign.changed.schema.json">catalog.campaign.changed</a></td><td>A campaign changed its state.</td></tr>
+    <tr><td><a href="facts/v1/catalog.point.asked.schema.json">catalog.point.asked</a></td><td>A decision point asks its automation.</td></tr>
+  </table>
+
   <h2>Event payloads</h2>
   <p>Avro schemas for the platform's Kafka events live in the <a href="https://github.com/zaentrum/schemas">repository</a> and are published to a schema registry.</p>
 </main>

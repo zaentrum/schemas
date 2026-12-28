@@ -26,7 +26,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, sys
           bad = 0
-          for p in sorted(pathlib.Path("library").rglob("*.schema.json")):
+          for p in sorted(q for d in ("facts", "library") for q in pathlib.Path(d).rglob("*.schema.json")):
               want = "https://zaentrum.github.io/schemas/" + p.as_posix()
               got = json.loads(p.read_text()).get("$id")
               ok = got == want
@@ -57,6 +57,26 @@ jobs:
                   failed = True
           sys.exit(1 if failed else 0)
           PY
+
+  facts:
+    # The item events and the facts: every example against its schema, and a change only adds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet "jsonschema[format-nongpl]>=4.23" referencing
+      - run: python tools/validate-facts.py
+      - name: what the schemas accept and reject, and what the check catches
+        run: python tools/test-facts.py
+      # A pull request against its base branch; a push to main against what main was before it.
+      - name: the schemas only gained
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: python tools/check-facts-additive.py "$BASE"
 
   library:
     # Storage schemas for the library (manifest / metadata).
