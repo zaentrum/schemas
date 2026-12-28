@@ -95,7 +95,7 @@ code is read, written and checked.
 | [`definition.schema.json`](https://zaentrum.github.io/schemas/automations/v1/definition.schema.json) | the definition as data, JSON Schema (draft 2020-12): every field with its form. `notes` holds the remarks, which in the code are comments |
 | [`shape.json`](https://zaentrum.github.io/schemas/automations/v1/shape.json) | the fields of the code, in the order they are written: for each type a list of `[name, how, form, taken by, needed by]`, where an empty *taken by* is every kind, an empty *needed by* none and `*` every one |
 | [`texts.json`](https://zaentrum.github.io/schemas/automations/v1/texts.json) | `read`: a text, what is written for it and what it is read as. `refused`: a text, its fault's line and code. `problems`: a text and its problems as `[line, path, code]`, in the order they are found, checked against `installation`, the commands, the automations and the decision points with their outcomes there are. `codes`: every code, each with a text |
-| [`signs.json`](https://zaentrum.github.io/schemas/automations/v1/signs.json) | `hidden`: ranges of code points that are not seen or turn what stands around them. The code holds one as an escape in quotes alone; a script that has one has a problem |
+| [`signs.json`](https://zaentrum.github.io/schemas/automations/v1/signs.json) | `hidden`: ranges of code points that are not seen or turn what stands around them. The writer writes one only as an escape in quotes; a remark can't hold one, and a script that has one has a problem |
 
 What the schema can't say is a reader's to report as a problem: which fields a kind takes and
 needs, the exits, where a value comes from, and what the installation offers. The schema holds a
