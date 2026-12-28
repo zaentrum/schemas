@@ -69,6 +69,8 @@ installed, as a pod runs the tools: the cases that need jsonschema say `skip`. `
 on `main` or started by hand, makes the same `$id` check before it publishes `index.html`,
 `facts/` and `library/` to GitHub Pages.
 
+`files.yml` holds the examples of `files/v1` and both its references; [their README](files/v1/README.md) has the commands.
+
 ## Run it
 
 The example trees are the recorded answers. The tools run on them, or on a library of your
