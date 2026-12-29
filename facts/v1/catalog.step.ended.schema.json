@@ -16,7 +16,7 @@
       "then": {
         "properties": {
           "reason": {
-            "enum": ["no-match", "no-key", "nothing-found", "no-siblings", "not-video", "switched-off"]
+            "enum": ["no-match", "no-key", "nothing-found", "no-siblings", "not-video", "switched-off", "other"]
           }
         }
       }

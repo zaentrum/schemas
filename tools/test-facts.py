@@ -89,6 +89,13 @@ class Messages(unittest.TestCase):
         self.assertEqual(sent["attempt"], 0)
         self.assertTrue(accepts("catalog.step.ended", sent))
 
+    def test_a_reason_the_sender_cannot_name(self):
+        ended = example("catalog.step.ended")
+        for outcome in ("skipped", "failed"):
+            with self.subTest(outcome):
+                self.assertTrue(accepts("catalog.step.ended", {**ended, "outcome": outcome, "reason": "other"}))
+        self.assertFalse(accepts("catalog.step.ended", {**ended, "outcome": "done", "reason": "other"}))
+
     def test_originals(self):
         name = "catalog.original.settled"
         extra, held, kept = (example(f"{name}.{v}") for v in ("extra", "held", "kept"))
