@@ -116,6 +116,63 @@ class Messages(unittest.TestCase):
             with self.subTest(case):
                 self.assertFalse(accepts(name, message))
 
+    def test_matches(self):
+        name = "catalog.item.matched"
+        changed, first = example(name), example(f"{name}.first")
+        accepted = {
+            "changed": changed,
+            "the first": first,
+            "by an automation": {**changed, "by": "automation"},
+        }
+        for case, message in accepted.items():
+            with self.subTest(case):
+                self.assertTrue(accepts(name, message))
+        rejected = {
+            "no itemId": without(changed, "itemId"),
+            "an extra's": {**changed, "extraId": "x"},
+            "no outcome": without(first, "outcome"),
+            "an outcome of none": {**changed, "outcome": "removed"},
+            "no after": without(first, "after"),
+            "changed with no before": without(changed, "before"),
+            "matched with a before": {**first, "before": {"tmdb": "1"}},
+            "no by": without(changed, "by"),
+            "by a policy": {**changed, "by": "policy"},
+            "an empty after": {**changed, "after": {}},
+            "an empty before": {**changed, "before": {}},
+            "an id that is no text": {**changed, "after": {"tmdb": 1}},
+        }
+        for case, message in rejected.items():
+            with self.subTest(case):
+                self.assertFalse(accepts(name, message))
+
+    def test_wrong_files(self):
+        name = "catalog.file.wrong"
+        kept, removed, part, episode = (example(name + v) for v in ("", ".removed", ".part", ".episode"))
+        for case, message in (("kept", kept), ("removed", removed), ("a part", part), ("an episode", episode)):
+            with self.subTest(case):
+                self.assertTrue(accepts(name, message))
+        numbers = episode["missing"]
+        rejected = {
+            "no itemId": without(kept, "itemId"),
+            "no outcome": without(kept, "outcome"),
+            "an outcome of none": {**kept, "outcome": "changed"},
+            "no missing": without(kept, "missing"),
+            "nothing missing": {**kept, "missing": {}},
+            "an id that is no text": {**kept, "missing": {"tmdb": 1}},
+            "a season with no episode": {**episode, "missing": without(numbers, "episodeNumber")},
+            "an episode with no season": {**episode, "missing": without(numbers, "seasonNumber")},
+            "numbers with no id": {**episode, "missing": without(numbers, "tmdb", "tvdb")},
+            "a number as text": {**episode, "missing": {**numbers, "seasonNumber": "1"}},
+            "no kept": without(removed, "kept"),
+            "kept as text": {**kept, "kept": "true"},
+            "an empty sourceId": {**kept, "sourceId": ""},
+            "no by": without(kept, "by"),
+            "by an automation": {**kept, "by": "automation"},
+        }
+        for case, message in rejected.items():
+            with self.subTest(case):
+                self.assertFalse(accepts(name, message))
+
     def test_rejected(self):
         ended = example("catalog.step.ended")
         extra = example("catalog.step.ended.extra")

@@ -125,7 +125,7 @@ topic after the platform's prefix. A fact says what happened and starts nothing 
 | [`envelope`](https://zaentrum.github.io/schemas/facts/v1/envelope.schema.json) | the fields they share |
 | `catalog.item.discovered`, `.enriched`, `.analyzed`, `.transcoded`, `.packaged`, `.removed` | today, the six item events, as they are sent |
 | `catalog.step.ended` | to come: a step of a title or an extra ended |
-| `catalog.original.settled`, `catalog.version.verified`, `catalog.scan.finished`, `catalog.campaign.changed`, `catalog.point.asked` | to come: the other facts |
+| `catalog.original.settled`, `catalog.version.verified`, `catalog.scan.finished`, `catalog.campaign.changed`, `catalog.point.asked`, `catalog.item.matched`, `catalog.file.wrong` | to come: the other facts |
 
 A schema changes only by additions: new optional fields, new values of a list and new schemas.
 
