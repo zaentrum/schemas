@@ -6,5 +6,5 @@
   "occurredAt": "2027-01-06T02:05:00Z",
   "source": "katalog-manager",
   "outcome": "kept",
-  "reasons": ["subtitle-dropped"]
+  "reasons": ["noRecord"]
 }
